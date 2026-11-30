@@ -31,7 +31,8 @@ import {
 import { annotationCFI, annotationAnchor, annotationRenderer } from "./reader-annotations.js";
 import { READER_THEME_COLORS, readerThemeFromCookie } from "./reader-theme.js";
 import { fillPrompt } from "./reader-prompt.js";
-import { buildChapters, chapterForLocation, pagesLeftInChapter } from "./reader-chapters.js";
+import { buildChapters, chapterForLocation, pagesLeftInChapter, tocItemForHref } from "./reader-chapters.js";
+import { headingFallbackNeeded, loadSectionHeadings, preferredTOC } from "./reader-toc-headings.js";
 import {
   clearOfflineSessionCheckpoint,
   accountContext,
@@ -4373,6 +4374,7 @@ function buildTOC(items) {
     if (tocButton) tocButton.hidden = true;
     return;
   }
+  if (tocButton) tocButton.hidden = false;
   const make = (list) => {
     const ul = document.createElement("ul");
     for (const item of list || []) {
@@ -4394,6 +4396,28 @@ function buildTOC(items) {
     return ul;
   };
   tocList.append(make(items));
+}
+
+// Books whose navigation names only a handful of their documents get a
+// module built from the headings in the text instead. The swap happens
+// after the book is already readable, so a normal book pays only the
+// detection.
+async function useHeadingNavigation() {
+  const book = view?.book;
+  if (!book || !headingFallbackNeeded(book.toc, book.sections, book.packageHref)) return;
+  const entries = await loadSectionHeadings(view.resources, book.sections);
+  // The scan read the whole book; the chapters on screen are not the only
+  // ones it touched.
+  view.pruneResources?.();
+  const toc = preferredTOC(book.toc, book.sections, entries, book.packageHref);
+  if (toc === book.toc || view.book !== book) return;
+  book.toc = toc;
+  chapters = buildChapters(book.toc, book.sections, positions, book.packageHref);
+  buildTOC(book.toc);
+  if (view.lastLocation) {
+    view.lastLocation.tocItem = tocItemForHref(book.toc, view.lastLocation.locator?.href);
+    paint(view.lastLocation);
+  }
 }
 
 function markTOC(tocItem) {
@@ -5042,6 +5066,9 @@ window.addEventListener("beforeunload", () => {
       }
     }
     if (!opened) await view.init({ lastLocation: null });
+    // Only once the first page is on screen: the fallback walks the whole
+    // book, and the book is readable without it.
+    useHeadingNavigation().catch(() => {});
     restoring = false;
     ready = !cfg.offline && !syncExpired;
     beginSession();

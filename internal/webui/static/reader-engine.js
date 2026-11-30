@@ -2,6 +2,7 @@ import { EpubNavigator, Publication, Manifest, Locator, setScriptNonce } from ".
 import * as CFI from "./vendor/foliate/epubcfi.js";
 import { ReaderPublication, publicationHref, imageSpineTypes } from "./reader-publication.js";
 import { captureAnchor } from "./reader-anchor.js";
+import { tocItemForHref } from "./reader-chapters.js";
 
 const archiveProperty = "https://readium.org/webpub-manifest/properties#archive";
 const colors = { yellow: "#ffd54f", green: "#81c784", blue: "#64b5f6", pink: "#f06292", purple: "#ba68c8", orange: "#ffb74d" };
@@ -221,20 +222,12 @@ export class ReaderEngine extends HTMLElement {
     locator = locator.copyWithLocations({ totalProgression: fraction });
     const sizes = this.book.sections.map(s => s.size || 0);
     const remaining = (1 - sectionFraction) * sizes[index];
-    const findTOC = items => {
-      for (const item of items || []) {
-        const child = findTOC(item.subitems);
-        if (child) return child;
-        if (item.href?.split("#")[0] === locator.href) return item;
-      }
-      return null;
-    };
     this.lastLocation = {
       locator: locator.serialize(), fraction, sectionFraction,
       section: { current: index, total: this.book.sections.length },
       location: { current: (locator.locations.position || 1) - 1, total: this.positionList.length },
       time: { section: remaining / 1600, total: (remaining + sizes.slice(index + 1).reduce((a, b) => a + b, 0)) / 1600 },
-      tocItem: findTOC(this.book.toc),
+      tocItem: tocItemForHref(this.book.toc, locator.href),
     };
     this.dispatchEvent(new CustomEvent("relocate", { detail: this.lastLocation }));
     this.drawAnnotations().catch(() => {});
@@ -293,6 +286,14 @@ export class ReaderEngine extends HTMLElement {
       for (const section of this.book.sections) if (!keep.has(section.id)) this.navigator.framePool.evict(section.id);
     }
     this.resources.retain(keep);
+  }
+
+  // Gives back whatever the resource cache holds outside the reading
+  // window. A whole-spine scan (the heading fallback) reads every chapter
+  // of the book and would otherwise keep their bytes until reading got
+  // there.
+  pruneResources() {
+    if (this.lastWindowIndex != null) this.releaseOutOfWindow(this.lastWindowIndex);
   }
 
   getSectionFractions() {

@@ -6,6 +6,7 @@ import {
   chapterAt,
   chapterForLocation,
   pagesLeftInChapter,
+  tocItemForHref,
 } from '../static/reader-chapters.js';
 
 const sections = (titles = []) => [
@@ -88,4 +89,28 @@ test('remaining-position wording handles plural, singular, and last page', () =>
   assert.equal(pagesLeftInChapter(chapter, 2), 1);
   assert.equal(pagesLeftInChapter(chapter, 3), 0);
   assert.equal(pagesLeftInChapter({ ...chapter, title: null }, 2), null);
+});
+
+test('the TOC entry for a resource prefers a nested child, as before the fallback', () => {
+  const toc = [{
+    label: 'Part I', href: 'OPS/part1.xhtml#part', subitems: [
+      { label: 'Chapter 1', href: 'OPS/part1.xhtml#ch1', subitems: [] },
+      { label: 'Chapter 2', href: 'OPS/ch2.xhtml', subitems: [] },
+    ],
+  }];
+  assert.equal(tocItemForHref(toc, 'OPS/part1.xhtml').label, 'Chapter 1');
+  assert.equal(tocItemForHref(toc, 'OPS/part1.xhtml#part').label, 'Chapter 1');
+  assert.equal(tocItemForHref(toc, 'OPS/ch2.xhtml').label, 'Chapter 2');
+  assert.equal(tocItemForHref(toc, 'OPS/elsewhere.xhtml'), null);
+  assert.equal(tocItemForHref(toc, ''), null);
+});
+
+test('a TOC entry naming a fragment only does not claim its resource', () => {
+  const toc = [
+    { label: 'Start', href: 'OPS/one.xhtml' },
+    { label: 'One, later', href: 'OPS/one.xhtml#later' },
+    { label: 'Two', href: 'OPS/two.xhtml' },
+  ];
+  assert.equal(tocItemForHref(toc, 'OPS/one.xhtml').label, 'Start');
+  assert.equal(tocItemForHref(toc, 'OPS/two.xhtml').label, 'Two');
 });

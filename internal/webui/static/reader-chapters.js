@@ -67,6 +67,33 @@ function tocItems(items, sections, packageHref) {
   return titles;
 }
 
+function itemKey(href) {
+  const key = archiveKey(href);
+  return key ?? (typeof href === "string" ? href.split("#")[0] : "");
+}
+
+/**
+ * The TOC entry for a resource, children before parents, so a page in a
+ * file holding both "Part I" and "Chapter 1" reports the chapter.
+ * Fragments are ignored: a location names a resource, not a heading in it.
+ *
+ * @returns {Object|null}
+ */
+export function tocItemForHref(items, href) {
+  const target = itemKey(href);
+  if (!target) return null;
+  const visit = list => {
+    for (const item of list || []) {
+      if (!item) continue;
+      const child = visit(item.subitems);
+      if (child) return child;
+      if (item.href && itemKey(item.href) === target) return item;
+    }
+    return null;
+  };
+  return visit(items);
+}
+
 function usableTable(table, sections) {
   if (!table || !Array.isArray(table.counts) || !Array.isArray(table.starts) ||
       table.counts.length !== sections.length || table.starts.length !== sections.length ||
