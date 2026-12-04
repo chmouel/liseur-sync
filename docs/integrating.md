@@ -346,6 +346,11 @@ it). Key the recovery off `code`, never off the message text:
   (`POST /v1/works/resolve`, or `/v1/books/{id}/resolve` for a catalog
   book), reseed from the fresh work's positions, rebuild the batch under
   the new `work_id` and retry.
+- `unknown_edition` (with `work_id`): the item carried an `edition_sha`
+  that does not belong to its `work_id` (for example after a work split
+  or a stale cached alias). Recover the same way as `unknown_work`:
+  re-resolve the book, rebuild the batch with the refreshed
+  `(work_id, edition_sha)` pair, and retry.
 - `locator_too_large` (with `limit`): the server's `ops.max_locator_bytes`
   is configurable and may be smaller than you assumed. Retry that op
   under the same `op_id` without its locator; the progression still

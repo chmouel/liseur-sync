@@ -15,7 +15,7 @@ import {
  * without its locator. The latter is handled below; unknown work still
  * remains visible for the reader to resolve.
  */
-const answerableVerdicts = new Set(["unknown_work", "locator_too_large"]);
+const answerableVerdicts = new Set(["unknown_work", "unknown_edition", "locator_too_large"]);
 
 /**
  * spentVerdicts are the refusals that cost nothing to forget.

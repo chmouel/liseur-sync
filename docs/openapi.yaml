@@ -4333,6 +4333,7 @@ components:
           type: string
           enum:
             - unknown_work
+            - unknown_edition
             - missing_field
             - bad_time
             - time_in_future
@@ -4346,6 +4347,10 @@ components:
           description: |
             `unknown_work`: the item named a work the server no longer
             holds; re-resolve the book and retry under the new id.
+            `unknown_edition`: the item named an `edition_sha` that does
+            not belong to its `work_id` (for example after a work split
+            or stale alias); re-resolve the book and retry under the
+            refreshed `(work_id, edition_sha)` pair.
             `locator_too_large`: retry that op under the same `op_id`
             without its locator. `id_reused` (409): the id was already
             accepted with a different payload; that item will never be
@@ -4359,7 +4364,7 @@ components:
         session_id: { type: string }
         work_id:
           type: string
-          description: With `unknown_work`, the work the server lacks.
+          description: With `unknown_work` or `unknown_edition`, the work the item named.
         limit:
           type: integer
           description: |

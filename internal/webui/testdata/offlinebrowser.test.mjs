@@ -527,6 +527,34 @@ async function storageChecks() {
     "an op refused as a conflict is named to the reader", JSON.stringify(stuckSeen));
   await s.discardOfflineOutbox({ ...context, kind: "position", id: "spent-page" });
 
+  // `unknown_edition` is recoverable by re-resolving, so neither a
+  // position nor a session refused with it may be silently discarded.
+  let unknownEdStuck = [];
+  const unknownEdRequest = async (path, options) => {
+    if (path === "v1/sessions") {
+      return reply({ code: "unknown_edition", item_index: 0,
+        session_id: "unknown-ed-session", work_id: handoffWork,
+        error: "session unknown-ed-session: unknown edition for work" }, "", 400);
+    }
+    const op = JSON.parse(options.body).ops[0];
+    return reply({ code: "unknown_edition", item_index: 0,
+      op_id: op.op_id, work_id: handoffWork,
+      error: "op unknown-ed-page: unknown edition for work" }, "", 400);
+  };
+  await queuePage("unknown-ed-page", 0.65);
+  await s.finishOfflineSession({ ...context, bookID: "handoff-book",
+    payload: { session_id: "unknown-ed-session", work_id: handoffWork, active_ms: 1 } });
+  const unknownEdSync = readingSync({ context, request: unknownEdRequest, bookID: "handoff-book",
+    onStuck: records => { unknownEdStuck = records; } });
+  await unknownEdSync.trigger();
+  unknownEdSync.stop();
+  check(unknownEdStuck.some(row => row.id === "unknown-ed-page") &&
+    unknownEdStuck.some(row => row.id === "unknown-ed-session"),
+    "unknown_edition keeps both position and session visible in the stuck panel",
+    JSON.stringify(unknownEdStuck));
+  await s.discardOfflineOutbox({ ...context, kind: "position", id: "unknown-ed-page" });
+  await s.discardOfflineOutbox({ ...context, kind: "session", id: "unknown-ed-session" });
+
   // A refusal the queue cannot classify is the reader's to answer, and
   // the answer has to actually end it.
   let forbidden = true;
