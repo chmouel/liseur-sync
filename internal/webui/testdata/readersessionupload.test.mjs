@@ -35,7 +35,7 @@ async function run(pending, responses, extra = {}) {
 }
 
 test('a named refusal removes only the bad sitting and retries its peers', async () => {
-  for (const [status, code] of [[409, 'id_reused'], [400, 'unknown_work']]) {
+  for (const [status, code] of [[409, 'id_reused'], [400, 'unknown_work'], [400, 'unknown_edition']]) {
     const pending = [item('a'), item('bad'), item('b')];
     const result = await run(pending, [
       reply(status, { code, item_index: 1, session_id: 'bad' }),
