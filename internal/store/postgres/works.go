@@ -37,6 +37,18 @@ func workExistsTx(ctx context.Context, tx *sql.Tx, userID, workID string) (bool,
 	return err == nil, err
 }
 
+// editionExistsTx: see the SQLite implementation.
+func editionExistsTx(ctx context.Context, tx *sql.Tx, userID, workID, sha256 string) (bool, error) {
+	var one int
+	err := tx.QueryRowContext(ctx, q(
+		`SELECT 1 FROM editions WHERE user_id = ? AND sha256 = ? AND work_id = ?`),
+		userID, sha256, workID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // lockAllWorkGraphs excludes per-user work-graph mutations for a transaction
 // that can affect an unknown number of readers.
 func lockAllWorkGraphs(ctx context.Context, tx *sql.Tx) error {

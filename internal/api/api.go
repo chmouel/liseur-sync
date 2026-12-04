@@ -110,6 +110,7 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 // it), so the client re-resolves the book and retries under the fresh
 // work id.
 const errCodeUnknownWork = "unknown_work"
+const errCodeUnknownEdition = "unknown_edition"
 
 // Item-level refusal codes shared by POST /v1/ops and POST /v1/sessions.
 // A batch is appended atomically, so a refusal must name the item that
@@ -184,6 +185,11 @@ func writeStoreItemError(w http.ResponseWriter, err error, kind, idField string)
 	case errors.Is(err, store.ErrNotFound):
 		itemRefusal{
 			status: http.StatusBadRequest, code: errCodeUnknownWork, msg: label + ": unknown work",
+			idField: idField, id: item.ID, index: item.Index, workID: item.WorkID,
+		}.write(w)
+	case errors.Is(err, store.ErrEditionNotFound):
+		itemRefusal{
+			status: http.StatusBadRequest, code: errCodeUnknownEdition, msg: label + ": unknown edition for work",
 			idField: idField, id: item.ID, index: item.Index, workID: item.WorkID,
 		}.write(w)
 	case errors.Is(err, store.ErrIDMismatch):

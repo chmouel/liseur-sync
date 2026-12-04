@@ -39,6 +39,20 @@ func workExistsTx(ctx context.Context, tx *sql.Tx, userID, workID string) (bool,
 	return err == nil, err
 }
 
+// editionExistsTx reports whether this user's work owns the named edition,
+// inside the caller's transaction, so an append rejects a stale or mismatched
+// edition_sha before the deferred composite FK aborts the commit.
+func editionExistsTx(ctx context.Context, tx *sql.Tx, userID, workID, sha256 string) (bool, error) {
+	var one int
+	err := tx.QueryRowContext(ctx,
+		`SELECT 1 FROM editions WHERE user_id = ? AND sha256 = ? AND work_id = ?`,
+		userID, sha256, workID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func resolveMatches(ctx context.Context, tx *sql.Tx, userID string, ids []store.Identifier) (map[string]string, error) {
 	out := make(map[string]string, len(ids))
 	for _, id := range ids {

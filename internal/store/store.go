@@ -30,6 +30,7 @@ import (
 // Common sentinel errors.
 var (
 	ErrNotFound            = errors.New("store: not found")
+	ErrEditionNotFound     = errors.New("store: edition not found")
 	ErrInvalidInput        = errors.New("store: invalid input")
 	ErrConflict            = errors.New("store: conflict") // uniqueness or state conflict
 	ErrIDMismatch          = errors.New("store: idempotent id reused with different payload")
@@ -98,6 +99,14 @@ func IDMismatch(kind, id string, index int) error {
 // so a duplicate stays a duplicate even after its work is gone.
 func UnknownWork(kind, id string, index int, workID string) error {
 	return &ItemError{Kind: kind, ID: id, Index: index, WorkID: workID, Err: ErrNotFound}
+}
+
+// UnknownEdition is a new op or session naming an edition_sha that does
+// not belong to the item's work for this user. Checked inside the append
+// transaction so a stale client pairing (work_id, edition_sha) fails with
+// a structured item refusal rather than a deferred FK error on commit.
+func UnknownEdition(kind, id string, index int, workID string) error {
+	return &ItemError{Kind: kind, ID: id, Index: index, WorkID: workID, Err: ErrEditionNotFound}
 }
 
 // TokenPurgeGrace is how long expired or revoked tokens remain listed
