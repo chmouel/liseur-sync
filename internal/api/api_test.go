@@ -1019,6 +1019,41 @@ func TestUnknownWorkRefusal(t *testing.T) {
 		t.Fatalf("re-push after rejection: %d %v", code, out)
 	}
 
+	// Edition belonging to another work is refused with unknown_edition
+	// rather than tripping the deferred FK on commit as a 500.
+	wOther := store.Work{ID: "w-other", UserID: u.ID, CreatedAt: time.Now()}
+	if err := st.CreateWork(ctx, wOther, &store.Edition{UserID: u.ID, SHA256: "other-sha", WorkID: "w-other"},
+		[]store.Identifier{{Kind: "sha256", Value: "other-sha"}}); err != nil {
+		t.Fatal(err)
+	}
+	wrongEdOp := op("op-wrong-ed", "w-real")
+	wrongEdOp["edition_sha"] = "other-sha"
+	code, out = post(t, ts.URL+"/v1/ops", devTok, map[string]any{
+		"ops": []map[string]any{op("op-good-2", "w-real"), wrongEdOp},
+	})
+	if code != 400 {
+		t.Fatalf("unknown edition op: want 400, got %d %v", code, out)
+	}
+	if out["code"] != "unknown_edition" || out["work_id"] != "w-real" || out["op_id"] != "op-wrong-ed" || out["item_index"] != 1.0 {
+		t.Fatalf("unknown edition op fields: %v", out)
+	}
+	code, out = get(t, ts.URL+"/v1/changes?since=0", devTok)
+	if code != 200 || len(out["ops"].([]any)) != 0 {
+		t.Fatalf("rejected unknown_edition ops batch must store nothing: %d %v", code, out)
+	}
+
+	wrongEdSess := sess("s-wrong-ed", "w-real")
+	wrongEdSess["edition_sha"] = "other-sha"
+	code, out = post(t, ts.URL+"/v1/sessions", devTok, map[string]any{
+		"sessions": []map[string]any{sess("s-good-2", "w-real"), wrongEdSess},
+	})
+	if code != 400 {
+		t.Fatalf("unknown edition session: want 400, got %d %v", code, out)
+	}
+	if out["code"] != "unknown_edition" || out["work_id"] != "w-real" || out["session_id"] != "s-wrong-ed" || out["item_index"] != 1.0 {
+		t.Fatalf("unknown edition session fields: %v", out)
+	}
+
 	// Every item-level 400 keeps its message and now also names itself:
 	// a code, the item's position, and its id when it had one. A
 	// batch-level refusal has no item to name.

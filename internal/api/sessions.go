@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"log/slog"
 	"math"
 	"net/http"
 	"time"
@@ -153,6 +154,7 @@ func (s *Server) HandlePushSessions(w http.ResponseWriter, r *http.Request) {
 		if writeStoreItemError(w, err, "session", "session_id") {
 			return
 		}
+		slog.Error("push sessions: append failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "append failed")
 		return
 	}

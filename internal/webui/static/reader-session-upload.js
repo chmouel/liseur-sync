@@ -8,7 +8,7 @@
 // knows how to do. Stopping is honest; retrying forever is not. It is
 // still not a code anything discards silently — see `offline-sync.js`.
 export const permanentCodes = new Set([
-  "id_reused", "unknown_work", "missing_field", "bad_time", "time_in_future",
+  "id_reused", "unknown_work", "unknown_edition", "missing_field", "bad_time", "time_in_future",
   "progression_out_of_range", "idle_out_of_range", "active_out_of_range",
 ]);
 const encoder = new TextEncoder();

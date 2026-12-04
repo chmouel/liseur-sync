@@ -133,6 +133,13 @@ func appendOpsTx(ctx context.Context, tx *sql.Tx, userID, deviceID string, ops [
 		} else if !ok {
 			return nil, store.UnknownWork("op", o.OpID, i, o.WorkID)
 		}
+		if o.EditionSHA != nil {
+			if ok, err := editionExistsTx(ctx, tx, userID, o.WorkID, *o.EditionSHA); err != nil {
+				return nil, err
+			} else if !ok {
+				return nil, store.UnknownEdition("op", o.OpID, i, o.WorkID)
+			}
+		}
 
 		var seq int64
 		err = tx.QueryRowContext(ctx, q(

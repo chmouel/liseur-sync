@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -170,6 +171,7 @@ func (s *Server) HandlePushOps(w http.ResponseWriter, r *http.Request) {
 		if writeStoreItemError(w, err, "op", "op_id") {
 			return
 		}
+		slog.Error("push ops: append failed", "err", err)
 		writeError(w, http.StatusInternalServerError, "append failed")
 		return
 	}

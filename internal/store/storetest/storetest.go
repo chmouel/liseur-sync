@@ -940,6 +940,22 @@ func testAppendOps(t *testing.T, open OpenFunc) {
 	if page, _ := s.Changes(ctx, u.ID, 0, 10); len(page.Ops) != 3 {
 		t.Fatalf("a refused batch stored something: %+v", page.Ops)
 	}
+
+	// An op naming an edition_sha that does not belong to its work fails
+	// with UnknownEdition before the deferred FK aborts the commit.
+	MkWork(t, s, u, "w2", "other-sha")
+	wrongEd := op
+	wrongEd.OpID = "018e6f1a-0000-7000-8000-000000000007"
+	wrongEd.EditionSHA = Ptr("other-sha")
+	_, err = s.AppendOps(ctx, u.ID, "d-phone", []store.Op{op5, wrongEd})
+	item = nil
+	if !errors.As(err, &item) || !errors.Is(err, store.ErrEditionNotFound) ||
+		item.Kind != "op" || item.ID != wrongEd.OpID || item.Index != 1 || item.WorkID != w.ID {
+		t.Fatalf("unknown edition: got %#v", err)
+	}
+	if page, _ := s.Changes(ctx, u.ID, 0, 10); len(page.Ops) != 3 {
+		t.Fatalf("a refused unknown-edition batch stored something: %+v", page.Ops)
+	}
 }
 
 func testChangesAndHeads(t *testing.T, open OpenFunc) {
@@ -1105,6 +1121,20 @@ func testSessionsAppendOnly(t *testing.T, open OpenFunc) {
 		item.Index != 1 || item.ID != "s-orphan" || item.WorkID != "no-such-work" {
 		t.Fatalf("unknown work: got %#v", err)
 	}
+
+	// A new session naming an edition_sha that belongs to another work
+	// fails with UnknownEdition instead of a deferred FK error on commit.
+	MkWork(t, s, u, "w-other", "other-sha")
+	wrongEd := fresh
+	wrongEd.SessionID = "s-wrong-ed"
+	wrongEd.EditionSHA = Ptr("other-sha")
+	err = s.AppendSessions(ctx, u.ID, []store.Session{fresh, wrongEd})
+	item = nil
+	if !errors.As(err, &item) || !errors.Is(err, store.ErrEditionNotFound) ||
+		item.Kind != "session" || item.Index != 1 || item.ID != "s-wrong-ed" || item.WorkID != w.ID {
+		t.Fatalf("unknown edition: got %#v", err)
+	}
+
 	if err := s.DeleteWork(ctx, u.ID, w.ID); err != nil {
 		t.Fatal(err)
 	}

@@ -88,6 +88,13 @@ func appendSessionsTx(ctx context.Context, tx *sql.Tx, userID string, ss []store
 		} else if !ok {
 			return inserted, store.UnknownWork("session", ses.SessionID, i, ses.WorkID)
 		}
+		if ses.EditionSHA != nil {
+			if ok, err := editionExistsTx(ctx, tx, userID, ses.WorkID, *ses.EditionSHA); err != nil {
+				return inserted, err
+			} else if !ok {
+				return inserted, store.UnknownEdition("session", ses.SessionID, i, ses.WorkID)
+			}
+		}
 		_, err = tx.ExecContext(ctx,
 			`INSERT INTO sessions (user_id, session_id, work_id, edition_sha, device_id,
 			                       started_at, ended_at, start_prog, end_prog, idle_ms, active_ms, reported_pages,
