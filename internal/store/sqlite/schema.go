@@ -1517,6 +1517,26 @@ const oauthUnusedTokensIndex = `
 CREATE INDEX oauth_tokens_unused_grant_expiry ON oauth_tokens(grant_id, expires_at) WHERE used_at IS NULL;
 `
 
+const spotifyAudiobooks = `
+CREATE TABLE user_spotify_tokens (
+    user_id           TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    refresh_token_enc BLOB NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE user_book_spotify (
+    user_id              TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id              TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    spotify_audiobook_id TEXT NOT NULL,
+    title                TEXT NOT NULL,
+    authors              TEXT NOT NULL,
+    created_at           TEXT NOT NULL,
+    PRIMARY KEY (user_id, book_id)
+);
+
+CREATE INDEX user_book_spotify_book ON user_book_spotify(book_id);
+`
+
 // migrations is append-only: entry n is applied to a database that has
 // applied n-1 of them, so an entry that has shipped is never edited
 // again — the baseline included.
@@ -1543,6 +1563,7 @@ var migrations = []string{
 	oauthAssistants,
 	oauthClientGenerations,
 	oauthUnusedTokensIndex,
+	spotifyAudiobooks,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1578,6 +1599,7 @@ func migrationsThrough(name string) ([]string, bool) {
 		"oauthAssistants":          oauthAssistants,
 		"oauthClientGenerations":   oauthClientGenerations,
 		"oauthUnusedTokensIndex":   oauthUnusedTokensIndex,
+		"spotifyAudiobooks":        spotifyAudiobooks,
 	}
 	want, ok := named[name]
 	if !ok {

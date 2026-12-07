@@ -27,6 +27,7 @@ const (
 
 	settingsAdminAudiobookshelf = "audiobookshelf"
 	settingsAdminSpeechToText   = "speech-to-text"
+	settingsAdminSpotify        = "spotify"
 	settingsAdminAssistants     = "assistants"
 
 	// The Devices page is three pages, so each kind of credential has
@@ -138,6 +139,7 @@ type settingsAdminView struct {
 
 	AudiobookshelfPanel audiobookshelfAdminView
 	SpeechToText        speechToTextAdminView
+	Spotify             spotifyAdminView
 	Assistants          adminAssistantsView
 }
 
@@ -205,6 +207,9 @@ type settingsView struct {
 
 	PasswordMessage string
 	PasswordError   bool
+
+	SpotifyEnabled   bool
+	SpotifyConnected bool
 
 	Devices settingsDevicesView
 	Admin   settingsAdminView
@@ -394,7 +399,7 @@ func settingsSelection(r *http.Request) (section, view, userID string) {
 		view = r.URL.Query().Get("view")
 		switch view {
 		case settingsAdminUsers, settingsAdminFolders, settingsAdminMirror,
-			settingsAdminAudiobookshelf, settingsAdminSpeechToText, settingsAdminAssistants:
+			settingsAdminAudiobookshelf, settingsAdminSpeechToText, settingsAdminSpotify, settingsAdminAssistants:
 		case settingsAdminUser:
 			userID = r.URL.Query().Get("user")
 			if userID == "" {
@@ -486,6 +491,12 @@ func (s *Server) renderSettings(
 		}
 	default:
 		view.Section = settingsProfile
+		if sp := s.spotifyService(); sp != nil {
+			view.SpotifyEnabled = true
+			if conn, err := sp.Connected(r.Context(), u.ID); err == nil {
+				view.SpotifyConnected = conn
+			}
+		}
 	}
 
 	settingsPage(
@@ -634,6 +645,8 @@ func (s *Server) settingsAdmin(
 		v.AudiobookshelfPanel = s.audiobookshelfView(users)
 	case settingsAdminSpeechToText:
 		v.SpeechToText = s.speechToTextView()
+	case settingsAdminSpotify:
+		v.Spotify = s.spotifyAdminView(r)
 	case settingsAdminAssistants:
 		view, err := s.adminAssistants(r)
 		if err != nil {

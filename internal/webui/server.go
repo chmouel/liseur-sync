@@ -10,12 +10,14 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/auth"
 	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/oauth"
+	"github.com/chmouel/liseur-sync/internal/spotify"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
@@ -89,6 +91,12 @@ type Server struct {
 	// (ADR-0069). Nil when [mcp] is off: the consent page is a 404 and
 	// the settings pages say the feature is disabled.
 	OAuth *oauth.Server
+	// Spotify is the on-demand Spotify audiobook integration. Nil when
+	// [spotify] is not configured. Guarded by spotifyMu so the admin
+	// settings page can apply changes live without a restart.
+	spotifyMu  sync.RWMutex
+	Spotify    *spotify.Service
+	spotifyMem spotifyMemStore
 	// newSecret is an entropy-failure test hook. Production leaves it nil
 	// and generateSecret uses auth.NewSecret.
 	newSecret func() (string, error)
@@ -354,6 +362,14 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("POST /ui/library/upload", sec(s.requireAuth(s.handleLibraryUpload)))
 	mux.Handle("POST /ui/library/scan", sec(s.requireAuth(s.handleLibraryScan)))
 	mux.Handle("POST /ui/books/{id}/series", sec(s.requireAuth(s.handleSeriesAssign)))
+	mux.Handle("POST /ui/spotify/connect", sec(s.requireAuth(s.handleSpotifyConnect)))
+	mux.Handle("GET /ui/spotify/callback", sec(s.requireAuth(s.handleSpotifyCallback)))
+	mux.Handle("POST /ui/spotify/disconnect", sec(s.requireAuth(s.handleSpotifyDisconnect)))
+	mux.Handle("POST /ui/books/{id}/spotify/search", sec(s.requireAuth(s.handleBookSpotifySearch)))
+	mux.Handle("POST /ui/books/{id}/spotify/link", sec(s.requireAuth(s.handleBookSpotifyLink)))
+	mux.Handle("POST /ui/books/{id}/spotify/unlink", sec(s.requireAuth(s.handleBookSpotifyUnlink)))
+	mux.Handle("POST /ui/books/{id}/spotify/preview", sec(s.requireAuth(s.handleBookSpotifyPreview)))
+	mux.Handle("POST /ui/books/{id}/spotify/apply", sec(s.requireAuth(s.handleBookSpotifyApply)))
 	mux.Handle("POST /ui/books/{id}/reading-status", sec(s.requireAuth(s.handleBookReadingStatus)))
 	mux.Handle("POST /ui/books/{id}/audiobook", sec(s.requireAuth(s.handleBookAudiobookUpload)))
 	// Deleting (ADR-0024). A work is the reader's own, so it is
@@ -392,6 +408,8 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 		sec(s.requireAdminAction("audiobookshelf.save", s.handleSaveAudiobookshelf)))
 	mux.Handle("POST /ui/admin/speech-to-text",
 		sec(s.requireAdminAction("speech_to_text.save", s.handleSaveSpeechToText)))
+	mux.Handle("POST /ui/admin/spotify",
+		sec(s.requireAdminAction("spotify.save", s.handleSaveSpotifyAdmin)))
 	mux.Handle("POST /ui/settings/password", sec(s.requireAuth(s.handleChangePassword)))
 	mux.Handle("GET /ui/books/{id}/read", sec(s.handleReaderRoute))
 	mux.Handle("POST /ui/reader/token", sec(s.requireAuth(s.handleReaderToken)))

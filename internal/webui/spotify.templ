@@ -1,0 +1,292 @@
+package webui
+
+import (
+	"fmt"
+	"strconv"
+
+	"github.com/chmouel/liseur-sync/internal/spotify"
+)
+
+// settingsSpotifyCard renders the per-user Spotify connection section
+// on the Profile settings page.
+templ settingsSpotifyCard(prefix string, csrf string, connected bool) {
+	<section class="card settings-card">
+		<h2>Spotify audiobooks</h2>
+		if connected {
+			<p class="muted">
+				Your Spotify account is connected. Open any EPUB in your library
+				to link it to its Spotify audiobook and pull your listening spot.
+			</p>
+			<form method="post" action={ prefix + "spotify/disconnect" }>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<button type="submit" class="btn">Disconnect Spotify</button>
+			</form>
+		} else {
+			<p class="muted">
+				Connect your Spotify account to resume an EPUB from where you
+				paused the audiobook in Spotify. Playback stays in Spotify.
+			</p>
+			<form method="post" action={ prefix + "spotify/connect" }>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<input type="hidden" name="return_to" value="/ui/settings"/>
+				<button type="submit" class="btn primary">Connect Spotify</button>
+			</form>
+		}
+	</section>
+}
+
+// bookSpotifyCard renders the inline Spotify audiobook card on a book's
+// details page. All interactions swap this section in place via htmx.
+templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
+	<section class="card" id="spotify-card">
+		<h2>Spotify audiobook</h2>
+		if v.Notice != "" {
+			<p class="ok">{ v.Notice }</p>
+		}
+		if v.ErrMsg != "" {
+			<p class="error">{ v.ErrMsg }</p>
+		}
+		if !v.Connected || v.NeedReconnect {
+			if !v.Connected {
+				<p class="muted">
+					Connect Spotify to pull your listening position into this ebook.
+				</p>
+			}
+			<form method="post" action={ prefix + "spotify/connect" }>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<input type="hidden" name="return_to" value={ "/ui/books/" + v.BookID }/>
+				<button type="submit" class="btn primary">
+					if v.NeedReconnect {
+						Reconnect Spotify
+					} else {
+						Connect Spotify
+					}
+				</button>
+			</form>
+		} else if v.Link == nil {
+			<p class="muted">
+				Pair this book with its Spotify audiobook to jump straight to where you paused listening.
+			</p>
+			<form
+				method="post"
+				action={ prefix + "books/" + v.BookID + "/spotify/search" }
+				hx-post={ prefix + "books/" + v.BookID + "/spotify/search" }
+				hx-target="#spotify-card"
+				hx-swap="outerHTML"
+				class="spotify-search-form"
+			>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<button type="submit" class="btn primary">Find on Spotify</button>
+			</form>
+			if v.Searched {
+				if len(v.SearchResults) == 0 && v.ErrMsg == "" {
+					<p class="muted">No Spotify audiobooks matched "{ v.SearchQuery }". Try pasting a link below.</p>
+				} else if len(v.SearchResults) > 0 {
+					<ul class="spotify-results">
+						for _, ab := range v.SearchResults {
+							<li class="spotify-result-row">
+								<div>
+									<strong>{ ab.Name }</strong>
+									if ab.AuthorsText() != "" {
+										<span class="muted"> — { ab.AuthorsText() }</span>
+									}
+									if ab.TotalChapters > 0 {
+										<div class="muted spotify-sub">{ fmt.Sprintf("%d chapters", ab.TotalChapters) }</div>
+									}
+								</div>
+								<form
+									method="post"
+									action={ prefix + "books/" + v.BookID + "/spotify/link" }
+									hx-post={ prefix + "books/" + v.BookID + "/spotify/link" }
+									hx-target="#spotify-card"
+									hx-swap="outerHTML"
+								>
+									<input type="hidden" name="csrf" value={ csrf }/>
+									<input type="hidden" name="spotify_url" value={ ab.ID }/>
+									<button type="submit" class="btn">Link</button>
+								</form>
+							</li>
+						}
+					</ul>
+				}
+			}
+			<form
+				method="post"
+				action={ prefix + "books/" + v.BookID + "/spotify/link" }
+				hx-post={ prefix + "books/" + v.BookID + "/spotify/link" }
+				hx-target="#spotify-card"
+				hx-swap="outerHTML"
+				class="spotify-link-form"
+			>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<input
+					type="text"
+					name="spotify_url"
+					placeholder="Or paste a Spotify audiobook link…"
+					required
+					class="spotify-link-input"
+				/>
+				<button type="submit" class="btn">Link</button>
+			</form>
+		} else {
+			<p class="spotify-title">
+				<strong>{ v.Link.Title }</strong>
+				if v.Link.Authors != "" {
+					<span class="muted"> — { v.Link.Authors }</span>
+				}
+			</p>
+			if v.Preview == nil {
+				<div class="spotify-actions">
+					<form
+						method="post"
+						action={ prefix + "books/" + v.BookID + "/spotify/preview" }
+						hx-post={ prefix + "books/" + v.BookID + "/spotify/preview" }
+						hx-target="#spotify-card"
+						hx-swap="outerHTML"
+					>
+						<input type="hidden" name="csrf" value={ csrf }/>
+						<button type="submit" class="btn primary">Resume from Spotify</button>
+					</form>
+					<form
+						method="post"
+						action={ prefix + "books/" + v.BookID + "/spotify/unlink" }
+						hx-post={ prefix + "books/" + v.BookID + "/spotify/unlink" }
+						hx-target="#spotify-card"
+						hx-swap="outerHTML"
+					>
+						<input type="hidden" name="csrf" value={ csrf }/>
+						<button type="submit" class="btn">Unlink</button>
+					</form>
+				</div>
+			} else {
+				@bookSpotifyPreviewBody(prefix, csrf, v)
+			}
+		}
+	</section>
+}
+
+templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {
+	if v.Preview.SelectionKind == spotify.SelectionNoProgress {
+		<p class="muted">
+			Spotify shows no listening progress for this audiobook yet. Play part of a chapter in Spotify, pause, and try again.
+		</p>
+		<form
+			method="post"
+			action={ prefix + "books/" + v.BookID + "/spotify/preview" }
+			hx-post={ prefix + "books/" + v.BookID + "/spotify/preview" }
+			hx-target="#spotify-card"
+			hx-swap="outerHTML"
+		>
+			<input type="hidden" name="csrf" value={ csrf }/>
+			<button type="submit" class="btn">Check again</button>
+		</form>
+	} else if v.Preview.AlignError != nil || !hasAnyMappedCandidate(v.Preview) {
+		<p class="error">
+			if v.Preview.AlignError != nil {
+				Could not align Spotify's chapters with this ebook's table of contents, so your position was left unchanged.
+			} else {
+				The saved Spotify chapter is outside the mapped range of this ebook, so your position was left unchanged.
+			}
+		</p>
+		<div class="spotify-actions">
+			<form
+				method="post"
+				action={ prefix + "books/" + v.BookID + "/spotify/preview" }
+				hx-post={ prefix + "books/" + v.BookID + "/spotify/preview" }
+				hx-target="#spotify-card"
+				hx-swap="outerHTML"
+			>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<button type="submit" class="btn">Check again</button>
+			</form>
+			<form
+				method="post"
+				action={ prefix + "books/" + v.BookID + "/spotify/unlink" }
+				hx-post={ prefix + "books/" + v.BookID + "/spotify/unlink" }
+				hx-target="#spotify-card"
+				hx-swap="outerHTML"
+			>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<button type="submit" class="btn">Unlink</button>
+			</form>
+		</div>
+	} else {
+		<form
+			method="post"
+			action={ prefix + "books/" + v.BookID + "/spotify/apply" }
+			hx-post={ prefix + "books/" + v.BookID + "/spotify/apply" }
+			hx-target="#spotify-card"
+			hx-swap="outerHTML"
+		>
+			<input type="hidden" name="csrf" value={ csrf }/>
+			<input type="hidden" name="preview_token" value={ v.PreviewToken }/>
+			if len(v.Preview.Candidates) == 1 {
+				{{ c := v.Preview.Candidates[0] }}
+				<input type="hidden" name="candidate_index" value="0"/>
+				<div class="spotify-diff">
+					<p class="spotify-diff-line">
+						<strong>Spotify:</strong>
+						if c.Candidate.AfterCompletedName != "" {
+							{ " Finished " + c.Candidate.AfterCompletedName + " → start of " + c.Candidate.ChapterName }
+						} else if c.Candidate.Finished {
+							{ " Finished (" + c.Candidate.ChapterName + ")" }
+						} else {
+							{ " " + c.Candidate.ChapterName + " (" + fmtSpotifyMs(c.Candidate.ResumePositionMs) + " of " + fmtSpotifyMs(c.Candidate.DurationMs) + ")" }
+						}
+					</p>
+					<p class="spotify-diff-target">
+						<strong>This book:</strong>
+						if v.CurrentProg != nil {
+							{ " " + pctDelta(*v.CurrentProg) + " → " }
+						} else {
+							{ " Not started → " }
+						}
+						<strong>{ c.Mapped.EbookChapter + " (" + pctDelta(c.Mapped.Progression) + ")" }</strong>
+					</p>
+					if isBackwardJump(v.CurrentProg, c.Mapped.Progression) {
+						<p class="muted spotify-diff-warn">
+							Note: this moves your place backwards from { pctDelta(*v.CurrentProg) } to { pctDelta(c.Mapped.Progression) }.
+						</p>
+					}
+				</div>
+			} else {
+				<p class="muted spotify-hint">
+					Spotify has saved positions in more than one chapter. Pick where you want to resume:
+				</p>
+				{{ defaultIdx := firstMappedIndex(v.Preview) }}
+				<fieldset class="spotify-choices">
+					for i, c := range v.Preview.Candidates {
+						<label class="spotify-choice">
+							<input
+								type="radio"
+								name="candidate_index"
+								value={ strconv.Itoa(i) }
+								checked?={ i == defaultIdx }
+								disabled?={ c.Mapped == nil || c.MapError != nil }
+							/>
+							<span>
+								<strong>{ c.Candidate.ChapterName }</strong>
+								<span class="muted">{ " (" + fmtSpotifyMs(c.Candidate.ResumePositionMs) + " of " + fmtSpotifyMs(c.Candidate.DurationMs) + ")" }</span>
+								if c.Mapped != nil && c.MapError == nil {
+									<div class="muted spotify-choice-sub">
+										→ { c.Mapped.EbookChapter } ({ pctDelta(c.Mapped.Progression) })
+										if isBackwardJump(v.CurrentProg, c.Mapped.Progression) {
+											— moves backwards from { pctDelta(*v.CurrentProg) }
+										}
+									</div>
+								} else {
+									<div class="muted spotify-choice-sub">Outside mapped range of this ebook</div>
+								}
+							</span>
+						</label>
+					}
+				</fieldset>
+			}
+			<div class="spotify-actions">
+				<button type="submit" name="open_reader" value="1" class="btn primary">Move &amp; Read</button>
+				<button type="submit" name="open_reader" value="0" class="btn">Move only</button>
+				<a class="btn" href={ prefix + "books/" + v.BookID }>Cancel</a>
+			</div>
+		</form>
+	}
+}

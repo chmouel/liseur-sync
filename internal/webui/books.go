@@ -180,6 +180,15 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 		v.CanAddAudio = s.canAddAudiobook(r.Context(), book, folder)
 	}
 	v.Audio = s.bookAudio(r.Context(), u.ID, book)
+	v.Spotify = s.bookSpotifyView(r.Context(), u, book, v.Progression)
+	if v.Spotify != nil {
+		if msg := strings.TrimSpace(r.URL.Query().Get("notice")); msg != "" {
+			v.Spotify.Notice = msg
+		}
+		if msg := strings.TrimSpace(r.URL.Query().Get("problem")); msg != "" {
+			v.Spotify.ErrMsg = msg
+		}
+	}
 	if rel, err := s.St.CatalogBookRelationsForBooks(
 		r.Context(), readerID(u), []string{book.ID},
 	); err == nil {

@@ -1,0 +1,682 @@
+package webui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/chmouel/liseur-sync/internal/audiomap"
+	"github.com/chmouel/liseur-sync/internal/spotify"
+	"github.com/chmouel/liseur-sync/internal/store"
+)
+
+const (
+	spotifyStateTTL   = 10 * time.Minute
+	spotifyPreviewTTL = 10 * time.Minute
+)
+
+type spotifyOAuthState struct {
+	SessionID   string
+	UserID      string
+	Verifier    string
+	RedirectURI string
+	ReturnTo    string
+	ExpiresAt   time.Time
+}
+
+type spotifyCachedPreview struct {
+	SessionID   string
+	UserID      string
+	BookID      string
+	EditionSHA  string
+	AudiobookID string
+	Preview     spotify.SyncPreview
+	PreviewedAt time.Time
+	ExpiresAt   time.Time
+}
+
+type spotifyMemStore struct {
+	mu       sync.Mutex
+	states   map[string]spotifyOAuthState
+	previews map[string]spotifyCachedPreview
+}
+
+func (m *spotifyMemStore) putState(key string, st spotifyOAuthState) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.states == nil {
+		m.states = make(map[string]spotifyOAuthState)
+	}
+	now := time.Now()
+	for k, v := range m.states {
+		if now.After(v.ExpiresAt) {
+			delete(m.states, k)
+		}
+	}
+	m.states[key] = st
+}
+
+func (m *spotifyMemStore) takeState(key string) (spotifyOAuthState, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st, ok := m.states[key]
+	if ok {
+		delete(m.states, key)
+	}
+	if !ok || time.Now().After(st.ExpiresAt) {
+		return spotifyOAuthState{}, false
+	}
+	return st, true
+}
+
+func (m *spotifyMemStore) putPreview(key string, p spotifyCachedPreview) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.previews == nil {
+		m.previews = make(map[string]spotifyCachedPreview)
+	}
+	now := time.Now()
+	for k, v := range m.previews {
+		if now.After(v.ExpiresAt) {
+			delete(m.previews, k)
+		}
+	}
+	m.previews[key] = p
+}
+
+func (m *spotifyMemStore) getPreview(key string) (spotifyCachedPreview, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, ok := m.previews[key]
+	if !ok || time.Now().After(p.ExpiresAt) {
+		delete(m.previews, key)
+		return spotifyCachedPreview{}, false
+	}
+	return p, true
+}
+
+// BookSpotifyView holds the state rendered inside the book page's Spotify card.
+type BookSpotifyView struct {
+	BookID        string
+	CanRead       bool
+	Connected     bool
+	Link          *store.SpotifyBookLink
+	SearchQuery   string
+	SearchResults []spotify.Audiobook
+	Searched      bool
+	PreviewToken  string
+	Preview       *spotify.SyncPreview
+	CurrentProg   *float64
+	Notice        string
+	ErrMsg        string
+	NeedReconnect bool
+}
+
+func (s *Server) spotifyService() *spotify.Service {
+	s.spotifyMu.RLock()
+	defer s.spotifyMu.RUnlock()
+	return s.Spotify
+}
+
+func (s *Server) setSpotifyService(srv *spotify.Service) {
+	s.spotifyMu.Lock()
+	defer s.spotifyMu.Unlock()
+	s.Spotify = srv
+}
+
+func (s *Server) spotifyEnabled() bool {
+	return s.spotifyService() != nil
+}
+
+func (s *Server) spotifyRedirectURI(r *http.Request) string {
+	if sp := s.spotifyService(); sp != nil && sp.Cfg.RedirectURL != "" {
+		return sp.Cfg.RedirectURL
+	}
+	return s.serverBaseURL(r) + "/ui/spotify/callback"
+}
+
+func safeSpotifyReturnTo(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if strings.HasPrefix(raw, "/ui/") && !strings.HasPrefix(raw, "//") && !strings.ContainsAny(raw, "\r\n") {
+		return raw
+	}
+	return "/ui/settings"
+}
+
+func (s *Server) bookSpotifyView(ctx context.Context, u *store.User, book store.CatalogBook, currentProg *float64) *BookSpotifyView {
+	sp := s.spotifyService()
+	if sp == nil || !bookReadable(book) {
+		return nil
+	}
+	connected, err := sp.Connected(ctx, u.ID)
+	if err != nil {
+		return nil
+	}
+	v := &BookSpotifyView{
+		BookID:      book.ID,
+		CanRead:     bookReadable(book),
+		Connected:   connected,
+		CurrentProg: currentProg,
+	}
+	if link, err := s.St.SpotifyBookLink(ctx, u.ID, book.ID); err == nil {
+		v.Link = &link
+	}
+	return v
+}
+
+func (s *Server) handleSpotifyConnect(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) {
+	sp := s.spotifyService()
+	if sp == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.checkCSRF(r, a) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	state, err := s.generateSecret()
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	verifier, challenge, err := spotify.NewPKCE()
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	cbURL := s.spotifyRedirectURI(r)
+	returnTo := safeSpotifyReturnTo(r.FormValue("return_to"))
+	s.spotifyMem.putState(state, spotifyOAuthState{
+		SessionID:   a.ID,
+		UserID:      u.ID,
+		Verifier:    verifier,
+		RedirectURI: cbURL,
+		ReturnTo:    returnTo,
+		ExpiresAt:   time.Now().Add(spotifyStateTTL),
+	})
+	authURL := sp.Client.AuthorizeURL(cbURL, state, challenge)
+	http.Redirect(w, r, authURL, http.StatusSeeOther)
+}
+
+func (s *Server) handleSpotifyCallback(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) {
+	sp := s.spotifyService()
+	if sp == nil {
+		http.NotFound(w, r)
+		return
+	}
+	stateKey := strings.TrimSpace(r.URL.Query().Get("state"))
+	st, ok := s.spotifyMem.takeState(stateKey)
+	if !ok || st.SessionID != a.ID || st.UserID != u.ID {
+		s.redirectWithFlash(w, r, "/ui/settings", "", "Spotify authorization expired or did not match your session. Please try again.")
+		return
+	}
+	if errCode := strings.TrimSpace(r.URL.Query().Get("error")); errCode != "" {
+		msg := "Spotify authorization was cancelled."
+		if errCode != "access_denied" {
+			msg = "Spotify authorization failed (" + errCode + ")."
+		}
+		s.redirectWithFlash(w, r, st.ReturnTo, "", msg)
+		return
+	}
+	code := strings.TrimSpace(r.URL.Query().Get("code"))
+	if code == "" {
+		s.redirectWithFlash(w, r, st.ReturnTo, "", "Spotify did not return an authorization code.")
+		return
+	}
+	tok, err := sp.Client.ExchangeCode(r.Context(), code, st.RedirectURI, st.Verifier)
+	if err != nil || tok.RefreshToken == "" {
+		s.redirectWithFlash(w, r, st.ReturnTo, "", "Could not complete Spotify sign-in. Please try again.")
+		return
+	}
+	if err := sp.SaveRefreshToken(r.Context(), u.ID, tok.RefreshToken); err != nil {
+		s.redirectWithFlash(w, r, st.ReturnTo, "", "Could not save Spotify connection.")
+		return
+	}
+	s.redirectWithFlash(w, r, st.ReturnTo, "Spotify connected.", "")
+}
+
+func (s *Server) handleSpotifyDisconnect(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) {
+	sp := s.spotifyService()
+	if sp == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.checkCSRF(r, a) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if err := sp.Disconnect(r.Context(), u.ID); err != nil {
+		s.redirectWithFlash(w, r, "/ui/settings", "", "Could not disconnect Spotify.")
+		return
+	}
+	s.redirectWithFlash(w, r, "/ui/settings", "Spotify disconnected.", "")
+}
+
+func (s *Server) handleBookSpotifySearch(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) {
+	sp := s.spotifyService()
+	if sp == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.checkCSRF(r, a) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	bookID := r.PathValue("id")
+	book, err := s.St.CatalogBookByID(r.Context(), u.ID, bookID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "could not load book", http.StatusInternalServerError)
+		return
+	}
+	query := strings.TrimSpace(r.FormValue("q"))
+	if query == "" {
+		query = s.defaultSpotifyQuery(r.Context(), u, book)
+	}
+	v := s.bookSpotifyView(r.Context(), u, book, s.currentBookProgression(r.Context(), u, book.ID))
+	if v == nil {
+		http.NotFound(w, r)
+		return
+	}
+	v.SearchQuery = query
+	v.Searched = true
+	results, err := sp.Search(r.Context(), u.ID, query)
+	if err != nil {
+		applySpotifyError(v, err)
+	} else {
+		v.SearchResults = results
+	}
+	s.renderBookSpotifyCard(w, r, a, *v)
+}
+
+func (s *Server) handleBookSpotifyLink(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) {
+	sp := s.spotifyService()
+	if sp == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.checkCSRF(r, a) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	bookID := r.PathValue("id")
+	book, err := s.St.CatalogBookByID(r.Context(), u.ID, bookID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "could not load book", http.StatusInternalServerError)
+		return
+	}
+	raw := strings.TrimSpace(r.FormValue("spotify_url"))
+	link, err := sp.LinkBook(r.Context(), u.ID, bookID, raw)
+	v := s.bookSpotifyView(r.Context(), u, book, s.currentBookProgression(r.Context(), u, book.ID))
+	if v == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		applySpotifyError(v, err)
+	} else {
+		v.Link = &link
+		v.Notice = "Linked to Spotify."
+	}
+	if isHTMX(r) {
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	s.redirectWithFlash(w, r, "/ui/books/"+bookID, v.Notice, v.ErrMsg)
+}
+
+func (s *Server) handleBookSpotifyUnlink(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) {
+	if !s.spotifyEnabled() {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.checkCSRF(r, a) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	bookID := r.PathValue("id")
+	book, err := s.St.CatalogBookByID(r.Context(), u.ID, bookID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "could not load book", http.StatusInternalServerError)
+		return
+	}
+	if err := s.St.DeleteSpotifyBookLink(r.Context(), u.ID, bookID); err != nil {
+		http.Error(w, "could not unlink Spotify audiobook", http.StatusInternalServerError)
+		return
+	}
+	v := s.bookSpotifyView(r.Context(), u, book, s.currentBookProgression(r.Context(), u, book.ID))
+	if v == nil {
+		http.NotFound(w, r)
+		return
+	}
+	v.Link = nil
+	v.Notice = "Unlinked from Spotify."
+	if isHTMX(r) {
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	s.redirectWithFlash(w, r, "/ui/books/"+bookID, v.Notice, "")
+}
+
+func (s *Server) handleBookSpotifyPreview(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) {
+	sp := s.spotifyService()
+	if sp == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.checkCSRF(r, a) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	bookID := r.PathValue("id")
+	book, err := s.St.CatalogBookByID(r.Context(), u.ID, bookID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "could not load book", http.StatusInternalServerError)
+		return
+	}
+	curProg := s.currentBookProgression(r.Context(), u, book.ID)
+	v := s.bookSpotifyView(r.Context(), u, book, curProg)
+	if v == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if v.Link == nil {
+		v.ErrMsg = "Link a Spotify audiobook first."
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	preview, err := sp.PreviewSync(r.Context(), u.ID, book, *v.Link)
+	if err != nil {
+		applySpotifyError(v, err)
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	token, err := s.generateSecret()
+	if err != nil {
+		v.ErrMsg = "Could not prepare Spotify preview."
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	s.spotifyMem.putPreview(token, spotifyCachedPreview{
+		SessionID:   a.ID,
+		UserID:      u.ID,
+		BookID:      book.ID,
+		EditionSHA:  book.ContentSHA256,
+		AudiobookID: v.Link.SpotifyAudiobookID,
+		Preview:     preview,
+		PreviewedAt: now,
+		ExpiresAt:   now.Add(spotifyPreviewTTL),
+	})
+	v.PreviewToken = token
+	v.Preview = &preview
+	s.renderBookSpotifyCard(w, r, a, *v)
+}
+
+func (s *Server) handleBookSpotifyApply(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) {
+	if !s.spotifyEnabled() {
+		http.NotFound(w, r)
+		return
+	}
+	if !s.checkCSRF(r, a) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	bookID := r.PathValue("id")
+	book, err := s.St.CatalogBookByID(r.Context(), u.ID, bookID)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Error(w, "could not load book", http.StatusInternalServerError)
+		return
+	}
+	v := s.bookSpotifyView(r.Context(), u, book, s.currentBookProgression(r.Context(), u, book.ID))
+	if v == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if !bookReadable(book) {
+		v.ErrMsg = "This book file is not currently available."
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	link, err := s.St.SpotifyBookLink(r.Context(), u.ID, bookID)
+	if err != nil {
+		v.ErrMsg = "This book is no longer linked to Spotify."
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	cached, ok := s.spotifyMem.getPreview(strings.TrimSpace(r.FormValue("preview_token")))
+	if !ok || cached.SessionID != a.ID || cached.UserID != u.ID || cached.BookID != bookID || cached.AudiobookID != link.SpotifyAudiobookID {
+		v.ErrMsg = "That Spotify preview expired. Click Sync from Spotify to fetch your latest position."
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	if cached.EditionSHA != book.ContentSHA256 {
+		v.ErrMsg = "This ebook changed since the preview was calculated. Click Sync from Spotify to try again."
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	idx, err := strconv.Atoi(strings.TrimSpace(r.FormValue("candidate_index")))
+	if err != nil || idx < 0 || idx >= len(cached.Preview.Candidates) {
+		v.ErrMsg = "Choose a valid Spotify chapter to apply."
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	chosen := cached.Preview.Candidates[idx]
+	if chosen.Mapped == nil || chosen.MapError != nil {
+		v.ErrMsg = "That chapter could not be aligned with this ebook, so your position was left unchanged."
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+
+	workID, err := s.markWorkForBook(r, u.ID, book)
+	if err != nil {
+		v.ErrMsg = "Could not resolve this book's reading history."
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+	editionSHA := book.ContentSHA256
+	opID := spotify.DeterministicOpID(u.ID, editionSHA, link.SpotifyAudiobookID, chosen.Candidate.ChapterID, chosen.Candidate.ResumePositionMs)
+	op := store.Op{
+		OpID:        opID,
+		WorkID:      workID,
+		EditionSHA:  &editionSHA,
+		ClientTS:    cached.PreviewedAt,
+		Progression: chosen.Mapped.Progression,
+		LocatorJSON: chosen.Mapped.LocatorJSON,
+		Origin:      store.OriginNative,
+		Coverage:    chosen.Mapped.Coverage,
+	}
+	results, err := s.St.AppendOps(r.Context(), u.ID, "spotify", []store.Op{op})
+	if err != nil || !appliedOrDuplicate(results) {
+		v.ErrMsg = "Could not save the new reading position."
+		s.renderBookSpotifyCard(w, r, a, *v)
+		return
+	}
+
+	dest := "/ui/books/" + bookID
+	if r.FormValue("open_reader") == "1" {
+		dest = "/ui/books/" + bookID + "/read"
+	} else {
+		dest += "?" + url.Values{"notice": {"Position updated from Spotify."}}.Encode()
+	}
+	if isHTMX(r) {
+		w.Header().Set("HX-Redirect", dest)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, dest, http.StatusSeeOther)
+}
+
+func isHTMX(r *http.Request) bool {
+	return r.Header.Get("HX-Request") == "true"
+}
+
+func (s *Server) renderBookSpotifyCard(w http.ResponseWriter, r *http.Request, a store.AuthSession, v BookSpotifyView) {
+	if isHTMX(r) {
+		bookSpotifyCard(relPrefix(r.URL.Path), csrfFor(a), v).Render(r.Context(), w)
+		return
+	}
+	dest := "/ui/books/" + v.BookID
+	s.redirectWithFlash(w, r, dest, v.Notice, v.ErrMsg)
+}
+
+func (s *Server) redirectWithFlash(w http.ResponseWriter, r *http.Request, dest, okMsg, errMsg string) {
+	u, err := url.Parse(dest)
+	if err != nil {
+		u = &url.URL{Path: "/ui/settings"}
+	}
+	q := u.Query()
+	if okMsg != "" {
+		q.Set("notice", okMsg)
+	}
+	if errMsg != "" {
+		q.Set("problem", errMsg)
+	}
+	u.RawQuery = q.Encode()
+	http.Redirect(w, r, u.String(), http.StatusSeeOther)
+}
+
+func (s *Server) currentBookProgression(ctx context.Context, u *store.User, bookID string) *float64 {
+	link, err := s.St.UserBookWork(ctx, readerID(u), bookID)
+	if err != nil {
+		return nil
+	}
+	readings, err := s.St.WorkReadings(ctx, readerID(u), []string{link.WorkID})
+	if err != nil {
+		return nil
+	}
+	rd := readings[link.WorkID]
+	if !rd.HasPosition {
+		return nil
+	}
+	p := rd.Progression
+	return &p
+}
+
+func (s *Server) defaultSpotifyQuery(ctx context.Context, u *store.User, book store.CatalogBook) string {
+	query := strings.TrimSpace(book.Title)
+	if rel, err := s.St.CatalogBookRelationsForBooks(ctx, readerID(u), []string{book.ID}); err == nil {
+		_, byline := contributorChips(rel.Contributors[book.ID])
+		if byline != "" {
+			query = strings.TrimSpace(query + " " + byline)
+		}
+	}
+	return query
+}
+
+func applySpotifyError(v *BookSpotifyView, err error) {
+	switch {
+	case errors.Is(err, spotify.ErrUnauthorized):
+		v.NeedReconnect = true
+		v.ErrMsg = "Your Spotify connection expired or was revoked. Reconnect Spotify to continue."
+	case errors.Is(err, spotify.ErrInvalidAudiobookURL):
+		v.ErrMsg = "Paste a Spotify audiobook link (open.spotify.com/audiobook/…) or use Find on Spotify."
+	case errors.Is(err, spotify.ErrNotFound):
+		v.ErrMsg = "That Spotify audiobook was not found on your account."
+	case errors.Is(err, spotify.ErrRateLimited):
+		var rle spotify.RateLimitError
+		if errors.As(err, &rle) && rle.RetryAfter > 0 {
+			v.ErrMsg = fmt.Sprintf("Spotify asked us to slow down. Try again in %s.", rle.RetryAfter.Round(time.Second))
+		} else {
+			v.ErrMsg = "Spotify asked us to slow down. Wait a moment and try again."
+		}
+	case errors.Is(err, spotify.ErrIncompletePagination):
+		v.ErrMsg = "Spotify returned an incomplete chapter list, so your position was left unchanged. Try again."
+	case errors.Is(err, audiomap.ErrNoAlignment):
+		v.ErrMsg = "Could not align Spotify's chapters with this ebook's table of contents, so your position was left unchanged."
+	default:
+		v.ErrMsg = "Could not reach Spotify right now. Try again in a moment."
+	}
+}
+
+func fmtSpotifyMs(ms int64) string {
+	if ms < 0 {
+		ms = 0
+	}
+	totalSec := ms / 1000
+	h := totalSec / 3600
+	m := (totalSec % 3600) / 60
+	s := totalSec % 60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
+}
+
+func isBackwardJump(current *float64, target float64) bool {
+	return current != nil && *current-target > 0.005
+}
+
+func hasAnyMappedCandidate(p *spotify.SyncPreview) bool {
+	if p == nil {
+		return false
+	}
+	for _, c := range p.Candidates {
+		if c.Mapped != nil && c.MapError == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func firstMappedIndex(p *spotify.SyncPreview) int {
+	if p == nil {
+		return -1
+	}
+	if p.SelectedIndex >= 0 && p.SelectedIndex < len(p.Candidates) &&
+		p.Candidates[p.SelectedIndex].Mapped != nil && p.Candidates[p.SelectedIndex].MapError == nil {
+		return p.SelectedIndex
+	}
+	for i, c := range p.Candidates {
+		if c.Mapped != nil && c.MapError == nil {
+			return i
+		}
+	}
+	return -1
+}
+
+func pctDelta(p float64) string {
+	return fmt.Sprintf("%d%%", int(math.Round(p*100)))
+}

@@ -32,6 +32,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/live"
 	"github.com/chmouel/liseur-sync/internal/mirror"
 	"github.com/chmouel/liseur-sync/internal/oauth"
+	"github.com/chmouel/liseur-sync/internal/spotify"
 	"github.com/chmouel/liseur-sync/internal/store"
 	"github.com/chmouel/liseur-sync/internal/store/postgres"
 	"github.com/chmouel/liseur-sync/internal/store/sqlite"
@@ -264,6 +265,10 @@ func cmdServe(args []string) error {
 	mirrorRunners := mirrorRunners(st, cfg)
 	absService := audiobookshelf.NewService(st, cfg.Audiobookshelf, cfg.SpeechToText)
 	absRunner := &audiobookshelf.Runner{Service: absService, Log: slog.Default()}
+	spotifySrv, err := spotify.NewService(st, cfg.Spotify)
+	if err != nil {
+		return fmt.Errorf("init spotify: %w", err)
+	}
 	// The UI delegates downloads, covers and uploads back to the API
 	// server, so the two surfaces share one implementation of the rules
 	// about what a stored file may claim to be, and one about what may
@@ -271,6 +276,7 @@ func cmdServe(args []string) error {
 	apiSrv.WebUI = &webui.Server{
 		St: st, Auth: auth.NewService(st), Cfg: cfg, ConfigPath: *cfgPath,
 		OAuth:           oauthSrv,
+		Spotify:         spotifySrv,
 		LoginLimiter:    loginLimiter,
 		Downloads:       apiSrv,
 		Covers:          apiSrv,

@@ -105,6 +105,9 @@ type BookView struct {
 	// CanAddAudio offers the audiobook upload: the book's folder accepts
 	// uploads and no audiobook is linked to it yet (ADR-0058).
 	CanAddAudio bool
+	// Spotify is the per-user Spotify audiobook card, nil when Spotify
+	// is disabled or the book is not an EPUB.
+	Spotify *BookSpotifyView
 }
 
 // BookSeriesLine is one series the organization card names: the shelf it
@@ -241,6 +244,9 @@ templ bookBody(prefix, csrf string, b BookView) {
 	</section>
 	if b.Audio != nil || b.CanAddAudio {
 		@bookListen(prefix, csrf, b)
+	}
+	if b.Spotify != nil {
+		@bookSpotifyCard(prefix, csrf, *b.Spotify)
 	}
 	if b.Description != "" {
 		<section class="card">

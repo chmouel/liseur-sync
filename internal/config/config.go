@@ -1,6 +1,8 @@
 package config
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -201,6 +203,55 @@ type Config struct {
 	// authorization server. Off by default; when off, /mcp, /oauth/* and
 	// the OAuth metadata documents do not exist.
 	MCP MCPConfig `toml:"mcp"`
+
+	// Spotify enables on-demand audiobook position import from Spotify
+	// via Authorization Code with PKCE. Disabled when client_id is empty.
+	Spotify SpotifyConfig `toml:"spotify"`
+}
+
+// SpotifyConfig configures the on-demand Spotify audiobook integration.
+type SpotifyConfig struct {
+	ClientID string `toml:"client_id"`
+	// RedirectURL is the OAuth callback URL registered in the Spotify
+	// Developer dashboard. When empty, the web UI derives
+	// <request-origin>/ui/spotify/callback.
+	RedirectURL string `toml:"redirect_url"`
+	// TokenKey is a 32-byte key (base64 or 64-char hex) used to encrypt
+	// per-user Spotify refresh tokens at rest with AES-256-GCM.
+	TokenKey string `toml:"token_key"`
+}
+
+// Enabled reports whether Spotify integration is configured.
+func (s SpotifyConfig) Enabled() bool {
+	return strings.TrimSpace(s.ClientID) != ""
+}
+
+// KeyBytes decodes TokenKey into a 32-byte AES-256 key.
+func (s SpotifyConfig) KeyBytes() ([]byte, error) {
+	return decodeSpotifyTokenKey(s.TokenKey)
+}
+
+func decodeSpotifyTokenKey(raw string) ([]byte, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, fmt.Errorf("spotify.token_key is required when spotify.client_id is set")
+	}
+	if len(raw) == 64 {
+		if b, err := hex.DecodeString(raw); err == nil && len(b) == 32 {
+			return b, nil
+		}
+	}
+	for _, enc := range []*base64.Encoding{
+		base64.StdEncoding,
+		base64.RawStdEncoding,
+		base64.URLEncoding,
+		base64.RawURLEncoding,
+	} {
+		if b, err := enc.DecodeString(raw); err == nil && len(b) == 32 {
+			return b, nil
+		}
+	}
+	return nil, fmt.Errorf("spotify.token_key must decode to 32 bytes (base64 or 64-char hex)")
 }
 
 // MCPConfig configures the assistant endpoint.
@@ -691,6 +742,15 @@ func (c *Config) applyEnv() {
 	c.ApplyAudiobookshelfEnvironment()
 
 	c.ApplySpeechToTextEnvironment()
+
+	c.ApplySpotifyEnvironment()
+}
+
+// ApplySpotifyEnvironment overlays LISEUR_SPOTIFY_* environment variables.
+func (c *Config) ApplySpotifyEnvironment() {
+	setStr(&c.Spotify.ClientID, "LISEUR_SPOTIFY_CLIENT_ID")
+	setStr(&c.Spotify.RedirectURL, "LISEUR_SPOTIFY_REDIRECT_URL")
+	setStr(&c.Spotify.TokenKey, "LISEUR_SPOTIFY_TOKEN_KEY")
 }
 
 // The environment readers applyEnv is built from. The mirror's overlay is
@@ -884,7 +944,44 @@ func (c *Config) Validate() error {
 	if err := c.validateAudiobookshelf(); err != nil {
 		return err
 	}
-	return c.validateSpeechToText()
+	if err := c.validateSpeechToText(); err != nil {
+		return err
+	}
+	return c.validateSpotify()
+}
+
+func (c *Config) validateSpotify() error {
+	s := &c.Spotify
+	s.ClientID = strings.TrimSpace(s.ClientID)
+	s.RedirectURL = strings.TrimSpace(s.RedirectURL)
+	s.TokenKey = strings.TrimSpace(s.TokenKey)
+	if s.ClientID == "" {
+		return nil
+	}
+	if _, err := s.KeyBytes(); err != nil {
+		return err
+	}
+	if s.RedirectURL != "" {
+		u, err := url.Parse(s.RedirectURL)
+		if err != nil || u.Host == "" {
+			return fmt.Errorf("spotify.redirect_url must be a valid absolute URL")
+		}
+		if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return fmt.Errorf("spotify.redirect_url must not contain userinfo, query, or fragment")
+		}
+		host := u.Hostname()
+		isLoopback := host == "127.0.0.1" || host == "::1"
+		switch u.Scheme {
+		case "https":
+		case "http":
+			if !isLoopback {
+				return fmt.Errorf("spotify.redirect_url must use https (or http with 127.0.0.1 / [::1])")
+			}
+		default:
+			return fmt.Errorf("spotify.redirect_url must use https (or http with 127.0.0.1 / [::1])")
+		}
+	}
+	return nil
 }
 
 // validateMirror refuses a half-configured mirror rather than starting

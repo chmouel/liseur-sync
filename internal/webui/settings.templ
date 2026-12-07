@@ -52,6 +52,9 @@ templ settingsProfileBody(prefix string, u userCtx, csrf string, v settingsView)
 		if v.Flash.Error != "" {
 			<p class="error">{ v.Flash.Error }</p>
 		}
+		if v.Flash.Notice != "" {
+			<p class="ok">{ v.Flash.Notice }</p>
+		}
 		if v.Saved {
 			<p class="ok">Saved.</p>
 		}
@@ -114,6 +117,9 @@ templ settingsProfileBody(prefix string, u userCtx, csrf string, v settingsView)
 			<button type="submit" class="primary">Save profile</button>
 		</form>
 	</section>
+	if v.SpotifyEnabled {
+		@settingsSpotifyCard(prefix, csrf, v.SpotifyConnected)
+	}
 	<section class="card settings-card">
 		<h2>Change password</h2>
 		<p class="muted">Changing it signs out your other web sessions.</p>
@@ -244,6 +250,7 @@ templ settingsAdminBody(prefix string, csrf string, v settingsView) {
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminMirror), "Mirror", v.Admin.View == settingsAdminMirror)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminAudiobookshelf), "Audiobookshelf", v.Admin.View == settingsAdminAudiobookshelf)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminSpeechToText), "Speech-to-text", v.Admin.View == settingsAdminSpeechToText)
+		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminSpotify), "Spotify", v.Admin.View == settingsAdminSpotify)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminAssistants), "AI assistants", v.Admin.View == settingsAdminAssistants)
 	</nav>
 	if v.Admin.View == settingsAdminFolders {
@@ -258,6 +265,8 @@ templ settingsAdminBody(prefix string, csrf string, v settingsView) {
 		@adminAudiobookshelfBody(prefix, csrf, v.Admin.AudiobookshelfPanel, v.Flash)
 	} else if v.Admin.View == settingsAdminSpeechToText {
 		@adminSpeechToTextBody(prefix, csrf, v.Admin.SpeechToText, v.Flash)
+	} else if v.Admin.View == settingsAdminSpotify {
+		@adminSpotifyBody(prefix, csrf, v.Admin.Spotify, v.Flash)
 	} else if v.Admin.View == settingsAdminAssistants {
 		@adminFlash(v.Flash)
 		@adminAssistantsBody(prefix, csrf, v.Admin.Assistants)
