@@ -3301,3 +3301,4 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 }
 .spotify-choice input { margin-top: 0.2rem; }
 .spotify-choice-sub { font-size: 0.9em; }
+.spotify-form-note { font-size: 0.85rem; margin: -0.25rem 0 0.75rem 0; max-width: 40rem; line-height: 1.5; }

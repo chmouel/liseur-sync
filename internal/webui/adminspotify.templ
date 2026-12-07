@@ -4,8 +4,7 @@ templ adminSpotifyBody(prefix string, csrf string, v spotifyAdminView, flash Fla
 	<h2>Spotify</h2>
 	<p class="muted">
 		Let readers link an EPUB to its Spotify audiobook and pull their
-		listening position on demand using Authorization Code with PKCE.
-		Playback stays in Spotify.
+		listening position on demand. Playback stays in Spotify.
 	</p>
 	@adminFlash(flash)
 	<section class="card">
@@ -17,12 +16,10 @@ templ adminSpotifyBody(prefix string, csrf string, v spotifyAdminView, flash Fla
 			<dd><code>{ orValue(v.SavedClientID, "not set") }</code></dd>
 			<dt>Callback URL</dt>
 			<dd><code>{ orValue(v.SavedRedirectURL, v.DefaultCallback) }</code></dd>
-			<dt>Encryption key</dt>
-			<dd>{ v.CredentialSource }</dd>
 		</dl>
 		<p class="muted">
-			Add the callback URL above to your app's Redirect URIs in the
-			Spotify Developer Dashboard.
+			Add the callback URL above under Redirect URIs in your Spotify
+			Developer Dashboard app.
 		</p>
 	</section>
 	if len(v.EnvManaged) > 0 {
@@ -56,28 +53,21 @@ templ adminSpotifyForm(prefix string, csrf string, v spotifyAdminView) {
 			<label>Spotify Client ID
 				<input name="client_id" value={ v.SavedClientID } placeholder="paste your Spotify app Client ID (leave blank to disable)"/>
 			</label>
+			<div class="muted spotify-form-note">
+				Only the Client ID is needed — Spotify PKCE does not use a Client Secret.
+			</div>
 			<label>Redirect URL (optional)
 				<input name="redirect_url" type="url" value={ v.SavedRedirectURL } placeholder={ v.DefaultCallback }/>
 			</label>
-			<p class="muted">
-				Leave blank to use <code>{ v.DefaultCallback }</code>. Spotify
-				requires HTTPS or a loopback IP (<code>127.0.0.1</code> /
-				<code>[::1]</code>).
-			</p>
-			<label>Token encryption key (optional)
-				<input name="token_key" type="password" autocomplete="new-password" placeholder={ v.KeyPlaceholder() }/>
-			</label>
-			if v.CredentialFromEnv {
-				<p class="muted">
-					The effective key comes from <code>LISEUR_SPOTIFY_TOKEN_KEY</code>.
-				</p>
-			}
+			<div class="muted spotify-form-note">
+				Leave blank to use <code>{ v.DefaultCallback }</code>. Spotify requires HTTPS or a loopback IP (<code>127.0.0.1</code> / <code>[::1]</code>).
+			</div>
 			<label>Your password
 				<input name="admin_password" type="password" required autocomplete="current-password"/>
 			</label>
-			<p class="muted">
+			<div class="muted spotify-form-note">
 				Changes take effect immediately — no restart required.
-			</p>
+			</div>
 			<div class="form-actions">
 				<button type="submit" class="primary">Save</button>
 			</div>
