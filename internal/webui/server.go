@@ -363,7 +363,7 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("POST /ui/library/scan", sec(s.requireAuth(s.handleLibraryScan)))
 	mux.Handle("POST /ui/books/{id}/series", sec(s.requireAuth(s.handleSeriesAssign)))
 	mux.Handle("POST /ui/spotify/connect", sec(s.requireAuth(s.handleSpotifyConnect)))
-	mux.Handle("GET /ui/spotify/callback", sec(s.requireAuth(s.handleSpotifyCallback)))
+	mux.Handle("GET /ui/spotify/callback", sec(http.HandlerFunc(s.handleSpotifyCallback)))
 	mux.Handle("POST /ui/spotify/disconnect", sec(s.requireAuth(s.handleSpotifyDisconnect)))
 	mux.Handle("POST /ui/books/{id}/spotify/search", sec(s.requireAuth(s.handleBookSpotifySearch)))
 	mux.Handle("POST /ui/books/{id}/spotify/link", sec(s.requireAuth(s.handleBookSpotifyLink)))

@@ -207,14 +207,41 @@ func (s *Server) handleSpotifyConnect(
 	http.Redirect(w, r, authURL, http.StatusSeeOther)
 }
 
-func (s *Server) handleSpotifyCallback(
-	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
-) {
+// handleSpotifyCallback receives Spotify's OAuth redirect. The session
+// cookie is SameSite=Strict, so the cross-site redirect from
+// accounts.spotify.com arrives without it. When no session is present on
+// the first arrival, we render a same-origin meta-refresh page that
+// navigates once more from this origin — bringing the SameSite=Strict
+// cookie along without weakening cookie security.
+func (s *Server) handleSpotifyCallback(w http.ResponseWriter, r *http.Request) {
 	sp := s.spotifyService()
 	if sp == nil {
 		http.NotFound(w, r)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+
+	a, u, ok := s.session(r)
+	if !ok {
+		q := r.URL.Query()
+		if q.Get("bounced") != "1" {
+			next := url.Values{"bounced": {"1"}}
+			for _, k := range []string{"code", "state", "error"} {
+				if v := q.Get(k); v != "" {
+					next.Set(k, v)
+				}
+			}
+			self := "/ui/spotify/callback?" + next.Encode()
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			spotifyCallbackBouncePage(self).Render(r.Context(), w)
+			return
+		}
+		http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
+		return
+	}
+	s.renewSession(w, r, a)
+
 	stateKey := strings.TrimSpace(r.URL.Query().Get("state"))
 	st, ok := s.spotifyMem.takeState(stateKey)
 	if !ok || st.SessionID != a.ID || st.UserID != u.ID {

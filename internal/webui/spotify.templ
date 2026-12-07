@@ -7,6 +7,24 @@ import (
 	"github.com/chmouel/liseur-sync/internal/spotify"
 )
 
+// spotifyCallbackBouncePage performs a same-origin navigation so the
+// browser attaches the SameSite=Strict session cookie after Spotify's
+// cross-site OAuth redirect.
+templ spotifyCallbackBouncePage(dest string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta http-equiv="refresh" content={ "0;url=" + dest }/>
+			<title>Finishing Spotify sign-in…</title>
+		</head>
+		<body>
+			<p>Finishing Spotify sign-in… <a href={ templ.SafeURL(dest) }>Continue</a></p>
+		</body>
+	</html>
+}
+
 // settingsSpotifyCard renders the per-user Spotify connection section
 // on the Profile settings page.
 templ settingsSpotifyCard(prefix string, csrf string, connected bool) {

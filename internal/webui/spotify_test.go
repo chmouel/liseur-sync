@@ -189,9 +189,21 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 		t.Fatalf("bad authorize URL: %s", authLoc)
 	}
 
-	// Cross-user callback with alice's state must fail (and consumes state on attempt? Wait: bob shouldn't succeed).
-	// First verify alice's callback succeeds.
-	cbReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/ui/spotify/callback?code=ok-code&state="+url.QueryEscape(state), nil)
+	// Simulate cross-site SameSite=Strict arrival: first hit has NO cookie
+	// and must return the same-origin meta-refresh bounce without consuming state.
+	noCookieReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/ui/spotify/callback?code=ok-code&state="+url.QueryEscape(state), nil)
+	noCookieResp, err := noRedirect().Do(noCookieReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounceBody, _ := io.ReadAll(noCookieResp.Body)
+	noCookieResp.Body.Close()
+	if noCookieResp.StatusCode != http.StatusOK || !strings.Contains(string(bounceBody), `http-equiv="refresh"`) || !strings.Contains(string(bounceBody), "bounced=1") {
+		t.Fatalf("cross-site bounce = %d, body=%s", noCookieResp.StatusCode, string(bounceBody))
+	}
+
+	// Second hit (same-origin bounce) carries alice's SameSite=Strict cookie and completes OAuth.
+	cbReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/ui/spotify/callback?bounced=1&code=ok-code&state="+url.QueryEscape(state), nil)
 	cbReq.AddCookie(aliceCookie)
 	cbResp, err := noRedirect().Do(cbReq)
 	if err != nil {

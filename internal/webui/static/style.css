@@ -1304,33 +1304,142 @@ button.linkish:hover, button.linkish:focus-visible {
 
 /* --------------------------------------------------------- book detail */
 
+.book-detail { max-width: 72rem; }
+.book-detail > .card { margin-bottom: var(--gap); }
+
 .hero {
-	display: flex; gap: clamp(1.5rem, 4vw, 3rem); flex-wrap: wrap;
-	align-items: flex-start; margin: .75rem 0 2rem;
-	padding: clamp(1.5rem, 3vw, 2.5rem); background: var(--surface);
+	display: flex; gap: clamp(1.5rem, 4vw, 2.75rem); flex-wrap: wrap;
+	align-items: flex-start; margin: .5rem 0 var(--gap);
+	padding: clamp(1.5rem, 3vw, 2.35rem); background: var(--surface);
 	border: 1px solid var(--line); border-radius: var(--radius);
 }
 .hero .art {
-	flex: 0 0 17rem; max-width: 42%;
+	position: relative;
+	flex: 0 0 16rem; max-width: 40%;
 	border-radius: var(--radius); overflow: hidden;
 	border: 1px solid var(--line); box-shadow: var(--shadow);
 }
+.hero .art::after {
+	content: ""; position: absolute; inset: 0; pointer-events: none;
+	background: var(--book-spine), var(--book-edge);
+	background-size: var(--book-spine-width) 100%, 4px 100%;
+	background-position: left center, right center;
+	background-repeat: no-repeat;
+}
 .hero .art img { width: 100%; height: auto; display: block; }
-.hero .facts { flex: 1; min-width: min(100%, 18rem); max-width: 48rem; }
-.hero .facts h1 { font-size: clamp(2rem, 4vw, 3.2rem); line-height: 1.08; margin-bottom: .65rem; }
-.hero .byline { color: var(--muted); margin: 0 0 .8rem; }
-.hero .cta { display: flex; gap: .5rem; flex-wrap: wrap; margin: .9rem 0; }
-.reading-state { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; margin: .9rem 0 .3rem; }
-.reading-state .bar { margin: 0; width: 10rem; }
+.hero .facts { flex: 1; min-width: min(100%, 20rem); max-width: 48rem; }
+.hero .facts h1 {
+	font-size: clamp(1.9rem, 3.6vw, 2.85rem);
+	line-height: 1.08; letter-spacing: -.015em;
+	margin: 0 0 .45rem;
+}
+.hero .byline { color: var(--ink-dim); font-size: 1rem; margin: 0 0 .25rem; }
+.hero .byline.subtitle { color: var(--muted); font-style: italic; font-size: .95rem; margin-bottom: .35rem; }
+
+.reading-state {
+	display: flex; align-items: center; gap: .65rem; flex-wrap: wrap;
+	margin: .85rem 0 0;
+}
+.reading-state .tag {
+	border-radius: 999px; padding: .18rem .65rem;
+	font-size: .78rem; font-weight: 500;
+}
+.reading-state .bar {
+	margin: 0; width: 11rem; height: 5px;
+	border-radius: 999px; background: var(--surface-3); overflow: hidden;
+}
+.reading-state .bar > span { border-radius: 999px; }
 .tag.done { background: color-mix(in srgb, var(--ok) 18%, var(--surface-3)); border-color: var(--ok); color: var(--ink); }
-.bookrelations { display: grid; gap: .7rem; margin: 1.2rem 0; }
-.bookrelations .chips { margin: .2rem 0 0; }
-.bookorganization { margin-top: 1.5rem; }
-.book-organization-section { padding: .9rem 0; border-top: 1px solid var(--line-soft); }
-.book-organization-section:first-of-type { border-top: 0; padding-top: .4rem; }
+
+.hero .cta {
+	display: flex; flex-direction: column; gap: .75rem;
+	margin: 1.25rem 0 0;
+}
+.hero .cta-primary {
+	display: flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+}
+.hero .cta-primary .reading-status { display: inline-flex; align-items: center; margin: 0; }
+.hero .cta-primary .btn {
+	display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+	min-height: 2.35rem; padding: .45rem .95rem; line-height: 1.2;
+}
+.hero .cta-primary .btn.primary { padding: .45rem 1.35rem; }
+.hero .cta-primary [data-offline-status] { font-size: .82rem; }
+
+.hero .cta-status { display: flex; align-items: center; }
+.hero .cta-status .reading-status {
+	display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem;
+	margin: 0; padding: .4rem .55rem .4rem .75rem;
+	background: var(--surface-2); border: 1px solid var(--line-soft);
+	border-radius: var(--radius);
+}
+.hero .cta-status .reading-status-label {
+	display: inline; margin: 0; font-size: .82rem; font-weight: 500;
+	color: var(--muted); white-space: nowrap;
+}
+.hero .cta-status select {
+	width: auto; min-height: 2rem; padding: .28rem 1.9rem .28rem .65rem;
+	font-size: .85rem; line-height: 1.2;
+}
+.hero .cta-status .btn {
+	display: inline-flex; align-items: center; justify-content: center;
+	min-height: 2rem; padding: .28rem .75rem; font-size: .85rem; line-height: 1.2;
+}
+
+.hero-meta {
+	margin-top: 1.35rem; padding-top: 1.15rem;
+	border-top: 1px solid var(--line-soft);
+	display: grid; gap: 1rem;
+}
+.bookrelations { display: flex; flex-wrap: wrap; gap: .85rem 2.25rem; margin: 0; }
+.bookrelations .eyebrow {
+	display: block; margin-bottom: .3rem;
+	font-size: .72rem; letter-spacing: .05em; text-transform: uppercase;
+	color: var(--muted);
+}
+.bookrelations .chips { margin: 0; gap: .4rem; }
+.bookrelations .chip { border-radius: 999px; padding: .16rem .65rem; }
+
+.hero-meta .kv { margin: 0; gap: .35rem 1.25rem; font-size: .88rem; }
+.hero-meta .kv dd { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+.book-companion-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+	gap: var(--gap);
+	margin-bottom: var(--gap);
+	align-items: stretch;
+}
+.book-companion-grid > .card {
+	margin-bottom: 0;
+	display: flex; flex-direction: column;
+}
+.book-companion-grid > .card > p.muted { margin-top: 0; }
+
+.bookorganization { margin-top: 0; }
+.book-organization-section { padding: 1rem 0; border-top: 1px solid var(--line-soft); }
+.book-organization-section:first-of-type { border-top: 0; padding-top: .65rem; }
 .book-organization-section:last-child { padding-bottom: 0; }
-.book-organization-section > h2 { margin-bottom: .45rem; }
-.description { max-width: 68ch; }
+.book-organization-section > h2 { margin-bottom: .5rem; }
+.book-organization-section form[action$="/destroy"] {
+	display: flex; flex-direction: column; align-items: flex-start; gap: .55rem;
+	margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line-soft);
+}
+.book-organization-section form[action$="/destroy"] label.muted {
+	display: inline-flex; align-items: center; gap: .45rem; margin: 0;
+	font-size: .86rem; cursor: pointer;
+}
+.book-organization-section form[action$="/destroy"] span.muted {
+	font-size: .82rem; max-width: 58ch; line-height: 1.45;
+}
+.description { max-width: 68ch; line-height: 1.65; color: var(--ink-dim); }
+.book-back { margin: .5rem 0 0; font-size: .9rem; }
+.book-back a {
+	display: inline-flex; align-items: center; gap: .35rem;
+	color: var(--muted); text-decoration: none;
+}
+.book-back a::before { content: "←"; }
+.book-back a:hover, .book-back a:focus-visible { color: var(--primary); text-decoration: underline; }
 
 @media (max-width: 38em) {
 	.libraryhead { margin-bottom: 1rem; }
@@ -3125,8 +3234,28 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 }
 .reader-audio-inline .reader-audio-settings-row { grid-template-columns: 76px minmax(0, 1fr); }
 .reader-audio-bar.reader-audio-inline[data-audio-size="expanded"] .reader-audio-summary { grid-template-columns: minmax(0, 1fr) 44px; }
-.audiobook-upload { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
-.audiobook-upload progress { flex: 1 1 12rem; }
+.audiobook-upload {
+	display: flex; flex-wrap: wrap; align-items: center; gap: .6rem;
+	margin-top: auto; padding-top: .25rem;
+}
+.audiobook-upload input[type="file"] {
+	flex: 1 1 13rem; min-width: 0;
+	padding: .35rem .5rem; font-size: .85rem; color: var(--muted);
+	background: var(--surface-2); border: 1px dashed var(--line);
+	border-radius: var(--radius);
+}
+.audiobook-upload input[type="file"]::file-selector-button {
+	font: inherit; font-weight: 500;
+	padding: .32rem .75rem; margin-right: .65rem;
+	background: var(--surface); color: var(--ink);
+	border: 1px solid var(--line); border-radius: var(--radius-sm);
+	cursor: pointer;
+}
+.audiobook-upload input[type="file"]::file-selector-button:hover {
+	background: var(--surface-3); border-color: var(--ink-dim);
+}
+.audiobook-upload .btn { min-height: 2.35rem; }
+.audiobook-upload progress { flex: 1 1 100%; }
 
 /* ------------------------------------------- offline shelf & navigation
    The rail entry, the book page's "Saved offline" label and the offline
@@ -3276,29 +3405,33 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 }
 
 /* Spotify audiobook resume card */
-.spotify-search-form { margin-bottom: 0.75rem; }
-.spotify-results { list-style: none; padding: 0; margin: 0 0 0.75rem 0; display: grid; gap: 0.5rem; }
+#spotify-card > h2 { margin-bottom: .45rem; }
+#spotify-card > form:last-child { margin-top: auto; padding-top: .25rem; }
+.spotify-search-form { margin-bottom: .75rem; }
+.spotify-results { list-style: none; padding: 0; margin: 0 0 .75rem 0; display: grid; gap: .5rem; }
 .spotify-result-row {
 	display: flex; align-items: center; justify-content: space-between;
-	gap: 0.75rem; padding: 0.5rem 0.75rem;
-	border: 1px solid var(--border, #ddd); border-radius: 6px;
+	gap: .75rem; padding: .55rem .75rem;
+	background: var(--surface-2);
+	border: 1px solid var(--line); border-radius: var(--radius-sm);
 }
-.spotify-sub { font-size: 0.85em; }
-.spotify-link-form { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
-.spotify-link-input { flex: 1; min-width: 14rem; }
-.spotify-title { margin-bottom: 0.75rem; }
-.spotify-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
-.spotify-diff { margin-bottom: 0.75rem; }
-.spotify-diff-line { margin: 0 0 0.25rem 0; }
+.spotify-sub { font-size: .85em; }
+.spotify-link-form { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.spotify-link-input { flex: 1; min-width: 12rem; }
+.spotify-title { margin-bottom: .75rem; }
+.spotify-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.spotify-diff { margin-bottom: .75rem; }
+.spotify-diff-line { margin: 0 0 .25rem 0; }
 .spotify-diff-target { margin: 0; }
-.spotify-diff-warn { margin: 0.4rem 0 0 0; }
-.spotify-hint { margin: 0 0 0.5rem 0; }
-.spotify-choices { border: none; padding: 0; margin: 0 0 0.75rem 0; display: grid; gap: 0.4rem; }
+.spotify-diff-warn { margin: .4rem 0 0 0; }
+.spotify-hint { margin: 0 0 .5rem 0; }
+.spotify-choices { border: none; padding: 0; margin: 0 0 .75rem 0; display: grid; gap: .4rem; }
 .spotify-choice {
-	display: flex; gap: 0.5rem; align-items: flex-start;
-	padding: 0.45rem 0.6rem;
-	border: 1px solid var(--border, #ddd); border-radius: 6px;
+	display: flex; gap: .5rem; align-items: flex-start;
+	padding: .5rem .65rem;
+	background: var(--surface-2);
+	border: 1px solid var(--line); border-radius: var(--radius-sm);
 }
-.spotify-choice input { margin-top: 0.2rem; }
-.spotify-choice-sub { font-size: 0.9em; }
-.spotify-form-note { font-size: 0.85rem; margin: -0.25rem 0 0.75rem 0; max-width: 40rem; line-height: 1.5; }
+.spotify-choice input { margin-top: .2rem; }
+.spotify-choice-sub { font-size: .9em; }
+.spotify-form-note { font-size: .85rem; margin: -.25rem 0 .75rem 0; max-width: 40rem; line-height: 1.5; }

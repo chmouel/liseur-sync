@@ -123,6 +123,7 @@ templ bookPage(prefix string, u userCtx, csrf string, b BookView) {
 }
 
 templ bookBody(prefix, csrf string, b BookView) {
+	<div class="book-detail">
 	if b.Problem != "" {
 		<p class="error" role="alert">{ b.Problem }</p>
 	}
@@ -141,7 +142,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 		<div class="facts">
 			<h1>{ orPlaceholder(b.Title) }</h1>
 			if b.Subtitle != "" {
-				<p class="byline">{ b.Subtitle }</p>
+				<p class="byline subtitle">{ b.Subtitle }</p>
 			}
 			if b.Byline != "" {
 				<p class="byline">{ b.Byline }</p>
@@ -168,85 +169,96 @@ templ bookBody(prefix, csrf string, b BookView) {
 				}
 			</div>
 			<div class="cta">
-				if b.CanRead {
-					<a class="btn primary" href={ prefix + "books/" + b.ID + "/read" }>Read</a>
-				}
-				if b.Audio != nil && b.Audio.Playable {
-					<a class="btn listen-btn" href="#listen">
-						<span aria-hidden="true">@uiIcon("Audiobookshelf")</span>
-						Listen
-					</a>
-				}
-				@markBookButton(prefix, csrf, b.ID, b.Status == reading.StatusFinished)
-				<form class="reading-status" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
-					<input type="hidden" name="csrf" value={ csrf }/>
-					<label>Reading status <select name="status">
-						<option value="automatic" selected?={ b.Choice == "" || b.Choice == "automatic" }>Automatic</option>
-						<option value="want_to_read" selected?={ b.Choice == "want_to_read" }>Want to read</option>
-						<option value="reading" selected?={ b.Choice == "reading" }>Reading</option>
-						<option value="paused" selected?={ b.Choice == "paused" }>Paused</option>
-						<option value="did_not_finish" selected?={ b.Choice == "did_not_finish" }>Did not finish</option>
-						<option value="read" selected?={ b.Choice == "finished" }>Finished</option>
-						<option value="unread" selected?={ b.Choice == "unread" }>Unread (reset position)</option>
-					</select></label>
-					<button class="btn" type="submit">Set status</button>
-				</form>
-				if b.Present {
-					<a class="btn" href={ prefix + "books/" + b.ID + "/download" }>Download</a>
-					if b.Offline {
-						<button
-							class="btn"
-							type="button"
-							data-offline-book={ b.ID }
-							data-offline-digest={ b.SHA256 }
-						>Save offline</button>
-						<span class="muted" data-offline-status={ b.ID } role="status"></span>
+				<div class="cta-primary">
+					if b.CanRead {
+						<a class="btn primary" href={ prefix + "books/" + b.ID + "/read" }>Read</a>
 					}
-				}
-			</div>
-			if len(b.Series) > 0 || len(b.Authors) > 0 {
-				<div class="bookrelations">
-					if len(b.Series) > 0 {
-						<div>
-							<span class="eyebrow">Series</span>
-							<div class="chips">
-					for _, c := range b.Series {
-						<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
+					if b.Audio != nil && b.Audio.Playable {
+						<a class="btn listen-btn" href="#listen">
+							<span aria-hidden="true">@uiIcon("Audiobookshelf")</span>
+							Listen
+						</a>
 					}
-							</div>
-						</div>
-					}
-					if len(b.Authors) > 0 {
-						<div>
-							<span class="eyebrow">Contributors</span>
-							<div class="chips">
-					for _, c := range b.Authors {
-						<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
-					}
-							</div>
-						</div>
+					@markBookButton(prefix, csrf, b.ID, b.Status == reading.StatusFinished)
+					if b.Present {
+						<a class="btn" href={ prefix + "books/" + b.ID + "/download" }>Download</a>
+						if b.Offline {
+							<button
+								class="btn"
+								type="button"
+								data-offline-book={ b.ID }
+								data-offline-digest={ b.SHA256 }
+							>Save offline</button>
+							<span class="muted" data-offline-status={ b.ID } role="status"></span>
+						}
 					}
 				</div>
-			}
-			<dl class="kv">
-				if b.Publisher != "" {
-					<dt>Publisher</dt>
-					<dd>{ b.Publisher }</dd>
+				<div class="cta-status">
+					<form class="reading-status" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
+						<input type="hidden" name="csrf" value={ csrf }/>
+						<label class="reading-status-label" for="reading-status-select">Reading status</label>
+						<select id="reading-status-select" name="status">
+							<option value="automatic" selected?={ b.Choice == "" || b.Choice == "automatic" }>Automatic</option>
+							<option value="want_to_read" selected?={ b.Choice == "want_to_read" }>Want to read</option>
+							<option value="reading" selected?={ b.Choice == "reading" }>Reading</option>
+							<option value="paused" selected?={ b.Choice == "paused" }>Paused</option>
+							<option value="did_not_finish" selected?={ b.Choice == "did_not_finish" }>Did not finish</option>
+							<option value="read" selected?={ b.Choice == "finished" }>Finished</option>
+							<option value="unread" selected?={ b.Choice == "unread" }>Unread (reset position)</option>
+						</select>
+						<button class="btn" type="submit">Set status</button>
+					</form>
+				</div>
+			</div>
+			<div class="hero-meta">
+				if len(b.Series) > 0 || len(b.Authors) > 0 {
+					<div class="bookrelations">
+						if len(b.Series) > 0 {
+							<div>
+								<span class="eyebrow">Series</span>
+								<div class="chips">
+									for _, c := range b.Series {
+										<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
+									}
+								</div>
+							</div>
+						}
+						if len(b.Authors) > 0 {
+							<div>
+								<span class="eyebrow">Contributors</span>
+								<div class="chips">
+									for _, c := range b.Authors {
+										<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
+									}
+								</div>
+							</div>
+						}
+					</div>
 				}
-				if b.Published != "" {
-					<dt>Published</dt>
-					<dd>{ b.Published }</dd>
-				}
-				<dt>Added</dt>
-				<dd>{ b.Added }</dd>
-			</dl>
+				<dl class="kv">
+					if b.Publisher != "" {
+						<dt>Publisher</dt>
+						<dd>{ b.Publisher }</dd>
+					}
+					if b.Published != "" {
+						<dt>Published</dt>
+						<dd>{ b.Published }</dd>
+					}
+					<dt>Added</dt>
+					<dd>{ b.Added }</dd>
+				</dl>
+			</div>
 		</div>
 	</section>
-	if b.Audio != nil || b.CanAddAudio {
-		@bookListen(prefix, csrf, b)
-	}
-	if b.Spotify != nil {
-		@bookSpotifyCard(prefix, csrf, *b.Spotify)
+	if b.Audio != nil || b.CanAddAudio || b.Spotify != nil {
+		<div class="book-companion-grid">
+			if b.Audio != nil || b.CanAddAudio {
+				@bookListen(prefix, csrf, b)
+			}
+			if b.Spotify != nil {
+				@bookSpotifyCard(prefix, csrf, *b.Spotify)
+			}
+		</div>
 	}
 	if b.Description != "" {
 		<section class="card">
@@ -362,7 +374,8 @@ templ bookBody(prefix, csrf string, b BookView) {
 		}
 		</div>
 	</details>
-	<p><a href={ prefix + "library?folder=" + b.FolderID }>Back to the library</a></p>
+	<p class="book-back"><a href={ prefix + "library?folder=" + b.FolderID }>Back to the library</a></p>
+	</div>
 }
 
 // bookListen is the audiobook card: a player when the audiobook lines
