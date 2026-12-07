@@ -45,6 +45,7 @@ LiseurSync keeps books, reading positions, and reading statistics together acros
 - Read EPUBs in the browser, or [save them for offline reading](https://chmouel.github.io/liseur-sync/ipad/) and sync when back online.
 - Play audiobooks stored beside EPUBs. The page follows the narration, with optional sentence highlighting.
 - Follow listening from [Audiobookshelf](docs/deployment.md#following-an-audiobook-on-audiobookshelf).
+- Pull listening positions from [Spotify audiobooks](docs/deployment.md#resuming-an-ebook-from-spotify) on demand.
 - Save vocabulary words and sync their reviews across devices.
 - Track reading time, sessions, streaks, reading speed, and daily activity.
 - Share cached sentence translations between your devices.
