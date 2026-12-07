@@ -13,23 +13,13 @@ import (
 )
 
 type spotifyAdminView struct {
-	Running           bool
-	SavedClientID     string
-	SavedRedirectURL  string
-	DefaultCallback   string
-	HasKey            bool
-	CredentialSource  string
-	CredentialFromEnv bool
-	EnvManaged        []string
-	NoConfigPath      bool
-	FileError         string
-}
-
-func (v spotifyAdminView) KeyPlaceholder() string {
-	if v.HasKey {
-		return "saved; leave blank to keep it"
-	}
-	return "leave blank to generate one automatically"
+	Running          bool
+	SavedClientID    string
+	SavedRedirectURL string
+	DefaultCallback  string
+	EnvManaged       []string
+	NoConfigPath     bool
+	FileError        string
 }
 
 func (s *Server) spotifyAdminView(r *http.Request) spotifyAdminView {
@@ -47,28 +37,17 @@ func (s *Server) spotifyAdminView(r *http.Request) spotifyAdminView {
 	}
 	v.SavedClientID = saved.ClientID
 	v.SavedRedirectURL = saved.RedirectURL
-	v.HasKey = saved.TokenKey != ""
-	v.CredentialSource = spotifyKeySource(saved.TokenKey)
-	_, v.CredentialFromEnv = os.LookupEnv("LISEUR_SPOTIFY_TOKEN_KEY")
 	v.NoConfigPath = strings.TrimSpace(s.ConfigPath) == ""
 	v.EnvManaged = config.SpotifyEnvironmentManaged()
 	return v
 }
 
-func spotifyKeySource(fileKey string) string {
-	if value, ok := os.LookupEnv("LISEUR_SPOTIFY_TOKEN_KEY"); ok {
-		if value == "" {
-			return "LISEUR_SPOTIFY_TOKEN_KEY (set but empty)"
-		}
-		return "environment: LISEUR_SPOTIFY_TOKEN_KEY"
-	}
-	if fileKey != "" {
-		return "the configuration file"
-	}
-	return "none (generated automatically when saved)"
-}
-
+// saveSpotifyAdmin persists the Spotify settings and swaps the live
+// service. spotifyAdminMu spans both steps so two concurrent saves cannot
+// leave the running service disagreeing with the file written last.
 func (s *Server) saveSpotifyAdmin(r *http.Request) (string, error) {
+	s.spotifyAdminMu.Lock()
+	defer s.spotifyAdminMu.Unlock()
 	var effective config.SpotifyConfig
 	var generatedKey bool
 	err := config.UpdateSpotify(s.ConfigPath, func(sp *config.SpotifyConfig) error {

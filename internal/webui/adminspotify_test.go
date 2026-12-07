@@ -2,11 +2,14 @@ package webui
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -135,5 +138,90 @@ func TestAdminSpotifyEnvManagedIsReadOnly(t *testing.T) {
 	_, body := page(t, ts, adminCookie, "/ui/settings?section=admin&view=spotify")
 	if !strings.Contains(body, "LISEUR_SPOTIFY_CLIENT_ID") || strings.Contains(body, `action="admin/spotify"`) {
 		t.Fatalf("expected env-managed read-only page")
+	}
+}
+
+// TestConcurrentSpotifyAdminSavesLeaveServiceMatchingFile saves enabled and
+// disabled settings concurrently. The config write and the live service
+// swap are one step, so whichever save wrote the file last must also be the
+// one the running service reflects.
+func TestConcurrentSpotifyAdminSavesLeaveServiceMatchingFile(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "liseur-sync.toml")
+	if err := os.WriteFile(cfgPath, []byte("listen_addr = \"127.0.0.1:8080\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var srv *Server
+	testServerCfg(t, nil, func(s *Server) { srv, s.ConfigPath = s, cfgPath })
+
+	for round := 0; round < 5; round++ {
+		var wg sync.WaitGroup
+		for i := 0; i < 16; i++ {
+			clientID := ""
+			if i%2 == 0 {
+				clientID = fmt.Sprintf("cid-%d-%d", round, i)
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				form := url.Values{"client_id": {clientID}}
+				r := httptest.NewRequest(http.MethodPost, "/ui/admin/spotify", strings.NewReader(form.Encode()))
+				r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				if _, err := srv.saveSpotifyAdmin(r); err != nil {
+					t.Errorf("save %q: %v", clientID, err)
+				}
+			}()
+		}
+		wg.Wait()
+
+		saved, err := config.ReadSpotify(cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc := srv.spotifyService()
+		switch {
+		case saved.ClientID == "" && svc != nil:
+			t.Fatalf("round %d: file disabled but service still running for %q", round, svc.Cfg.ClientID)
+		case saved.ClientID != "" && svc == nil:
+			t.Fatalf("round %d: file enables %q but service is off", round, saved.ClientID)
+		case svc != nil && svc.Cfg.ClientID != saved.ClientID:
+			t.Fatalf("round %d: service runs %q, file holds %q", round, svc.Cfg.ClientID, saved.ClientID)
+		}
+	}
+}
+
+// TestSpotifyAdminSaveWaitsForTheSaveInProgress holds the save lock and
+// checks a second save neither writes the file nor swaps the service until
+// the lock is released: the whole save is one critical section.
+func TestSpotifyAdminSaveWaitsForTheSaveInProgress(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "liseur-sync.toml")
+	if err := os.WriteFile(cfgPath, []byte("listen_addr = \"127.0.0.1:8080\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var srv *Server
+	testServerCfg(t, nil, func(s *Server) { srv, s.ConfigPath = s, cfgPath })
+
+	srv.spotifyAdminMu.Lock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		form := url.Values{"client_id": {"cid-waiting"}}
+		r := httptest.NewRequest(http.MethodPost, "/ui/admin/spotify", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if _, err := srv.saveSpotifyAdmin(r); err != nil {
+			t.Errorf("save: %v", err)
+		}
+	}()
+	select {
+	case <-done:
+		t.Fatal("save finished while another save held the lock")
+	case <-time.After(200 * time.Millisecond):
+	}
+	if saved, err := config.ReadSpotify(cfgPath); err != nil || saved.ClientID != "" {
+		t.Fatalf("file written while the lock was held: %+v, %v", saved, err)
+	}
+	srv.spotifyAdminMu.Unlock()
+	<-done
+	if svc := srv.spotifyService(); svc == nil || svc.Cfg.ClientID != "cid-waiting" {
+		t.Fatalf("service after save = %+v", svc)
 	}
 }

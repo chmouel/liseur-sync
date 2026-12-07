@@ -2826,6 +2826,11 @@ type Store interface {
 	// grant on the catalog book.
 	SpotifyToken(ctx context.Context, userID string) (SpotifyToken, error)
 	PutSpotifyToken(ctx context.Context, tok SpotifyToken) error
+	// RotateSpotifyToken replaces the stored refresh-token ciphertext
+	// with next in one atomic update that applies only while the row
+	// still holds old. It never inserts: it reports false, changing
+	// nothing, when the row is missing or holds another value.
+	RotateSpotifyToken(ctx context.Context, userID string, old, next []byte, at time.Time) (bool, error)
 	DeleteSpotifyToken(ctx context.Context, userID string) error
 	SpotifyBookLink(ctx context.Context, userID, bookID string) (SpotifyBookLink, error)
 	PutSpotifyBookLink(ctx context.Context, link SpotifyBookLink) error

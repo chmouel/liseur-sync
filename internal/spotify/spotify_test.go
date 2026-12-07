@@ -144,6 +144,41 @@ func TestClientPaginationAndErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("rejects inconsistent totals, duplicates and overshoot", func(t *testing.T) {
+		pages := func(first, second map[string]any) *Client {
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.RawQuery == "limit=50" {
+					first["next"] = srv.URL + "/v1/audiobooks/" + abID + "/chapters?offset=1&limit=50"
+					_ = json.NewEncoder(w).Encode(first)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(second)
+			}))
+			t.Cleanup(srv.Close)
+			c := NewClient("cid")
+			c.APIBase = srv.URL
+			return c
+		}
+		item := func(id string) []Chapter { return []Chapter{{ID: id, Name: id, DurationMs: 60000}} }
+		cases := map[string]*Client{
+			"later page total differs": pages(
+				map[string]any{"total": 2, "items": item("c1")},
+				map[string]any{"total": 3, "next": nil, "items": item("c2")}),
+			"duplicate chapter id": pages(
+				map[string]any{"total": 2, "items": item("c1")},
+				map[string]any{"total": 2, "next": nil, "items": item("c1")}),
+			"more chapters than declared": pages(
+				map[string]any{"total": 1, "items": item("c1")},
+				map[string]any{"total": 1, "next": nil, "items": item("c2")}),
+		}
+		for name, c := range cases {
+			if _, err := c.AudiobookChapters(context.Background(), "tok", abID); !errors.Is(err, ErrIncompletePagination) {
+				t.Errorf("%s: got %v, want ErrIncompletePagination", name, err)
+			}
+		}
+	})
+
 	t.Run("rejects cross-host next URL", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -352,14 +387,18 @@ func TestAlignChaptersMappingAndCaps(t *testing.T) {
 }
 
 func TestDeterministicOpID(t *testing.T) {
-	a := DeterministicOpID("u1", "sha1", "ab1", "ch1", 12345)
-	b := DeterministicOpID("u1", "sha1", "ab1", "ch1", 12345)
-	c := DeterministicOpID("u1", "sha1", "ab1", "ch1", 12346)
+	a := DeterministicOpID("u1", "sha1", "ab1", "ch1", 12345, "tok1")
+	b := DeterministicOpID("u1", "sha1", "ab1", "ch1", 12345, "tok1")
+	c := DeterministicOpID("u1", "sha1", "ab1", "ch1", 12346, "tok1")
+	d := DeterministicOpID("u1", "sha1", "ab1", "ch1", 12345, "tok2")
 	if a != b {
 		t.Fatalf("same inputs produced different op IDs: %q vs %q", a, b)
 	}
 	if a == c {
 		t.Fatalf("different inputs collided: %q", a)
+	}
+	if a == d {
+		t.Fatalf("a fresh preview of the same bookmark reused op id %q", a)
 	}
 	if !strings.HasPrefix(a, "spotify:") {
 		t.Fatalf("unexpected prefix: %q", a)

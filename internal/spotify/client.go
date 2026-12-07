@@ -295,6 +295,7 @@ func (c *Client) AudiobookChapters(ctx context.Context, accessToken, id string) 
 	var all []Chapter
 	expectedTotal := -1
 	seen := make(map[string]bool)
+	seenChapters := make(map[string]bool)
 
 	for pageNum := 0; nextURL != ""; pageNum++ {
 		if pageNum >= maxChapterPages {
@@ -320,11 +321,17 @@ func (c *Client) AudiobookChapters(ctx context.Context, accessToken, id string) 
 		}
 		if expectedTotal < 0 {
 			expectedTotal = page.Total
+		} else if page.Total != expectedTotal {
+			return nil, ErrIncompletePagination
 		}
 		for _, ch := range page.Items {
 			if ch == nil {
 				continue
 			}
+			if seenChapters[ch.ID] {
+				return nil, ErrIncompletePagination
+			}
+			seenChapters[ch.ID] = true
 			all = append(all, *ch)
 		}
 		if page.Next != nil && strings.TrimSpace(*page.Next) != "" {
@@ -333,7 +340,7 @@ func (c *Client) AudiobookChapters(ctx context.Context, accessToken, id string) 
 			nextURL = ""
 		}
 	}
-	if expectedTotal > 0 && len(all) < expectedTotal {
+	if len(all) != expectedTotal {
 		return nil, ErrIncompletePagination
 	}
 	return all, nil

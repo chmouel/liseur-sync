@@ -142,12 +142,29 @@ func (s *Server) spotifyRedirectURI(r *http.Request) string {
 	return s.serverBaseURL(r) + "/ui/spotify/callback"
 }
 
+// safeSpotifyReturnTo turns the return_to form value (a path under /ui/)
+// into a UI-root-relative target such as "books/{id}", which
+// redirectWithFlash joins to the request's relPrefix so the redirect
+// stays under a stripped proxy prefix. Anything that is not a plain path
+// under /ui/ — another origin, a scheme, backslashes, dot segments —
+// becomes "settings".
 func safeSpotifyReturnTo(raw string) string {
+	const fallback = "settings"
 	raw = strings.TrimSpace(raw)
-	if strings.HasPrefix(raw, "/ui/") && !strings.HasPrefix(raw, "//") && !strings.ContainsAny(raw, "\r\n") {
-		return raw
+	rest, ok := strings.CutPrefix(raw, "/ui/")
+	if !ok || rest == "" || strings.HasPrefix(rest, "/") || strings.ContainsAny(rest, "\\\r\n") {
+		return fallback
 	}
-	return "/ui/settings"
+	u, err := url.Parse(rest)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || u.Path == "" {
+		return fallback
+	}
+	for _, seg := range strings.Split(u.Path, "/") {
+		if seg == "." || seg == ".." {
+			return fallback
+		}
+	}
+	return rest
 }
 
 func (s *Server) bookSpotifyView(ctx context.Context, u *store.User, book store.CatalogBook, currentProg *float64) *BookSpotifyView {
@@ -232,12 +249,14 @@ func (s *Server) handleSpotifyCallback(w http.ResponseWriter, r *http.Request) {
 					next.Set(k, v)
 				}
 			}
-			self := "/ui/spotify/callback?" + next.Encode()
+			// Relative to /ui/spotify/callback itself, so the bounce
+			// stays under whatever prefix a proxy mounted the UI at.
+			self := "callback?" + next.Encode()
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			spotifyCallbackBouncePage(self).Render(r.Context(), w)
 			return
 		}
-		http.Redirect(w, r, "/ui/login", http.StatusSeeOther)
+		redirectRel(w, relPrefix(r.URL.Path)+"login", http.StatusSeeOther)
 		return
 	}
 	s.renewSession(w, r, a)
@@ -245,7 +264,7 @@ func (s *Server) handleSpotifyCallback(w http.ResponseWriter, r *http.Request) {
 	stateKey := strings.TrimSpace(r.URL.Query().Get("state"))
 	st, ok := s.spotifyMem.takeState(stateKey)
 	if !ok || st.SessionID != a.ID || st.UserID != u.ID {
-		s.redirectWithFlash(w, r, "/ui/settings", "", "Spotify authorization expired or did not match your session. Please try again.")
+		s.redirectWithFlash(w, r, "settings", "", "Spotify authorization expired or did not match your session. Please try again.")
 		return
 	}
 	if errCode := strings.TrimSpace(r.URL.Query().Get("error")); errCode != "" {
@@ -286,10 +305,10 @@ func (s *Server) handleSpotifyDisconnect(
 		return
 	}
 	if err := sp.Disconnect(r.Context(), u.ID); err != nil {
-		s.redirectWithFlash(w, r, "/ui/settings", "", "Could not disconnect Spotify.")
+		s.redirectWithFlash(w, r, "settings", "", "Could not disconnect Spotify.")
 		return
 	}
-	s.redirectWithFlash(w, r, "/ui/settings", "Spotify disconnected.", "")
+	s.redirectWithFlash(w, r, "settings", "Spotify disconnected.", "")
 }
 
 func (s *Server) handleBookSpotifySearch(
@@ -373,7 +392,7 @@ func (s *Server) handleBookSpotifyLink(
 		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
-	s.redirectWithFlash(w, r, "/ui/books/"+bookID, v.Notice, v.ErrMsg)
+	s.redirectWithFlash(w, r, "books/"+url.PathEscape(bookID), v.Notice, v.ErrMsg)
 }
 
 func (s *Server) handleBookSpotifyUnlink(
@@ -412,7 +431,7 @@ func (s *Server) handleBookSpotifyUnlink(
 		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
-	s.redirectWithFlash(w, r, "/ui/books/"+bookID, v.Notice, "")
+	s.redirectWithFlash(w, r, "books/"+url.PathEscape(bookID), v.Notice, "")
 }
 
 func (s *Server) handleBookSpotifyPreview(
@@ -448,7 +467,13 @@ func (s *Server) handleBookSpotifyPreview(
 		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
-	preview, err := sp.PreviewSync(r.Context(), u.ID, book, *v.Link)
+	linear := r.FormValue("linear") == "1"
+	if linear && r.FormValue("confirm_whole_book") != "1" {
+		v.ErrMsg = "Confirm the audiobook covers the whole book to estimate."
+		s.renderBookSpotifyCard(w, r, a, u, *v)
+		return
+	}
+	preview, err := sp.PreviewSync(r.Context(), u.ID, book, *v.Link, linear)
 	if err != nil {
 		applySpotifyError(v, err)
 		s.renderBookSpotifyCard(w, r, a, u, *v)
@@ -513,7 +538,8 @@ func (s *Server) handleBookSpotifyApply(
 		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
-	cached, ok := s.spotifyMem.getPreview(strings.TrimSpace(r.FormValue("preview_token")))
+	previewToken := strings.TrimSpace(r.FormValue("preview_token"))
+	cached, ok := s.spotifyMem.getPreview(previewToken)
 	if !ok || cached.SessionID != a.ID || cached.UserID != u.ID || cached.BookID != bookID || cached.AudiobookID != link.SpotifyAudiobookID {
 		v.ErrMsg = "That Spotify preview expired. Click Sync from Spotify to fetch your latest position."
 		s.renderBookSpotifyCard(w, r, a, u, *v)
@@ -544,7 +570,7 @@ func (s *Server) handleBookSpotifyApply(
 		return
 	}
 	editionSHA := book.ContentSHA256
-	opID := spotify.DeterministicOpID(u.ID, editionSHA, link.SpotifyAudiobookID, chosen.Candidate.ChapterID, chosen.Candidate.ResumePositionMs)
+	opID := spotify.DeterministicOpID(u.ID, editionSHA, link.SpotifyAudiobookID, chosen.Candidate.ChapterID, chosen.Candidate.ResumePositionMs, previewToken)
 	op := store.Op{
 		OpID:        opID,
 		WorkID:      workID,
@@ -562,18 +588,22 @@ func (s *Server) handleBookSpotifyApply(
 		return
 	}
 
-	dest := "/ui/books/" + bookID
+	// dest is a UI-root-relative target. A 303 Location resolves against
+	// this request (/ui/books/{id}/spotify/apply) and htmx's HX-Redirect
+	// against the book page it was posted from, so each takes the prefix
+	// of its own base.
+	dest := "books/" + url.PathEscape(bookID)
 	if r.FormValue("open_reader") == "1" {
-		dest = "/ui/books/" + bookID + "/read"
+		dest += "/read"
 	} else {
 		dest += "?" + url.Values{"notice": {"Position updated from Spotify."}}.Encode()
 	}
 	if isHTMX(r) {
-		w.Header().Set("HX-Redirect", dest)
+		w.Header().Set("HX-Redirect", bookPagePrefix(bookID)+dest)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	http.Redirect(w, r, dest, http.StatusSeeOther)
+	redirectRel(w, relPrefix(r.URL.Path)+dest, http.StatusSeeOther)
 }
 
 func isHTMX(r *http.Request) bool {
@@ -597,10 +627,13 @@ func (s *Server) renderBookSpotifyCard(
 	bookPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), page).Render(r.Context(), w)
 }
 
+// redirectWithFlash answers with a 303 to dest, a UI-root-relative target
+// such as "settings" or "books/{id}", carrying a notice or problem in the
+// query. The Location is relative so it stays under a stripped proxy prefix.
 func (s *Server) redirectWithFlash(w http.ResponseWriter, r *http.Request, dest, okMsg, errMsg string) {
 	u, err := url.Parse(dest)
 	if err != nil {
-		u = &url.URL{Path: "/ui/settings"}
+		u = &url.URL{Path: "settings"}
 	}
 	q := u.Query()
 	if okMsg != "" {
@@ -610,7 +643,7 @@ func (s *Server) redirectWithFlash(w http.ResponseWriter, r *http.Request, dest,
 		q.Set("problem", errMsg)
 	}
 	u.RawQuery = q.Encode()
-	http.Redirect(w, r, u.String(), http.StatusSeeOther)
+	redirectRel(w, relPrefix(r.URL.Path)+u.String(), http.StatusSeeOther)
 }
 
 func (s *Server) currentBookProgression(ctx context.Context, u *store.User, bookID string) *float64 {
@@ -714,4 +747,14 @@ func firstMappedIndex(p *spotify.SyncPreview) int {
 
 func pctDelta(p float64) string {
 	return fmt.Sprintf("%d%%", int(math.Round(p*100)))
+}
+
+func spotifyAlignReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	msg = strings.TrimPrefix(msg, audiomap.ErrNoAlignment.Error()+": ")
+	msg = strings.TrimPrefix(msg, audiomap.ErrNoAlignment.Error())
+	return strings.TrimSpace(msg)
 }

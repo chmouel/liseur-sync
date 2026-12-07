@@ -43,6 +43,20 @@ func (s *Store) PutSpotifyToken(ctx context.Context, tok store.SpotifyToken) err
 	return err
 }
 
+func (s *Store) RotateSpotifyToken(ctx context.Context, userID string, old, next []byte, at time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE user_spotify_tokens
+		 SET refresh_token_enc = ?, updated_at = ?
+		 WHERE user_id = ? AND refresh_token_enc = ?`,
+		next, formatTime(at), userID, old,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 func (s *Store) DeleteSpotifyToken(ctx context.Context, userID string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM user_spotify_tokens WHERE user_id = ?`, userID)
 	return err

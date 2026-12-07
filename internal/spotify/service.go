@@ -3,6 +3,7 @@ package spotify
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/audiomap"
@@ -28,17 +29,26 @@ type SyncPreview struct {
 	Candidates    []CandidatePreview
 	SelectedIndex int
 	FullNarrative bool
+	Linear        bool
 	AlignError    error
 }
 
 // Service coordinates Spotify OAuth tokens, book pairings, and
 // on-demand chapter alignment for the web UI.
 type Service struct {
-	Store    store.Store
-	Client   *Client
-	Cfg      config.SpotifyConfig
-	key      []byte
-	loadBook func(context.Context, store.CatalogBook) ([]audiomap.BookChapter, []audiomap.Resource, error)
+	Store  store.Store
+	Client *Client
+	Cfg    config.SpotifyConfig
+	key    []byte
+	// tokenMu serialises credential writes (connect, refresh rotation,
+	// disconnect) so a slow refresh cannot resurrect a token a reader
+	// just disconnected or overwrite one they just reconnected with.
+	tokenMu sync.Mutex
+	// refreshLocks holds one mutex per user so concurrent refreshes of
+	// the same credential run one after another and the later one reads
+	// the token the earlier one rotated to.
+	refreshLocks sync.Map // userID -> *sync.Mutex
+	loadBook     func(context.Context, store.CatalogBook) ([]audiomap.BookChapter, []audiomap.Resource, error)
 }
 
 // NewService creates a Spotify Service when cfg is enabled. Returns nil
@@ -75,6 +85,12 @@ func (s *Service) Connected(ctx context.Context, userID string) (bool, error) {
 
 // SaveRefreshToken encrypts and stores a reader's Spotify refresh token.
 func (s *Service) SaveRefreshToken(ctx context.Context, userID, refreshToken string) error {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	return s.putRefreshToken(ctx, userID, refreshToken)
+}
+
+func (s *Service) putRefreshToken(ctx context.Context, userID, refreshToken string) error {
 	enc, err := EncryptToken(s.key, refreshToken)
 	if err != nil {
 		return err
@@ -88,12 +104,20 @@ func (s *Service) SaveRefreshToken(ctx context.Context, userID, refreshToken str
 
 // Disconnect removes the reader's stored Spotify credential.
 func (s *Service) Disconnect(ctx context.Context, userID string) error {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
 	return s.Store.DeleteSpotifyToken(ctx, userID)
 }
 
 // AccessToken refreshes and returns a short-lived Spotify access token
-// for userID, persisting any rotated refresh token Spotify returns.
+// for userID. A rotated refresh token is persisted only if the stored
+// credential is still the one the refresh started from: a disconnect or
+// reconnect that happened while Spotify was answering wins.
 func (s *Service) AccessToken(ctx context.Context, userID string) (string, error) {
+	lock, _ := s.refreshLocks.LoadOrStore(userID, new(sync.Mutex))
+	mu := lock.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
 	tokRow, err := s.Store.SpotifyToken(ctx, userID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -110,11 +134,27 @@ func (s *Service) AccessToken(ctx context.Context, userID string) (string, error
 		return "", err
 	}
 	if res.RefreshToken != "" && res.RefreshToken != refresh {
-		if saveErr := s.SaveRefreshToken(ctx, userID, res.RefreshToken); saveErr != nil {
-			return "", saveErr
+		if err := s.rotateRefreshToken(ctx, userID, tokRow.RefreshTokenEnc, res.RefreshToken); err != nil {
+			return "", err
 		}
 	}
 	return res.AccessToken, nil
+}
+
+// rotateRefreshToken stores next only when the credential row still
+// holds original; it never inserts.
+func (s *Service) rotateRefreshToken(ctx context.Context, userID string, original []byte, next string) error {
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	enc, err := EncryptToken(s.key, next)
+	if err != nil {
+		return err
+	}
+	// The store applies this only while the row still holds original,
+	// atomically. The mutexes above are per Service, and a replaced
+	// Service has its own, so they cannot guard against that.
+	_, err = s.Store.RotateSpotifyToken(ctx, userID, original, enc, time.Now().UTC())
+	return err
 }
 
 // Search searches Spotify audiobooks using the reader's connection.
@@ -161,8 +201,10 @@ func (s *Service) LinkBook(ctx context.Context, userID, bookID, rawInput string)
 
 // PreviewSync fetches all chapters of the linked Spotify audiobook,
 // aligns them against the EPUB via audiomap, and returns mapped resume
-// candidate(s) for confirmation.
-func (s *Service) PreviewSync(ctx context.Context, userID string, book store.CatalogBook, link store.SpotifyBookLink) (SyncPreview, error) {
+// candidate(s) for confirmation. When linear is true, whole-book linear
+// mapping is used instead of chapter-number alignment (only after the
+// reader explicitly confirms the recording covers the whole book).
+func (s *Service) PreviewSync(ctx context.Context, userID string, book store.CatalogBook, link store.SpotifyBookLink, linear bool) (SyncPreview, error) {
 	access, err := s.AccessToken(ctx, userID)
 	if err != nil {
 		return SyncPreview{}, err
@@ -189,15 +231,21 @@ func (s *Service) PreviewSync(ctx context.Context, userID string, book store.Cat
 	if err != nil {
 		return SyncPreview{}, err
 	}
-	mapping, err := audiomap.Align(bookChaps, resources, audioChapters, durationSec)
-	if err != nil {
-		preview.AlignError = err
-		for _, c := range sel.Candidates {
-			preview.Candidates = append(preview.Candidates, CandidatePreview{Candidate: c, MapError: err})
+	var mapping audiomap.Mapping
+	if linear {
+		mapping = audiomap.LinearMapping(resources, durationSec)
+	} else {
+		mapping, err = audiomap.Align(bookChaps, resources, audioChapters, durationSec)
+		if err != nil {
+			preview.AlignError = err
+			for _, c := range sel.Candidates {
+				preview.Candidates = append(preview.Candidates, CandidatePreview{Candidate: c, MapError: err})
+			}
+			return preview, nil
 		}
-		return preview, nil
 	}
 	preview.FullNarrative = mapping.FullNarrative
+	preview.Linear = mapping.Linear
 	for _, c := range sel.Candidates {
 		mp, mapErr := AlignCandidate(mapping, c)
 		cp := CandidatePreview{Candidate: c, MapError: mapErr}

@@ -19,9 +19,11 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
-func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
-	const abID = "2PrNvlto13ivFjDSF0ltuI"
+const spotifyTestAudiobookID = "2PrNvlto13ivFjDSF0ltuI"
 
+func newFakeSpotifyServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	const abID = spotifyTestAudiobookID
 	fakeSpotify := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/token":
@@ -78,8 +80,47 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
-	defer fakeSpotify.Close()
+	t.Cleanup(fakeSpotify.Close)
+	return fakeSpotify
+}
 
+type spotifyTestEnv struct {
+	ts     *httptest.Server
+	st     store.Store
+	spSrv  *spotify.Service
+	alice  store.User
+	bookID string
+}
+
+func aligningSpotifyBookLoader(context.Context, store.CatalogBook) ([]audiomap.BookChapter, []audiomap.Resource, error) {
+	return []audiomap.BookChapter{
+		{Title: "Chapitre 1", Href: "ch1.xhtml", Start: 0.0, End: 0.3},
+		{Title: "Chapitre 2", Href: "ch2.xhtml", Start: 0.3, End: 0.7},
+		{Title: "Chapitre 3", Href: "ch3.xhtml", Start: 0.7, End: 1.0},
+	}, spotifyTestResources, nil
+}
+
+var spotifyTestResources = []audiomap.Resource{
+	{Href: "ch1.xhtml", Start: 0.0, End: 0.3},
+	{Href: "ch2.xhtml", Start: 0.3, End: 0.7},
+	{Href: "ch3.xhtml", Start: 0.7, End: 1.0},
+}
+
+// unalignableSpotifyBookLoader names two chapters for a three-chapter
+// audiobook, so chapter alignment fails and only the whole-book estimate
+// can map a position.
+func unalignableSpotifyBookLoader(context.Context, store.CatalogBook) ([]audiomap.BookChapter, []audiomap.Resource, error) {
+	return []audiomap.BookChapter{
+		{Title: "Chapitre 1", Href: "ch1.xhtml", Start: 0.0, End: 0.5},
+		{Title: "Chapitre 2", Href: "ch2.xhtml", Start: 0.5, End: 1.0},
+	}, spotifyTestResources, nil
+}
+
+func newSpotifyTestEnv(
+	t *testing.T, fakeSpotify *httptest.Server,
+	loader func(context.Context, store.CatalogBook) ([]audiomap.BookChapter, []audiomap.Resource, error),
+) *spotifyTestEnv {
+	t.Helper()
 	var spSrv *spotify.Service
 	ts, st := testServerCfg(t, func(cfg *config.Config) {
 		cfg.Spotify = config.SpotifyConfig{
@@ -94,17 +135,7 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 		}
 		spSrv.Client.AccountsBase = fakeSpotify.URL
 		spSrv.Client.APIBase = fakeSpotify.URL
-		spSrv.SetBookLoader(func(context.Context, store.CatalogBook) ([]audiomap.BookChapter, []audiomap.Resource, error) {
-			return []audiomap.BookChapter{
-				{Title: "Chapitre 1", Href: "ch1.xhtml", Start: 0.0, End: 0.3},
-				{Title: "Chapitre 2", Href: "ch2.xhtml", Start: 0.3, End: 0.7},
-				{Title: "Chapitre 3", Href: "ch3.xhtml", Start: 0.7, End: 1.0},
-			}, []audiomap.Resource{
-				{Href: "ch1.xhtml", Start: 0.0, End: 0.3},
-				{Href: "ch2.xhtml", Start: 0.3, End: 0.7},
-				{Href: "ch3.xhtml", Start: 0.7, End: 1.0},
-			}, nil
-		})
+		spSrv.SetBookLoader(loader)
 		s.Spotify = spSrv
 	})
 
@@ -151,6 +182,15 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 		t.Fatalf("ListCatalogBooks = %+v, %v", books, err)
 	}
 	bookID := books[0].ID
+	return &spotifyTestEnv{ts: ts, st: st, spSrv: spSrv, alice: alice, bookID: bookID}
+}
+
+func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
+	const abID = spotifyTestAudiobookID
+	fakeSpotify := newFakeSpotifyServer(t)
+	env := newSpotifyTestEnv(t, fakeSpotify, aligningSpotifyBookLoader)
+	ts, st, spSrv, alice, bookID := env.ts, env.st, env.spSrv, env.alice, env.bookID
+	ctx := context.Background()
 
 	aliceCookie := loginCookie(t, ts)
 	bobCookie := loginCookieAs(t, ts, "bob", "bob-secret-pw")
@@ -198,7 +238,8 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 	}
 	bounceBody, _ := io.ReadAll(noCookieResp.Body)
 	noCookieResp.Body.Close()
-	if noCookieResp.StatusCode != http.StatusOK || !strings.Contains(string(bounceBody), `http-equiv="refresh"`) || !strings.Contains(string(bounceBody), "bounced=1") {
+	if noCookieResp.StatusCode != http.StatusOK || !strings.Contains(string(bounceBody), `http-equiv="refresh"`) || !strings.Contains(string(bounceBody), "bounced=1") ||
+		!strings.Contains(string(bounceBody), `url=callback?`) || strings.Contains(string(bounceBody), "/ui/") {
 		t.Fatalf("cross-site bounce = %d, body=%s", noCookieResp.StatusCode, string(bounceBody))
 	}
 
@@ -210,7 +251,7 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	cbResp.Body.Close()
-	if cbResp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(cbResp.Header.Get("Location"), "/ui/books/"+bookID) {
+	if cbResp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(cbResp.Header.Get("Location"), "../books/"+bookID) {
 		t.Fatalf("callback = %d %q", cbResp.StatusCode, cbResp.Header.Get("Location"))
 	}
 
@@ -285,11 +326,11 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 	}
 	previewToken := m[1]
 
-	// Apply once ("Move & Read") -> HX-Redirect to /ui/books/<id>/read.
+	// Apply once ("Move & Read") -> HX-Redirect to the reader, relative to the book page.
 	status, hdr, _ := postHTMX("/ui/books/"+bookID+"/spotify/apply", url.Values{
 		"csrf": {csrf}, "preview_token": {previewToken}, "candidate_index": {"0"}, "open_reader": {"1"},
 	})
-	if status != http.StatusNoContent || hdr.Get("HX-Redirect") != "/ui/books/"+bookID+"/read" {
+	if status != http.StatusNoContent || hdr.Get("HX-Redirect") != "../books/"+bookID+"/read" {
 		t.Fatalf("apply = %d, HX-Redirect=%q", status, hdr.Get("HX-Redirect"))
 	}
 
@@ -322,5 +363,238 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 	}
 	if conn, err := spSrv.Connected(ctx, alice.ID); err != nil || conn {
 		t.Fatalf("still connected after disconnect: %v, %v", conn, err)
+	}
+}
+
+// spotifyTestSession is a signed-in alice with a stored Spotify credential.
+type spotifyTestSession struct {
+	*spotifyTestEnv
+	cookie *http.Cookie
+	csrf   string
+}
+
+func newSpotifySession(t *testing.T, loader func(context.Context, store.CatalogBook) ([]audiomap.BookChapter, []audiomap.Resource, error)) *spotifyTestSession {
+	t.Helper()
+	env := newSpotifyTestEnv(t, newFakeSpotifyServer(t), loader)
+	if err := env.spSrv.SaveRefreshToken(context.Background(), env.alice.ID, "rt-1"); err != nil {
+		t.Fatal(err)
+	}
+	cookie := loginCookie(t, env.ts)
+	_, settings := page(t, env.ts, cookie, "/ui/settings")
+	return &spotifyTestSession{spotifyTestEnv: env, cookie: cookie, csrf: extractCSRF(t, settings)}
+}
+
+func (e *spotifyTestSession) post(t *testing.T, path string, form url.Values, htmx bool) (int, http.Header, string) {
+	t.Helper()
+	form.Set("csrf", e.csrf)
+	r, _ := http.NewRequest(http.MethodPost, e.ts.URL+path, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if htmx {
+		r.Header.Set("HX-Request", "true")
+	}
+	r.AddCookie(e.cookie)
+	res, err := noRedirect().Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, res.Header, string(b)
+}
+
+func (e *spotifyTestSession) link(t *testing.T) {
+	t.Helper()
+	status, _, body := e.post(t, "/ui/books/"+e.bookID+"/spotify/link",
+		url.Values{"spotify_url": {spotifyTestAudiobookID}}, true)
+	if status != http.StatusOK || !strings.Contains(body, "Resume from Spotify") {
+		t.Fatalf("link = %d, body=%s", status, body)
+	}
+}
+
+var spotifyPreviewTokenRe = regexp.MustCompile(`name="preview_token" value="([^"]+)"`)
+
+func (e *spotifyTestSession) preview(t *testing.T, extra url.Values) (token, body string) {
+	t.Helper()
+	form := url.Values{}
+	for k, v := range extra {
+		form[k] = v
+	}
+	status, _, body := e.post(t, "/ui/books/"+e.bookID+"/spotify/preview", form, true)
+	if status != http.StatusOK {
+		t.Fatalf("preview = %d, body=%s", status, body)
+	}
+	if m := spotifyPreviewTokenRe.FindStringSubmatch(body); len(m) == 2 {
+		token = m[1]
+	}
+	return token, body
+}
+
+func (e *spotifyTestSession) opCount(t *testing.T) int {
+	t.Helper()
+	ctx := context.Background()
+	ubw, err := e.st.UserBookWork(ctx, e.alice.ID, e.bookID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, err := e.st.Positions(ctx, e.alice.ID, ubw.WorkID, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(ops)
+}
+
+// TestSpotifyFreshPreviewOfUnchangedBookmarkApplies: the op id is derived
+// per preview, so confirming a second preview taken later of the very same
+// bookmark appends a new op instead of colliding with the first one, while
+// confirming one preview twice is still a single op.
+func TestSpotifyFreshPreviewOfUnchangedBookmarkApplies(t *testing.T) {
+	e := newSpotifySession(t, aligningSpotifyBookLoader)
+	e.link(t)
+	apply := func(token string) int {
+		status, _, _ := e.post(t, "/ui/books/"+e.bookID+"/spotify/apply", url.Values{
+			"preview_token": {token}, "candidate_index": {"0"}, "open_reader": {"0"},
+		}, true)
+		return status
+	}
+
+	first, _ := e.preview(t, nil)
+	if first == "" {
+		t.Fatal("no preview token")
+	}
+	if status := apply(first); status != http.StatusNoContent {
+		t.Fatalf("first apply = %d, want 204", status)
+	}
+	if n := e.opCount(t); n != 1 {
+		t.Fatalf("ops after first apply = %d, want 1", n)
+	}
+
+	// PreviewedAt is truncated to the second; wait so the second preview
+	// really carries a different client timestamp, as it would in use.
+	time.Sleep(1100 * time.Millisecond)
+	second, _ := e.preview(t, nil)
+	if second == "" || second == first {
+		t.Fatalf("second preview token = %q (first %q)", second, first)
+	}
+	if status := apply(second); status != http.StatusNoContent {
+		t.Fatalf("apply of a fresh preview = %d, want 204", status)
+	}
+	if n := e.opCount(t); n != 2 {
+		t.Fatalf("ops after second preview apply = %d, want 2", n)
+	}
+
+	for _, token := range []string{first, second} {
+		if status := apply(token); status != http.StatusNoContent {
+			t.Fatalf("duplicate apply = %d, want 204", status)
+		}
+	}
+	if n := e.opCount(t); n != 2 {
+		t.Fatalf("ops after duplicate applies = %d, want still 2", n)
+	}
+}
+
+func TestSpotifyWholeBookEstimateNeedsConfirmation(t *testing.T) {
+	e := newSpotifySession(t, unalignableSpotifyBookLoader)
+	e.link(t)
+
+	_, body := e.preview(t, nil)
+	for _, want := range []string{
+		"Estimate across whole book",
+		`name="confirm_whole_book"`,
+		`for="spotify-confirm-whole-book"`,
+		"This audiobook covers the whole book",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("unaligned preview lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, `name="confirm_whole_book" value="1" checked`) {
+		t.Fatal("confirmation checkbox must start unchecked")
+	}
+
+	token, body := e.preview(t, url.Values{"linear": {"1"}})
+	if token != "" || !strings.Contains(body, "Confirm the audiobook covers the whole book to estimate.") {
+		t.Fatalf("linear without confirmation: token=%q body=%s", token, body)
+	}
+
+	token, body = e.preview(t, url.Values{"linear": {"1"}, "confirm_whole_book": {"1"}})
+	if token == "" || !strings.Contains(body, "Whole-book estimate") {
+		t.Fatalf("linear with confirmation: token=%q body=%s", token, body)
+	}
+}
+
+func TestSpotifyPostRedirectsStayUnderTheProxyPrefix(t *testing.T) {
+	e := newSpotifySession(t, aligningSpotifyBookLoader)
+	e.link(t)
+	token, _ := e.preview(t, nil)
+
+	status, hdr, _ := e.post(t, "/ui/books/"+e.bookID+"/spotify/apply", url.Values{
+		"preview_token": {token}, "candidate_index": {"0"}, "open_reader": {"0"},
+	}, false)
+	wantApply := "../../../books/" + e.bookID + "?notice=Position+updated+from+Spotify."
+	if status != http.StatusSeeOther || hdr.Get("Location") != wantApply {
+		t.Fatalf("apply = %d Location %q, want %q", status, hdr.Get("Location"), wantApply)
+	}
+
+	status, hdr, _ = e.post(t, "/ui/spotify/disconnect", url.Values{}, false)
+	if status != http.StatusSeeOther || hdr.Get("Location") != "../settings?notice=Spotify+disconnected." {
+		t.Fatalf("disconnect = %d Location %q", status, hdr.Get("Location"))
+	}
+
+	// No session on the second arrival from Spotify: back to login, relative.
+	req, _ := http.NewRequest(http.MethodGet, e.ts.URL+"/ui/spotify/callback?bounced=1", nil)
+	resp, err := noRedirect().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "../login" {
+		t.Fatalf("sessionless callback = %d Location %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestSafeSpotifyReturnTo(t *testing.T) {
+	for raw, want := range map[string]string{
+		"/ui/settings":                 "settings",
+		"/ui/books/abc":                "books/abc",
+		"/ui/books/abc?x=1":            "books/abc?x=1",
+		"":                             "settings",
+		"/ui/":                         "settings",
+		"//evil.example/ui/":           "settings",
+		"https://evil.example/ui/x":    "settings",
+		"/ui//evil.example":            "settings",
+		"/ui/../admin":                 "settings",
+		"/ui/books/../../x":            "settings",
+		"/ui/%2e%2e/x":                 "settings",
+		"/ui/books\\x":                 "settings",
+		"/ui/books/a\r\nSet-Cookie: x": "settings",
+		"/ui/https://evil.example":     "settings",
+		"/elsewhere":                   "settings",
+	} {
+		if got := safeSpotifyReturnTo(raw); got != want {
+			t.Errorf("safeSpotifyReturnTo(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+// A redirect back to a book page carries the message once, at page level;
+// the Spotify card must not repeat it.
+func TestSpotifyFlashAppearsOnceOnBookPage(t *testing.T) {
+	e := newSpotifySession(t, aligningSpotifyBookLoader)
+	for _, tc := range []struct{ query, msg string }{
+		{"notice=Linked+to+Spotify.", "Linked to Spotify."},
+		{"problem=Something+odd+happened.", "Something odd happened."},
+	} {
+		_, html := page(t, e.ts, e.cookie, "/ui/books/"+e.bookID+"?"+tc.query)
+		if n := strings.Count(html, tc.msg); n != 1 {
+			t.Errorf("%q appears %d times, want 1", tc.msg, n)
+		}
+	}
+}
+
+func TestSpotifyPasteLinkInputHasLabel(t *testing.T) {
+	e := newSpotifySession(t, aligningSpotifyBookLoader)
+	_, html := page(t, e.ts, e.cookie, "/ui/books/"+e.bookID)
+	if !strings.Contains(html, `id="spotify-link-url"`) || !strings.Contains(html, `for="spotify-link-url"`) {
+		t.Fatalf("paste input has no associated label:\n%s", html)
 	}
 }

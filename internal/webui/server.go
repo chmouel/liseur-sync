@@ -94,9 +94,12 @@ type Server struct {
 	// Spotify is the on-demand Spotify audiobook integration. Nil when
 	// [spotify] is not configured. Guarded by spotifyMu so the admin
 	// settings page can apply changes live without a restart.
-	spotifyMu  sync.RWMutex
-	Spotify    *spotify.Service
-	spotifyMem spotifyMemStore
+	spotifyMu sync.RWMutex
+	// spotifyAdminMu serialises the admin save (config file write plus
+	// live service swap) as one step.
+	spotifyAdminMu sync.Mutex
+	Spotify        *spotify.Service
+	spotifyMem     spotifyMemStore
 	// newSecret is an entropy-failure test hook. Production leaves it nil
 	// and generateSecret uses auth.NewSecret.
 	newSecret func() (string, error)

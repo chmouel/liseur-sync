@@ -121,7 +121,9 @@ func testSpotify(t *testing.T, open OpenFunc) {
 	if _, err := s.SpotifyBookLink(ctx, alice.ID, bookID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("revoked grant still returned pairing: %v", err)
 	}
-	// Re-granting makes it visible again, and deleting the book cascades it away.
+	// Re-granting makes it visible again. Deleting the book removes the
+	// pairing; that no row is left behind is checked against the table
+	// itself in the sqlite and postgres package tests.
 	if err := s.AssignUserFolder(ctx, alice.ID, folder.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -133,5 +135,97 @@ func testSpotify(t *testing.T, open OpenFunc) {
 	}
 	if _, err := s.SpotifyBookLink(ctx, alice.ID, bookID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("pairing survived book deletion: %v", err)
+	}
+}
+
+// SeedSpotifyLink creates a reader, a granted folder with one book and a
+// Spotify pairing for it, and returns the book's id. The sqlite and
+// postgres package tests use it to look at user_book_spotify directly
+// after deleting the book, which no store method can do.
+func SeedSpotifyLink(t *testing.T, s store.Store) string {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	reader := store.User{ID: "sp-orphan", Name: "sp-orphan", Argon2Hash: "x", Timezone: "UTC", CreatedAt: now}
+	if err := s.CreateUser(ctx, reader); err != nil {
+		t.Fatal(err)
+	}
+	folder := store.Folder{
+		ID: "sp-orphan-folder", Name: "Books", RootPath: "/sp-orphan",
+		Kind: store.FolderPlain, AcceptsUploads: true, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := s.CreateFolder(ctx, folder); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AssignUserFolder(ctx, reader.ID, folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReconcileFolder(ctx, folder.ID, []store.ObservedBook{{
+		RelativePath: "orphan.epub", SizeBytes: 1, MTime: now, ContentSHA256: "sha-orphan",
+		Title: "Orphan", MediaType: "application/epub+zip",
+	}}, true, now); err != nil {
+		t.Fatal(err)
+	}
+	books, err := s.ListCatalogBooks(ctx, "", folder.ID, nil, 10)
+	if err != nil || len(books) != 1 {
+		t.Fatalf("ListCatalogBooks = %+v, %v", books, err)
+	}
+	if err := s.PutSpotifyBookLink(ctx, store.SpotifyBookLink{
+		UserID: reader.ID, BookID: books[0].ID, SpotifyAudiobookID: "2PrNvlto13ivFjDSF0ltuI",
+		Title: "Orphan", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return books[0].ID
+}
+
+func testRotateSpotifyToken(t *testing.T, open OpenFunc) {
+	t.Helper()
+	s := open(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	const userID = "sp-rotate"
+	if err := s.CreateUser(ctx, store.User{ID: userID, Name: userID, Argon2Hash: "x", Timezone: "UTC", CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() (store.SpotifyToken, error) { return s.SpotifyToken(ctx, userID) }
+
+	// A missing row is not created.
+	ok, err := s.RotateSpotifyToken(ctx, userID, []byte("rot-1"), []byte("rot-2"), now)
+	if err != nil || ok {
+		t.Fatalf("rotate missing row = %v, %v; want false, nil", ok, err)
+	}
+	if _, err := stored(); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("rotate created a row: %v", err)
+	}
+
+	if err := s.PutSpotifyToken(ctx, store.SpotifyToken{UserID: userID, RefreshTokenEnc: []byte("rot-1"), UpdatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A stale old value changes nothing.
+	ok, err = s.RotateSpotifyToken(ctx, userID, []byte("rot-stale"), []byte("rot-2"), now.Add(time.Hour))
+	if err != nil || ok {
+		t.Fatalf("rotate stale = %v, %v; want false, nil", ok, err)
+	}
+	got, err := stored()
+	if err != nil || !bytes.Equal(got.RefreshTokenEnc, []byte("rot-1")) || !got.UpdatedAt.Equal(now) {
+		t.Fatalf("stale rotate changed the row: %+v, %v", got, err)
+	}
+
+	// A matching old value rotates.
+	at := now.Add(time.Minute)
+	ok, err = s.RotateSpotifyToken(ctx, userID, []byte("rot-1"), []byte("rot-2"), at)
+	if err != nil || !ok {
+		t.Fatalf("rotate match = %v, %v; want true, nil", ok, err)
+	}
+	got, err = stored()
+	if err != nil || !bytes.Equal(got.RefreshTokenEnc, []byte("rot-2")) || !got.UpdatedAt.Equal(at) {
+		t.Fatalf("rotated row = %+v, %v; want rot-2 at %v", got, err, at)
+	}
+
+	// The old value no longer matches.
+	if ok, err = s.RotateSpotifyToken(ctx, userID, []byte("rot-1"), []byte("rot-3"), at); err != nil || ok {
+		t.Fatalf("rotate replayed old value = %v, %v; want false, nil", ok, err)
 	}
 }

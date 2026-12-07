@@ -137,8 +137,10 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 				class="spotify-link-form"
 			>
 				<input type="hidden" name="csrf" value={ csrf }/>
+				<label for="spotify-link-url" class="visually-hidden">Or paste a Spotify audiobook link</label>
 				<input
 					type="text"
+					id="spotify-link-url"
 					name="spotify_url"
 					placeholder="Or paste a Spotify audiobook link…"
 					required
@@ -201,12 +203,43 @@ templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {
 	} else if v.Preview.AlignError != nil || !hasAnyMappedCandidate(v.Preview) {
 		<p class="error">
 			if v.Preview.AlignError != nil {
-				Could not align Spotify's chapters with this ebook's table of contents, so your position was left unchanged.
+				Could not align Spotify's chapters with this ebook's table of contents
+				if reason := spotifyAlignReason(v.Preview.AlignError); reason != "" {
+					{ " (" + reason + ")" }
+				}
+				, so your position was left unchanged.
 			} else {
 				The saved Spotify chapter is outside the mapped range of this ebook, so your position was left unchanged.
 			}
 		</p>
+		if len(v.Preview.Candidates) > 0 {
+			{{ c := v.Preview.Candidates[v.Preview.SelectedIndex].Candidate }}
+			<p class="muted">
+				Spotify is at <strong>{ c.ChapterName }</strong>
+				if c.ResumePositionMs > 0 {
+					{ " (" + fmtSpotifyMs(c.ResumePositionMs) + " of " + fmtSpotifyMs(c.DurationMs) + ")" }
+				}
+				. If this recording covers the whole book, you can estimate your spot proportionally instead.
+			</p>
+		}
 		<div class="spotify-actions">
+			if v.Preview.AlignError != nil {
+				<form
+					method="post"
+					action={ prefix + "books/" + v.BookID + "/spotify/preview" }
+					hx-post={ prefix + "books/" + v.BookID + "/spotify/preview" }
+					hx-target="#spotify-card"
+					hx-swap="outerHTML"
+				>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<input type="hidden" name="linear" value="1"/>
+					<label class="spotify-choice" for="spotify-confirm-whole-book">
+						<input type="checkbox" id="spotify-confirm-whole-book" name="confirm_whole_book" value="1"/>
+						<span>This audiobook covers the whole book</span>
+					</label>
+					<button type="submit" class="btn primary">Estimate across whole book</button>
+				</form>
+			}
 			<form
 				method="post"
 				action={ prefix + "books/" + v.BookID + "/spotify/preview" }
@@ -238,6 +271,11 @@ templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {
 		>
 			<input type="hidden" name="csrf" value={ csrf }/>
 			<input type="hidden" name="preview_token" value={ v.PreviewToken }/>
+			if v.Preview.Linear {
+				<p class="muted spotify-hint">
+					Whole-book estimate (chapters did not align; based on audio time over total duration).
+				</p>
+			}
 			if len(v.Preview.Candidates) == 1 {
 				{{ c := v.Preview.Candidates[0] }}
 				<input type="hidden" name="candidate_index" value="0"/>

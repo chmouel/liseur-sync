@@ -193,10 +193,13 @@ func AlignCandidate(m audiomap.Mapping, cand Candidate) (MappedPosition, error) 
 	}, nil
 }
 
-// DeterministicOpID derives a stable op_id for a Spotify resume write so
-// repeated confirmations of the same bookmark are idempotent in the op log.
-func DeterministicOpID(userID, editionSHA, audiobookID, chapterID string, resumeMs int64) string {
-	raw := fmt.Sprintf("%s:%s:%s:%s:%d", userID, editionSHA, audiobookID, chapterID, resumeMs)
+// DeterministicOpID derives a stable op_id for a Spotify resume write.
+// previewToken identifies the preview the reader confirmed: a retry of
+// the same preview is an idempotent duplicate in the op log, while a
+// fresh preview of an unchanged bookmark carries a different timestamp
+// and payload and so needs an op_id of its own.
+func DeterministicOpID(userID, editionSHA, audiobookID, chapterID string, resumeMs int64, previewToken string) string {
+	raw := fmt.Sprintf("%s:%s:%s:%s:%d:%s", userID, editionSHA, audiobookID, chapterID, resumeMs, previewToken)
 	sum := sha256.Sum256([]byte(raw))
 	return "spotify:" + hex.EncodeToString(sum[:16])
 }
