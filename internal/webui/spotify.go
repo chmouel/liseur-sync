@@ -331,7 +331,7 @@ func (s *Server) handleBookSpotifySearch(
 	} else {
 		v.SearchResults = results
 	}
-	s.renderBookSpotifyCard(w, r, a, *v)
+	s.renderBookSpotifyCard(w, r, a, u, *v)
 }
 
 func (s *Server) handleBookSpotifyLink(
@@ -370,7 +370,7 @@ func (s *Server) handleBookSpotifyLink(
 		v.Notice = "Linked to Spotify."
 	}
 	if isHTMX(r) {
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	s.redirectWithFlash(w, r, "/ui/books/"+bookID, v.Notice, v.ErrMsg)
@@ -409,7 +409,7 @@ func (s *Server) handleBookSpotifyUnlink(
 	v.Link = nil
 	v.Notice = "Unlinked from Spotify."
 	if isHTMX(r) {
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	s.redirectWithFlash(w, r, "/ui/books/"+bookID, v.Notice, "")
@@ -445,19 +445,19 @@ func (s *Server) handleBookSpotifyPreview(
 	}
 	if v.Link == nil {
 		v.ErrMsg = "Link a Spotify audiobook first."
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	preview, err := sp.PreviewSync(r.Context(), u.ID, book, *v.Link)
 	if err != nil {
 		applySpotifyError(v, err)
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	token, err := s.generateSecret()
 	if err != nil {
 		v.ErrMsg = "Could not prepare Spotify preview."
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	now := time.Now().UTC().Truncate(time.Second)
@@ -473,7 +473,7 @@ func (s *Server) handleBookSpotifyPreview(
 	})
 	v.PreviewToken = token
 	v.Preview = &preview
-	s.renderBookSpotifyCard(w, r, a, *v)
+	s.renderBookSpotifyCard(w, r, a, u, *v)
 }
 
 func (s *Server) handleBookSpotifyApply(
@@ -504,43 +504,43 @@ func (s *Server) handleBookSpotifyApply(
 	}
 	if !bookReadable(book) {
 		v.ErrMsg = "This book file is not currently available."
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	link, err := s.St.SpotifyBookLink(r.Context(), u.ID, bookID)
 	if err != nil {
 		v.ErrMsg = "This book is no longer linked to Spotify."
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	cached, ok := s.spotifyMem.getPreview(strings.TrimSpace(r.FormValue("preview_token")))
 	if !ok || cached.SessionID != a.ID || cached.UserID != u.ID || cached.BookID != bookID || cached.AudiobookID != link.SpotifyAudiobookID {
 		v.ErrMsg = "That Spotify preview expired. Click Sync from Spotify to fetch your latest position."
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	if cached.EditionSHA != book.ContentSHA256 {
 		v.ErrMsg = "This ebook changed since the preview was calculated. Click Sync from Spotify to try again."
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	idx, err := strconv.Atoi(strings.TrimSpace(r.FormValue("candidate_index")))
 	if err != nil || idx < 0 || idx >= len(cached.Preview.Candidates) {
 		v.ErrMsg = "Choose a valid Spotify chapter to apply."
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	chosen := cached.Preview.Candidates[idx]
 	if chosen.Mapped == nil || chosen.MapError != nil {
 		v.ErrMsg = "That chapter could not be aligned with this ebook, so your position was left unchanged."
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 
 	workID, err := s.markWorkForBook(r, u.ID, book)
 	if err != nil {
 		v.ErrMsg = "Could not resolve this book's reading history."
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	editionSHA := book.ContentSHA256
@@ -558,7 +558,7 @@ func (s *Server) handleBookSpotifyApply(
 	results, err := s.St.AppendOps(r.Context(), u.ID, "spotify", []store.Op{op})
 	if err != nil || !appliedOrDuplicate(results) {
 		v.ErrMsg = "Could not save the new reading position."
-		s.renderBookSpotifyCard(w, r, a, *v)
+		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 
@@ -580,13 +580,21 @@ func isHTMX(r *http.Request) bool {
 	return r.Header.Get("HX-Request") == "true"
 }
 
-func (s *Server) renderBookSpotifyCard(w http.ResponseWriter, r *http.Request, a store.AuthSession, v BookSpotifyView) {
+func (s *Server) renderBookSpotifyCard(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User, v BookSpotifyView,
+) {
 	if isHTMX(r) {
-		bookSpotifyCard(relPrefix(r.URL.Path), csrfFor(a), v).Render(r.Context(), w)
+		fragmentHTML(w)
+		bookSpotifyCard(bookPagePrefix(v.BookID), csrfFor(a), v).Render(r.Context(), w)
 		return
 	}
-	dest := "/ui/books/" + v.BookID
-	s.redirectWithFlash(w, r, dest, v.Notice, v.ErrMsg)
+	page, ok := s.bookView(r, u, v.BookID)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	page.Spotify = &v
+	bookPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), page).Render(r.Context(), w)
 }
 
 func (s *Server) redirectWithFlash(w http.ResponseWriter, r *http.Request, dest, okMsg, errMsg string) {

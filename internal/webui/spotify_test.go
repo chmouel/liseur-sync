@@ -251,9 +251,18 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 		return res.StatusCode, res.Header, string(b)
 	}
 
+	// Non-htmx POST to search must render the book page with results (not redirect away).
+	status, nonHTMXSearch := postForm(t, ts, aliceCookie, "/ui/books/"+bookID+"/spotify/search", url.Values{"csrf": {csrf}})
+	if status != 200 || !strings.Contains(nonHTMXSearch, "La dernière arche") || !strings.Contains(nonHTMXSearch, abID) {
+		t.Fatalf("non-htmx search = %d, missing results", status)
+	}
+
 	status, _, searchHTML := postHTMX("/ui/books/"+bookID+"/spotify/search", url.Values{"csrf": {csrf}})
 	if status != 200 || !strings.Contains(searchHTML, "La dernière arche") || !strings.Contains(searchHTML, abID) {
 		t.Fatalf("search = %d, body=%s", status, searchHTML)
+	}
+	if strings.Contains(searchHTML, "../../../books/") {
+		t.Fatalf("htmx fragment used wrong relative prefix: %s", searchHTML)
 	}
 
 	// Alice links the audiobook.
