@@ -1658,6 +1658,27 @@ paths:
                   next_cursor: { type: integer }
                   has_more: { type: boolean }
 
+  /v1/metadata:
+    get:
+      tags: [sync]
+      summary: Read the current metadata change markers for this account
+      operationId: metadataHeads
+      security: [{ deviceToken: [] }]
+      responses:
+        "200":
+          description: Only works with personal metadata changes appear. Each field maps to an opaque change marker, including cover replacements and clears.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [heads]
+                properties:
+                  heads:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      additionalProperties: { type: string }
+        "403": { description: Sync access required }
   /v1/evaluations:
     get:
       tags: [sync]
@@ -1778,6 +1799,10 @@ paths:
                 type: object
                 required: [fields]
                 properties:
+                  heads:
+                    type: object
+                    description: Current change markers, including cleared fields.
+                    additionalProperties: { type: string }
                   fields:
                     type: array
                     maxItems: 3
@@ -2375,6 +2400,30 @@ paths:
                         type: array
                         items: { $ref: "#/components/schemas/InsightsDay" }
         "400": { $ref: "#/components/responses/Error" }
+
+  /v1/catalog/changes:
+    get:
+      tags: [library]
+      security: [{ deviceToken: [] }]
+      summary: Check for changes to visible catalog books
+      operationId: catalogChanges
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: A full response requires a folder walk before saving the cursor. Otherwise apply books and removals together.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cursor, full, books, removed]
+                properties:
+                  cursor: { type: string }
+                  full: { type: boolean }
+                  books: { type: array, items: { $ref: "#/components/schemas/CatalogBook" } }
+                  removed: { type: array, items: { type: string } }
+        "400": { description: Invalid cursor }
+        "403": { description: Library read access required }
 
   /v1/folders:
     get:

@@ -100,7 +100,7 @@ func (s *Server) HandleReadWorkMetadata(w http.ResponseWriter, r *http.Request) 
 			"updated_at": field.UpdatedAt.UTC().Format(time.RFC3339Nano),
 		})
 	}
-	out := map[string]any{"fields": fields}
+	out := map[string]any{"fields": fields, "heads": metadata.Heads}
 	if metadata.Cover != nil {
 		// A tombstone keeps its stamp: "no cover" is a choice, and the
 		// difference between one and never having chosen is what a client
@@ -214,4 +214,14 @@ func (s *Server) HandleDeleteWorkCover(w http.ResponseWriter, r *http.Request) {
 		"status":     "deleted",
 		"updated_at": updatedAt.UTC().Format(time.RFC3339Nano),
 	})
+}
+
+func (s *Server) HandleMetadataHeads(w http.ResponseWriter, r *http.Request) {
+	tok, _ := auth.TokenFrom(r)
+	heads, err := s.St.MetadataHeads(r.Context(), tok.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "read failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"heads": heads})
 }

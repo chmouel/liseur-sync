@@ -585,3 +585,44 @@ func contentDisposition(name string) string {
 	return fmt.Sprintf(`attachment; filename="%s"; filename*=UTF-8''%s`,
 		string(ascii), url.PathEscape(name))
 }
+
+func (s *Server) HandleCatalogChanges(w http.ResponseWriter, r *http.Request) {
+	tok, _ := auth.TokenFrom(r)
+	var since int64
+	var epoch string
+	if cursor := r.URL.Query().Get("cursor"); cursor != "" {
+		var ok bool
+		var seq string
+		epoch, seq, ok = strings.Cut(cursor, ":")
+		var err error
+		since, err = strconv.ParseInt(seq, 10, 64)
+		if !ok || err != nil || since < 0 || len(epoch) > 128 {
+			writeError(w, http.StatusBadRequest, "invalid catalog cursor")
+			return
+		}
+	}
+	change, err := s.St.CatalogChanges(r.Context(), tok.UserID, epoch, since, 64)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "catalog changes unavailable")
+		return
+	}
+	books := make([]store.CatalogBook, 0, len(change.BookIDs))
+	removed := []string{}
+	for _, id := range change.BookIDs {
+		b, err := s.St.CatalogBookByID(r.Context(), tok.UserID, id)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && b.Status != store.BookActive) {
+			removed = append(removed, id)
+		} else if err != nil {
+			writeError(w, http.StatusInternalServerError, "book lookup failed")
+			return
+		} else {
+			books = append(books, b)
+		}
+	}
+	items, err := s.catalogBooksJSON(r.Context(), readerID(r), books)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "catalog listing failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"cursor": change.Epoch + ":" + strconv.FormatInt(change.Sequence, 10), "full": change.Full, "books": items, "removed": removed})
+}

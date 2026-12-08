@@ -145,6 +145,15 @@ func TestWorkMetadataRoutes(t *testing.T) {
 		t.Fatalf("null left an override behind: %v", out)
 	}
 
+	code, manifest := get(t, ts.URL+"/v1/metadata", token)
+	if code != http.StatusOK || manifest["heads"].(map[string]any)[work].(map[string]any)["title"] != "unset-title" {
+		t.Fatalf("clear missing from metadata heads: %d %v", code, manifest)
+	}
+	code, manifest = get(t, ts.URL+"/v1/metadata", other)
+	if code != http.StatusOK || len(manifest["heads"].(map[string]any)) != 0 {
+		t.Fatalf("other reader saw metadata heads: %d %v", code, manifest)
+	}
+
 	// Isolation: the work belongs to one account, so another does not
 	// have it at all — reading or writing.
 	if code, out := get(t, url, other); code != http.StatusNotFound {
@@ -328,6 +337,11 @@ func TestWorkCoverRoutes(t *testing.T) {
 	code, out := get(t, ts.URL+"/v1/works/"+work+"/metadata", token)
 	if code != http.StatusOK {
 		t.Fatalf("metadata read: %d %v", code, out)
+	}
+	_, manifest := get(t, ts.URL+"/v1/metadata", token)
+	expectedHead := manifest["heads"].(map[string]any)[work].(map[string]any)["cover"]
+	if expectedHead == nil || out["heads"].(map[string]any)["cover"] != expectedHead {
+		t.Fatalf("cover marker differs between the manifest and detail: %v, %v", manifest, out)
 	}
 	cover := out["cover"].(map[string]any)
 	if cover["sha256"] != digest || cover["updated_at"] == "" {

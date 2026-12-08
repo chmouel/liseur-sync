@@ -2242,3 +2242,7 @@ move to the survivor on a merge. The cover is the survivor’s when both
 works had one; otherwise the source’s moves over, tombstone included. A
 merge whose eligible heads are all superseded returns 409 without changing
 either work, as an evaluation merge does.
+
+Use `GET /v1/metadata` to check personal metadata before fetching individual works. Its `heads` object maps work IDs to field names and opaque change markers, including clears. Compare markers for equality only.
+
+Before a catalog walk, request `GET /v1/catalog/changes` with the last saved `cursor`. If `full` is true, walk the visible folders before saving the returned cursor. Otherwise apply the changed book cards and explicit removed IDs, then save the cursor with those updates.

@@ -2181,6 +2181,8 @@ type Store interface {
 	// Reusing a write ID with different content is ErrIDMismatch; replay never
 	// changes a newer field. Fields are independent and ordered by server receipt.
 	WriteEvaluation(ctx context.Context, userID, workID string, item EvaluationWrite) error
+	CatalogChanges(ctx context.Context, userID, epoch string, since int64, limit int) (CatalogChanges, error)
+	MetadataHeads(ctx context.Context, userID string) (map[string]map[string]string, error)
 	EvaluationHeads(ctx context.Context, userID string) (map[string]map[string]string, error)
 	ReadEvaluation(ctx context.Context, userID, workID string) ([]EvaluationField, error)
 
@@ -3274,4 +3276,11 @@ func NewID() string {
 		panic("store: crypto/rand unavailable: " + err.Error())
 	}
 	return hex.EncodeToString(b)
+}
+
+type CatalogChanges struct {
+	Epoch    string
+	Sequence int64
+	Full     bool
+	BookIDs  []string
 }

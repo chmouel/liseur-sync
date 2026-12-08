@@ -1086,6 +1086,53 @@ CREATE INDEX oauth_tokens_unused_grant_expiry ON oauth_tokens(grant_id, expires_
 
 const translationPullIndex = `CREATE INDEX work_translation_pull ON work_translations(user_id, work_id, updated_at, key);`
 
+const catalogChanges = `
+CREATE TABLE catalog_clock (id INTEGER PRIMARY KEY, seq BIGINT NOT NULL, epoch TEXT NOT NULL);
+INSERT INTO catalog_clock VALUES (1, 0, gen_random_uuid()::text);
+CREATE TABLE catalog_changed_books (folder_id TEXT NOT NULL, book_id TEXT NOT NULL, scope TEXT NOT NULL, seq BIGINT NOT NULL, PRIMARY KEY(folder_id, book_id, scope));
+CREATE INDEX catalog_changed_seq ON catalog_changed_books(folder_id, seq);
+CREATE TABLE catalog_reset (scope TEXT PRIMARY KEY, seq BIGINT NOT NULL);
+CREATE OR REPLACE FUNCTION record_catalog_book_change() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    entry RECORD;
+    book TEXT;
+    viewer TEXT := '';
+    revision BIGINT;
+BEGIN
+    IF TG_OP = 'DELETE' THEN entry := OLD; ELSE entry := NEW; END IF;
+    IF TG_TABLE_NAME = 'books' THEN book := entry.id; ELSE book := entry.book_id; END IF;
+    IF TG_TABLE_NAME IN ('book_series_overrides', 'book_series_override_items') THEN viewer := entry.scope_user; END IF;
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1 RETURNING seq INTO revision;
+    INSERT INTO catalog_changed_books VALUES (entry.folder_id, book, viewer, revision)
+        ON CONFLICT(folder_id,book_id,scope) DO UPDATE SET seq = excluded.seq;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER catalog_books_add_remove AFTER INSERT OR DELETE ON books FOR EACH ROW EXECUTE FUNCTION record_catalog_book_change();
+CREATE TRIGGER catalog_books_update AFTER UPDATE OF updated_at ON books FOR EACH ROW
+    EXECUTE FUNCTION record_catalog_book_change();
+CREATE TRIGGER catalog_book_series_changed AFTER UPDATE ON book_series FOR EACH ROW EXECUTE FUNCTION record_catalog_book_change();
+CREATE TRIGGER catalog_book_series_overrides_changed AFTER INSERT OR UPDATE OR DELETE ON book_series_overrides FOR EACH ROW EXECUTE FUNCTION record_catalog_book_change();
+CREATE TRIGGER catalog_book_series_override_items_changed AFTER INSERT OR UPDATE OR DELETE ON book_series_override_items FOR EACH ROW EXECUTE FUNCTION record_catalog_book_change();
+CREATE OR REPLACE FUNCTION reset_catalog_cursor() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    entry RECORD;
+    viewer TEXT := '';
+    revision BIGINT;
+BEGIN
+    IF TG_OP = 'DELETE' THEN entry := OLD; ELSE entry := NEW; END IF;
+    IF TG_TABLE_NAME = 'user_folders' THEN viewer := entry.user_id;
+    ELSIF TG_TABLE_NAME = 'series_name_overrides' THEN viewer := entry.scope_user; END IF;
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1 RETURNING seq INTO revision;
+    INSERT INTO catalog_reset VALUES (viewer, revision) ON CONFLICT(scope) DO UPDATE SET seq = excluded.seq;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER catalog_series_renamed AFTER UPDATE OR DELETE ON series FOR EACH ROW EXECUTE FUNCTION reset_catalog_cursor();
+CREATE TRIGGER catalog_series_name_changed AFTER INSERT OR UPDATE OR DELETE ON series_name_overrides FOR EACH ROW EXECUTE FUNCTION reset_catalog_cursor();
+CREATE TRIGGER catalog_grants_changed AFTER INSERT OR UPDATE OR DELETE ON user_folders FOR EACH ROW EXECUTE FUNCTION reset_catalog_cursor();
+CREATE TRIGGER catalog_series_bindings_changed AFTER UPDATE OR DELETE ON series_bindings FOR EACH ROW EXECUTE FUNCTION reset_catalog_cursor();
+CREATE TRIGGER catalog_folders_changed AFTER DELETE ON folders FOR EACH ROW EXECUTE FUNCTION reset_catalog_cursor();
+`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1110,6 +1157,7 @@ var migrations = []string{
 	oauthClientGenerations,
 	oauthUnusedTokensIndex,
 	translationPullIndex,
+	catalogChanges,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1145,6 +1193,8 @@ func migrationsThrough(name string) ([]string, bool) {
 		"oauthClientGenerations":   oauthClientGenerations,
 		"oauthUnusedTokensIndex":   oauthUnusedTokensIndex,
 		"translationPullIndex":     translationPullIndex,
+		"catalogChanges":           catalogChanges,
+		"workEvaluations":          workEvaluations,
 	}
 	want, ok := named[name]
 	if !ok {

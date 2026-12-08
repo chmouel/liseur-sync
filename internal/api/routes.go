@@ -383,6 +383,7 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.Handle("POST /v1/sessions", syncH(s.HandlePushSessions))
 	// Annotations (ADR-0028) are reading state, they travel with
 	// positions, and the reader token already carries what they need.
+	mux.Handle("GET /v1/metadata", syncH(s.HandleMetadataHeads))
 	mux.Handle("GET /v1/evaluations", syncH(s.HandleEvaluationHeads))
 	mux.Handle("GET /v1/works/{id}/evaluation", syncH(s.HandleReadEvaluation))
 	mux.Handle("POST /v1/works/{id}/evaluation", syncH(s.HandleWriteEvaluation))
@@ -461,6 +462,7 @@ func (s *Server) Routes() *http.ServeMux {
 	// /v1/folders/{folder}/... space cannot also hold /v1/folders/books/{id}:
 	// net/http rejects the pair as ambiguous, because "books" is
 	// indistinguishable from a folder id.
+	mux.Handle("GET /v1/catalog/changes", readH(s.HandleCatalogChanges))
 	mux.Handle("GET /v1/folders", readH(s.HandleFolders))
 	mux.Handle("GET /v1/folders/{folder}/books", readH(s.HandleFolderBooks))
 	// Finding one book among many is a read of the catalog, so it asks

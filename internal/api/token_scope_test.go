@@ -186,6 +186,7 @@ var registeredRouteGates = map[string]routeGate{
 	"GET /v1/vocabulary/changes":         gateSync,
 	"POST /v1/vocabulary/words":          gateSync,
 	"POST /v1/vocabulary/reviews":        gateSync,
+	"GET /v1/metadata":                   gateSync,
 	"GET /v1/evaluations":                gateSync,
 	"GET /v1/works/{id}/evaluation":      gateSync,
 	"POST /v1/works/{id}/evaluation":     gateSync,
@@ -213,6 +214,7 @@ var registeredRouteGates = map[string]routeGate{
 	// The account behind the credential, which a browser reader token
 	// may read because it already reads the library.
 	"GET /v1/me":                                                       gateLibraryRead,
+	"GET /v1/catalog/changes":                                          gateLibraryRead,
 	"GET /v1/folders":                                                  gateLibraryRead,
 	"GET /v1/folders/{folder}/books":                                   gateLibraryRead,
 	"GET /v1/folders/{folder}/search":                                  gateLibraryRead,

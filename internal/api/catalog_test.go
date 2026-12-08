@@ -585,3 +585,36 @@ func TestAMissingBookIsListedButItsDownloadFailsCleanly(t *testing.T) {
 		t.Fatalf("cover of a missing book = %d, want 410: %s", resp.StatusCode, raw)
 	}
 }
+
+func TestCatalogChanges(t *testing.T) {
+	f := newFolderFixture(t)
+	changes := func(cursor string) map[string]any {
+		code, out := getJSON(t, f.ts.URL+"/v1/catalog/changes?cursor="+url.QueryEscape(cursor), f.token)
+		if code != 200 {
+			t.Fatalf("catalog changes: %d %v", code, out)
+		}
+		return out
+	}
+	first := changes("")
+	if first["full"] != true {
+		t.Fatal(first)
+	}
+	cursor := first["cursor"].(string)
+	clean := changes(cursor)
+	if clean["full"] != false || len(clean["books"].([]any)) != 0 {
+		t.Fatal(clean)
+	}
+	id, _ := f.publish(t, "one", []byte("book"))
+	edit := changes(cursor)
+	cards := edit["books"].([]any)
+	if edit["full"] != false || len(cards) != 1 || cards[0].(map[string]any)["book_id"] != id {
+		t.Fatal(edit)
+	}
+	if err := f.st.UnassignUserFolder(t.Context(), f.user.ID, f.folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	revoked := changes(edit["cursor"].(string))
+	if revoked["full"] != true || len(revoked["books"].([]any)) != 0 {
+		t.Fatal(revoked)
+	}
+}

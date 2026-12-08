@@ -43,6 +43,7 @@ type WorkCoverOverride struct {
 // A nil Cover means no cover choice was ever recorded, which is not the
 // same as a tombstone.
 type WorkMetadata struct {
+	Heads  map[string]string
 	Fields []WorkMetadataField
 	Cover  *WorkCoverOverride
 }

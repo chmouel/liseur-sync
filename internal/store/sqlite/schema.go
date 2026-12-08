@@ -1522,6 +1522,119 @@ const translationPullIndex = `CREATE INDEX work_translation_pull ON work_transla
 // migrations is append-only: entry n is applied to a database that has
 // applied n-1 of them, so an entry that has shipped is never edited
 // again — the baseline included.
+const catalogChanges = `
+CREATE TABLE catalog_clock (id INTEGER PRIMARY KEY, seq BIGINT NOT NULL, epoch TEXT NOT NULL);
+INSERT INTO catalog_clock VALUES (1, 0, hex(randomblob(16)));
+CREATE TABLE catalog_changed_books (folder_id TEXT NOT NULL, book_id TEXT NOT NULL, scope TEXT NOT NULL, seq BIGINT NOT NULL, PRIMARY KEY(folder_id, book_id, scope));
+CREATE INDEX catalog_changed_seq ON catalog_changed_books(folder_id, seq);
+CREATE TABLE catalog_reset (scope TEXT PRIMARY KEY, seq BIGINT NOT NULL);
+CREATE TRIGGER catalog_books_insert AFTER INSERT ON books BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_changed_books WHERE folder_id=NEW.folder_id AND book_id=NEW.id AND scope='';
+INSERT INTO catalog_changed_books VALUES (NEW.folder_id, NEW.id, '', (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_books_update AFTER UPDATE OF updated_at ON books BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_changed_books WHERE folder_id=NEW.folder_id AND book_id=NEW.id AND scope='';
+INSERT INTO catalog_changed_books VALUES (NEW.folder_id, NEW.id, '', (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_books_delete AFTER DELETE ON books BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_changed_books WHERE folder_id=OLD.folder_id AND book_id=OLD.id AND scope='';
+INSERT INTO catalog_changed_books VALUES (OLD.folder_id, OLD.id, '', (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_book_series_update AFTER UPDATE ON book_series BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_changed_books WHERE folder_id=NEW.folder_id AND book_id=NEW.book_id AND scope='';
+INSERT INTO catalog_changed_books VALUES (NEW.folder_id, NEW.book_id, '', (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_book_series_overrides_insert AFTER INSERT ON book_series_overrides BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_changed_books WHERE folder_id=NEW.folder_id AND book_id=NEW.book_id AND scope=NEW.scope_user;
+INSERT INTO catalog_changed_books VALUES (NEW.folder_id, NEW.book_id, NEW.scope_user, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_book_series_overrides_update AFTER UPDATE ON book_series_overrides BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_changed_books WHERE folder_id=NEW.folder_id AND book_id=NEW.book_id AND scope=NEW.scope_user;
+INSERT INTO catalog_changed_books VALUES (NEW.folder_id, NEW.book_id, NEW.scope_user, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_book_series_overrides_delete AFTER DELETE ON book_series_overrides BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_changed_books WHERE folder_id=OLD.folder_id AND book_id=OLD.book_id AND scope=OLD.scope_user;
+INSERT INTO catalog_changed_books VALUES (OLD.folder_id, OLD.book_id, OLD.scope_user, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_book_series_override_items_insert AFTER INSERT ON book_series_override_items BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_changed_books WHERE folder_id=NEW.folder_id AND book_id=NEW.book_id AND scope=NEW.scope_user;
+INSERT INTO catalog_changed_books VALUES (NEW.folder_id, NEW.book_id, NEW.scope_user, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_book_series_override_items_update AFTER UPDATE ON book_series_override_items BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_changed_books WHERE folder_id=NEW.folder_id AND book_id=NEW.book_id AND scope=NEW.scope_user;
+INSERT INTO catalog_changed_books VALUES (NEW.folder_id, NEW.book_id, NEW.scope_user, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_book_series_override_items_delete AFTER DELETE ON book_series_override_items BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_changed_books WHERE folder_id=OLD.folder_id AND book_id=OLD.book_id AND scope=OLD.scope_user;
+INSERT INTO catalog_changed_books VALUES (OLD.folder_id, OLD.book_id, OLD.scope_user, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_series_name_overrides_insert AFTER INSERT ON series_name_overrides BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope=NEW.scope_user;
+INSERT INTO catalog_reset VALUES (NEW.scope_user, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_series_name_overrides_update AFTER UPDATE ON series_name_overrides BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope=NEW.scope_user;
+INSERT INTO catalog_reset VALUES (NEW.scope_user, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_series_name_overrides_delete AFTER DELETE ON series_name_overrides BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope=OLD.scope_user;
+INSERT INTO catalog_reset VALUES (OLD.scope_user, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_series_update AFTER UPDATE ON series BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope='';
+INSERT INTO catalog_reset VALUES ('', (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_user_folders_insert AFTER INSERT ON user_folders BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope=NEW.user_id;
+INSERT INTO catalog_reset VALUES (NEW.user_id, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_user_folders_update AFTER UPDATE ON user_folders BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope=NEW.user_id;
+INSERT INTO catalog_reset VALUES (NEW.user_id, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_user_folders_delete AFTER DELETE ON user_folders BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope=OLD.user_id;
+INSERT INTO catalog_reset VALUES (OLD.user_id, (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_series_delete AFTER DELETE ON series BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope='';
+INSERT INTO catalog_reset VALUES ('', (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_series_bindings_update AFTER UPDATE ON series_bindings BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope='';
+INSERT INTO catalog_reset VALUES ('', (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_series_bindings_delete AFTER DELETE ON series_bindings BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope='';
+INSERT INTO catalog_reset VALUES ('', (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+CREATE TRIGGER catalog_folders_delete AFTER DELETE ON folders BEGIN
+UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+DELETE FROM catalog_reset WHERE scope='';
+INSERT INTO catalog_reset VALUES ('', (SELECT seq FROM catalog_clock WHERE id=1));
+END;
+`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1546,6 +1659,7 @@ var migrations = []string{
 	oauthClientGenerations,
 	oauthUnusedTokensIndex,
 	translationPullIndex,
+	catalogChanges,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1582,6 +1696,8 @@ func migrationsThrough(name string) ([]string, bool) {
 		"oauthClientGenerations":   oauthClientGenerations,
 		"oauthUnusedTokensIndex":   oauthUnusedTokensIndex,
 		"translationPullIndex":     translationPullIndex,
+		"catalogChanges":           catalogChanges,
+		"workEvaluations":          workEvaluations,
 	}
 	want, ok := named[name]
 	if !ok {

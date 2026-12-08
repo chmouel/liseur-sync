@@ -64,8 +64,8 @@ func (s *Store) ReadWorkMetadata(ctx context.Context, userID, workID string) (st
 		}
 		return store.WorkMetadata{}, err
 	}
-	result := store.WorkMetadata{Fields: []store.WorkMetadataField{}}
-	rows, err := s.db.QueryContext(ctx, `SELECT field, value, write_id, updated_at FROM work_metadata_overrides WHERE user_id = ? AND work_id = ? AND value != 'null' ORDER BY field`, userID, workID)
+	result := store.WorkMetadata{Fields: []store.WorkMetadataField{}, Heads: map[string]string{}}
+	rows, err := s.db.QueryContext(ctx, `SELECT field, value, write_id, updated_at FROM work_metadata_overrides WHERE user_id = ? AND work_id = ? ORDER BY field`, userID, workID)
 	if err != nil {
 		return store.WorkMetadata{}, err
 	}
@@ -79,15 +79,19 @@ func (s *Store) ReadWorkMetadata(ctx context.Context, userID, workID string) (st
 		if field.UpdatedAt, err = parseTime(stamp); err != nil {
 			return store.WorkMetadata{}, err
 		}
-		result.Fields = append(result.Fields, field)
+		result.Heads[field.Field] = field.ID
+		if field.Value != "null" {
+			result.Fields = append(result.Fields, field)
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return store.WorkMetadata{}, err
 	}
 
 	var digest sql.NullString
+	var coverHead string
 	var stamp string
-	err = s.db.QueryRowContext(ctx, `SELECT sha256, updated_at FROM work_cover_overrides WHERE user_id = ? AND work_id = ?`, userID, workID).Scan(&digest, &stamp)
+	err = s.db.QueryRowContext(ctx, `SELECT sha256, updated_at, COALESCE(sha256, '') || ':' || CAST(updated_at AS TEXT) FROM work_cover_overrides WHERE user_id = ? AND work_id = ?`, userID, workID).Scan(&digest, &stamp, &coverHead)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return result, nil
@@ -98,6 +102,7 @@ func (s *Store) ReadWorkMetadata(ctx context.Context, userID, workID string) (st
 	if cover.UpdatedAt, err = parseTime(stamp); err != nil {
 		return store.WorkMetadata{}, err
 	}
+	result.Heads["cover"] = coverHead
 	result.Cover = &cover
 	return result, nil
 }
@@ -233,4 +238,24 @@ func moveWorkCoverOverrideTx(ctx context.Context, tx *sql.Tx, userID, fromWorkID
    SELECT user_id, ?, sha256, data, updated_at FROM work_cover_overrides WHERE user_id = ? AND work_id = ?
    ON CONFLICT (user_id, work_id) DO NOTHING`, intoWorkID, userID, fromWorkID)
 	return err
+}
+
+func (s *Store) MetadataHeads(ctx context.Context, userID string) (map[string]map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT work_id, field, write_id FROM work_metadata_overrides WHERE user_id = ? UNION ALL SELECT work_id, 'cover', COALESCE(sha256, '') || ':' || CAST(updated_at AS TEXT) FROM work_cover_overrides WHERE user_id = ?`, userID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	heads := map[string]map[string]string{}
+	for rows.Next() {
+		var work, field, id string
+		if err := rows.Scan(&work, &field, &id); err != nil {
+			return nil, err
+		}
+		if heads[work] == nil {
+			heads[work] = map[string]string{}
+		}
+		heads[work][field] = id
+	}
+	return heads, rows.Err()
 }
