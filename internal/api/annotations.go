@@ -293,7 +293,11 @@ func (s *Server) HandleAnnotationChanges(w http.ResponseWriter, r *http.Request)
 	if limit <= 0 || limit > 500 {
 		limit = 500
 	}
-	page, err := s.St.AnnotationChanges(r.Context(), tok.UserID, since, limit)
+	workIDs, ok := readSyncWorkIDs(w, r)
+	if !ok {
+		return
+	}
+	page, err := s.St.AnnotationChanges(r.Context(), tok.UserID, since, limit, workIDs...)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "changes failed")
 		return
@@ -302,7 +306,20 @@ func (s *Server) HandleAnnotationChanges(w http.ResponseWriter, r *http.Request)
 		Annotations []annotationJSON `json:"annotations"`
 		HighWater   int64            `json:"high_water"`
 		HasMore     bool             `json:"has_more"`
+		NextSince   *int64           `json:"next_since,omitempty"`
 	}{HighWater: page.HighWater, HasMore: page.HasMore, Annotations: []annotationJSON{}}
+	if len(workIDs) > 0 {
+		// The counter was read before the rows. A completed page covers both
+		// the rows returned and the unrelated changes up to that counter.
+		next := since
+		if n := len(page.Annotations); n > 0 {
+			next = page.Annotations[n-1].Seq
+		}
+		if !page.HasMore {
+			next = max(next, page.HighWater)
+		}
+		out.NextSince = &next
+	}
 	for _, a := range page.Annotations {
 		out.Annotations = append(out.Annotations, annotationToJSON(a))
 	}

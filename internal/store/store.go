@@ -2733,7 +2733,7 @@ type Store interface {
 	PushAnnotations(ctx context.Context, userID, deviceID string, items []AnnotationWrite, maxLivePerWork int) ([]AnnotationResult, error)
 	// AnnotationChanges returns records (tombstones included) with
 	// seq > since, in seq order, plus has_more and the high-water mark.
-	AnnotationChanges(ctx context.Context, userID string, since int64, limit int) (AnnotationChangesPage, error)
+	AnnotationChanges(ctx context.Context, userID string, since int64, limit int, workIDs ...string) (AnnotationChangesPage, error)
 	// WorkAnnotations is the live set for one work, ordered by
 	// progression then client_ts.
 	WorkAnnotations(ctx context.Context, userID, workID string) ([]Annotation, error)
@@ -2780,7 +2780,7 @@ type Store interface {
 	// per-user byte budget, the oldest-updated rows are evicted first,
 	// in the same transaction.
 	PushWorkTranslations(ctx context.Context, userID, workID, deviceID string, items []WorkTranslationWrite, budgetBytes int64) error
-	TranslationHeads(ctx context.Context, userID string) (map[string]string, error)
+	TranslationHeads(ctx context.Context, userID string, workIDs ...string) (map[string]string, error)
 	// PullWorkTranslations returns one page of a work's rows ordered by
 	// (updated_at, key), strictly after the cursor, with the cursor of
 	// the last row returned and whether more remain. A work the user

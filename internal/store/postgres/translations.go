@@ -323,13 +323,19 @@ func moveWorkTranslationsTx(ctx context.Context, tx *sql.Tx, userID, fromWorkID,
 	return err
 }
 
-func (s *Store) TranslationHeads(ctx context.Context, userID string) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT w.id, t.updated_at, t.key FROM works w
+func (s *Store) TranslationHeads(ctx context.Context, userID string, workIDs ...string) (map[string]string, error) {
+	query := `SELECT w.id, t.updated_at, t.key FROM works w
         CROSS JOIN LATERAL (
             SELECT updated_at, key FROM work_translations
             WHERE user_id = w.user_id AND work_id = w.id
             ORDER BY updated_at DESC, key DESC LIMIT 1
-        ) t WHERE w.user_id = $1`, userID)
+        ) t WHERE w.user_id = $1`
+	args := []any{userID}
+	if len(workIDs) > 0 {
+		query += ` AND w.id = ANY($2::text[])`
+		args = append(args, workIDs)
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

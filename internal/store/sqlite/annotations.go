@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -294,7 +295,7 @@ func (s *Store) DeleteAnnotation(ctx context.Context, userID, id string, rev int
 // AnnotationChanges returns records (tombstones included) with
 // seq > since, in seq order. This is a state feed, not history: an
 // edited record reappears at the head with its current content.
-func (s *Store) AnnotationChanges(ctx context.Context, userID string, since int64, limit int) (store.AnnotationChangesPage, error) {
+func (s *Store) AnnotationChanges(ctx context.Context, userID string, since int64, limit int, workIDs ...string) (store.AnnotationChangesPage, error) {
 	var page store.AnnotationChangesPage
 	err := s.db.QueryRowContext(ctx,
 		`SELECT next_annotation_seq - 1 FROM seq_counters WHERE user_id = ?`,
@@ -302,10 +303,19 @@ func (s *Store) AnnotationChanges(ctx context.Context, userID string, since int6
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return page, err
 	}
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+annotationCols+` FROM annotations
-		 WHERE user_id = ? AND seq > ? ORDER BY seq LIMIT ?`,
-		userID, since, limit+1)
+	query := `SELECT ` + annotationCols + ` FROM annotations WHERE user_id = ? AND seq > ?`
+	args := []any{userID, since}
+	if len(workIDs) > 0 {
+		ids, err := json.Marshal(workIDs)
+		if err != nil {
+			return page, err
+		}
+		// The account-wide seq index would scan the entire backlog when few works match.
+		query = `SELECT ` + annotationCols + ` FROM annotations INDEXED BY annotations_work_seq
+			WHERE user_id = ? AND seq > ? AND work_id IN (SELECT value FROM json_each(?))`
+		args = append(args, string(ids))
+	}
+	rows, err := s.db.QueryContext(ctx, query+` ORDER BY seq LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
 		return page, err
 	}

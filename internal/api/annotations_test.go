@@ -201,6 +201,28 @@ func TestAnnotationFullFlow(t *testing.T) {
 	}
 }
 
+func TestScopedAnnotationChanges(t *testing.T) {
+	ts, st := testServer(t)
+	token, workID := annotationTestUser(t, ts.URL, st, "u1", "alice")
+	if code, out := pushAnns(t, ts.URL, token, annItem("mark", workID, 0)); code != 200 {
+		t.Fatalf("push: %d %v", code, out)
+	}
+	url := ts.URL + "/v1/annotations/changes"
+	for _, ids := range [][]string{{}, {"\x00"}} {
+		if code, out := post(t, url, token, map[string]any{"work_ids": ids}); code != 400 {
+			t.Fatalf("invalid work list %q: %d %v", ids, code, out)
+		}
+	}
+	code, out := post(t, url, token, map[string]any{"work_ids": []string{"another-work"}})
+	if code != 200 || len(out["annotations"].([]any)) != 0 || out["high_water"] != float64(1) || out["next_since"] != float64(1) {
+		t.Fatalf("out-of-scope work: %d %v", code, out)
+	}
+	code, out = post(t, url, token, map[string]any{"work_ids": []string{workID}})
+	if code != 200 || len(out["annotations"].([]any)) != 1 {
+		t.Fatalf("selected work: %d %v", code, out)
+	}
+}
+
 // TestAnnotationBounds exercises the refusals. Shape errors are
 // per-item results — one bad item fails alone, exactly like a bad
 // reference — while only a request nothing in it can excuse (malformed

@@ -1133,6 +1133,10 @@ CREATE TRIGGER catalog_series_bindings_changed AFTER UPDATE OR DELETE ON series_
 CREATE TRIGGER catalog_folders_changed AFTER DELETE ON folders FOR EACH ROW EXECUTE FUNCTION reset_catalog_cursor();
 `
 
+const annotationWorkSeqIndex = `
+CREATE INDEX annotations_work_seq ON annotations(user_id, work_id, seq)
+`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1158,6 +1162,7 @@ var migrations = []string{
 	oauthUnusedTokensIndex,
 	translationPullIndex,
 	catalogChanges,
+	annotationWorkSeqIndex,
 }
 
 // migrationsThrough returns the migrations up to but not including the

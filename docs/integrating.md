@@ -857,6 +857,13 @@ against `GET /v1/works/{id}/annotations` (the live set, sorted by
 progression) rather than trust the delta feed alone — an annotation the
 feed no longer mentions and the live set does not contain is gone.
 
+A device tracking only selected books can send
+`POST /v1/annotations/changes?since=<cursor>&limit=500` with
+`{"work_ids":["work-id"]}`. The server filters by work before paging,
+including tombstones. Pass the response's `next_since` as your next cursor.
+Keep the work list fixed while paging and fetch the live set for a work when
+adding it to the list, since earlier pages may have skipped its annotations.
+
 Positions and annotations never mix: `/v1/changes` stays ops-only, and
 annotation writes do not move the op high-water.
 
@@ -951,6 +958,8 @@ nothing else.
 ## Sentence translations
 
 For a library sync, `GET /v1/translations` returns `{"heads":{"work-id":"cursor"}}`.
+Send `POST /v1/translations` with `{"work_ids":["work-id"]}` to request
+cursors for selected books.
 Only works with cached translations appear. Pull a work if its head differs
 from the cursor saved with its last applied page. Pending local writes can
 be pushed even when the work is absent or its cursor matches.

@@ -180,6 +180,7 @@ var registeredRouteGates = map[string]routeGate{
 	// ADR-0028: annotations are reading state and travel with positions.
 	"POST /v1/annotations":           gateSync,
 	"GET /v1/annotations/changes":    gateSync,
+	"POST /v1/annotations/changes":   gateSync,
 	"DELETE /v1/annotations/{id}":    gateSync,
 	"GET /v1/works/{id}/annotations": gateSync,
 	// ADR-0068: vocabulary words and reviews are reading state.
@@ -199,6 +200,7 @@ var registeredRouteGates = map[string]routeGate{
 	"GET /v1/works/{id}/translations":    gateSync,
 	"DELETE /v1/works/{id}/translations": gateSync,
 	"GET /v1/translations":               gateSync,
+	"POST /v1/translations":              gateSync,
 	"DELETE /v1/translations":            gateSync,
 
 	"GET /v1/me/settings": gateSync,

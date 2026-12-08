@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -330,12 +331,22 @@ func moveWorkTranslationsTx(ctx context.Context, tx *sql.Tx, userID, fromWorkID,
 	return err
 }
 
-func (s *Store) TranslationHeads(ctx context.Context, userID string) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT w.id, (
+func (s *Store) TranslationHeads(ctx context.Context, userID string, workIDs ...string) (map[string]string, error) {
+	query := `SELECT w.id, (
             SELECT t.updated_at || ' ' || t.key FROM work_translations t
             WHERE t.user_id = w.user_id AND t.work_id = w.id
             ORDER BY t.updated_at DESC, t.key DESC LIMIT 1
-        ) FROM works w WHERE w.user_id = ?`, userID)
+        ) FROM works w WHERE w.user_id = ?`
+	args := []any{userID}
+	if len(workIDs) > 0 {
+		ids, err := json.Marshal(workIDs)
+		if err != nil {
+			return nil, err
+		}
+		query += ` AND w.id IN (SELECT value FROM json_each(?))`
+		args = append(args, string(ids))
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

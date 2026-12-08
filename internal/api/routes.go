@@ -397,6 +397,7 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.Handle("DELETE /v1/works/{id}/cover", syncH(s.HandleDeleteWorkCover))
 	mux.Handle("POST /v1/annotations", syncH(s.HandlePushAnnotations))
 	mux.Handle("GET /v1/annotations/changes", syncH(s.HandleAnnotationChanges))
+	mux.Handle("POST /v1/annotations/changes", syncH(s.HandleAnnotationChanges))
 	mux.Handle("DELETE /v1/annotations/{id}", syncH(s.HandleDeleteAnnotation))
 	mux.Handle("GET /v1/works/{id}/annotations", syncH(s.HandleWorkAnnotations))
 	// Vocabulary Builder words and their review progresses (ADR-0068):
@@ -416,6 +417,7 @@ func (s *Server) Routes() *http.ServeMux {
 	// account's. The devices that pulled them keep their copies.
 	mux.Handle("DELETE /v1/works/{id}/translations", syncH(s.HandleDeleteWorkTranslations))
 	mux.Handle("GET /v1/translations", syncH(s.HandleTranslationHeads))
+	mux.Handle("POST /v1/translations", syncH(s.HandleTranslationHeads))
 	mux.Handle("DELETE /v1/translations", syncH(s.HandleDeleteAllWorkTranslations))
 	mux.Handle("GET /v1/me/settings", syncH(s.HandleGetSettings))
 	mux.Handle("PUT /v1/me/settings", syncH(s.HandlePutSettings))

@@ -219,7 +219,11 @@ func (s *Server) HandleDeleteAllWorkTranslations(w http.ResponseWriter, r *http.
 
 func (s *Server) HandleTranslationHeads(w http.ResponseWriter, r *http.Request) {
 	tok, _ := auth.TokenFrom(r)
-	heads, err := s.St.TranslationHeads(r.Context(), tok.UserID)
+	workIDs, ok := readSyncWorkIDs(w, r)
+	if !ok {
+		return
+	}
+	heads, err := s.St.TranslationHeads(r.Context(), tok.UserID, workIDs...)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "translation lookup failed")
 		return

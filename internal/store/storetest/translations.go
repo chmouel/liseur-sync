@@ -152,7 +152,11 @@ func testWorkTranslationsScoping(t *testing.T, open OpenFunc) {
 		heads[w2.ID] != trPull(t, s, u1.ID, w2.ID, "", 10).NextCursor {
 		t.Fatalf("translation heads: %v, %v", heads, err)
 	}
-	empty, err := s.TranslationHeads(t.Context(), u2.ID)
+	scoped, err := s.TranslationHeads(t.Context(), u1.ID, w1.ID, "missing-work")
+	if err != nil || len(scoped) != 1 || scoped[w1.ID] != heads[w1.ID] {
+		t.Fatalf("selected translation heads: %v, %v", scoped, err)
+	}
+	empty, err := s.TranslationHeads(t.Context(), u2.ID, w1.ID, w2.ID)
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty account translation cache: %v, %v", empty, err)
 	}

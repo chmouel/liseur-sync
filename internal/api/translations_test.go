@@ -170,6 +170,16 @@ func TestWorkTranslationRoutes(t *testing.T) {
 	if code != http.StatusOK || !ok || len(heads) != 1 || heads[workID] != cursor {
 		t.Fatalf("translation heads: %d %v, want %q", code, out, cursor)
 	}
+	code, out = post(t, ts.URL+"/v1/translations", tok, map[string]any{"work_ids": []string{"missing"}})
+	heads, ok = out["heads"].(map[string]any)
+	if code != http.StatusOK || !ok || len(heads) != 0 {
+		t.Fatalf("out-of-scope translation heads: %d %v", code, out)
+	}
+	code, out = post(t, ts.URL+"/v1/translations", tok, map[string]any{"work_ids": []string{workID}})
+	heads, ok = out["heads"].(map[string]any)
+	if code != http.StatusOK || !ok || len(heads) != 1 || heads[workID] != cursor {
+		t.Fatalf("selected translation heads: %d %v", code, out)
+	}
 	code, out = get(t, ts.URL+"/v1/translations", other)
 	heads, ok = out["heads"].(map[string]any)
 	if code != http.StatusOK || !ok || len(heads) != 0 {

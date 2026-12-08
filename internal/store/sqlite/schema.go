@@ -1635,6 +1635,10 @@ INSERT INTO catalog_reset VALUES ('', (SELECT seq FROM catalog_clock WHERE id=1)
 END;
 `
 
+const annotationWorkSeqIndex = `
+CREATE INDEX annotations_work_seq ON annotations(user_id, work_id, seq)
+`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1660,6 +1664,7 @@ var migrations = []string{
 	oauthUnusedTokensIndex,
 	translationPullIndex,
 	catalogChanges,
+	annotationWorkSeqIndex,
 }
 
 // migrationsThrough returns the migrations up to but not including the

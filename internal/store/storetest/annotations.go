@@ -337,6 +337,17 @@ func testAnnotationChangesFeed(t *testing.T, open OpenFunc) {
 	if err != nil || len(page.Annotations) != 1 || !page.Annotations[0].Deleted() {
 		t.Fatalf("tombstone missing from feed: %+v %v", page, err)
 	}
+
+	other := MkWork(t, s, u, "w2", "abc456")
+	result := pushOne(t, s, u.ID, "d1", annWrite("other-mark", other.ID, 0))
+	if result.Status != "applied" {
+		t.Fatalf("other work: %+v", result)
+	}
+	page, err = s.AnnotationChanges(ctx, u.ID, since, 1, w.ID)
+	if err != nil || len(page.Annotations) != 1 || !page.Annotations[0].Deleted() ||
+		page.HasMore || page.HighWater <= page.Annotations[0].Seq {
+		t.Fatalf("scoped feed dropped a tombstone or included another work: %+v %v", page, err)
+	}
 }
 
 func testAnnotationTombstoneSweep(t *testing.T, open OpenFunc) {

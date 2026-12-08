@@ -1459,7 +1459,29 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/Annotation" }
                   high_water: { type: integer }
+                  next_since:
+                    type: integer
+                    description: Next cursor for a scoped POST. It can cover changes to unselected works on the last page.
                   has_more: { type: boolean }
+
+    post:
+      tags: [sync]
+      operationId: getSelectedAnnotationChanges
+      summary: Delta-sync annotations for selected works
+      description: |
+        Same page format as GET. Filter by work before applying the page limit,
+        including tombstones. Keep the work list stable while paging. Hydrate
+        newly added works from their live sets to catch up with the cursor.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: since, in: query, schema: { type: integer, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, default: 500, maximum: 500 } }
+      requestBody:
+        $ref: "#/components/requestBodies/SyncWorkList"
+      responses:
+        "200": { $ref: "#/paths/~1v1~1annotations~1changes/get/responses/200" }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
 
   /v1/annotations/{id}:
     delete:
@@ -2085,6 +2107,18 @@ paths:
                   heads:
                     type: object
                     additionalProperties: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [sync]
+      operationId: getSelectedTranslationHeads
+      summary: Get the latest translation cursor for each selected nonempty work
+      security: [{ deviceToken: [] }]
+      requestBody:
+        $ref: "#/components/requestBodies/SyncWorkList"
+      responses:
+        "200": { $ref: "#/paths/~1v1~1translations/get/responses/200" }
+        "400": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
     delete:
       tags: [sync]
@@ -4183,6 +4217,20 @@ paths:
         "503": { $ref: "#/components/responses/Error", description: "Content storage is not configured on this instance" }
 
 components:
+  requestBodies:
+    SyncWorkList:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [work_ids]
+            properties:
+              work_ids:
+                type: array
+                minItems: 1
+                maxItems: 20000
+                items: { type: string, minLength: 1, maxLength: 128 }
   securitySchemes:
     kosyncUser:
       type: apiKey
