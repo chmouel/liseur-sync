@@ -186,6 +186,7 @@ var registeredRouteGates = map[string]routeGate{
 	"GET /v1/vocabulary/changes":         gateSync,
 	"POST /v1/vocabulary/words":          gateSync,
 	"POST /v1/vocabulary/reviews":        gateSync,
+	"GET /v1/evaluations":                gateSync,
 	"GET /v1/works/{id}/evaluation":      gateSync,
 	"POST /v1/works/{id}/evaluation":     gateSync,
 	"GET /v1/works/{id}/metadata":        gateSync,

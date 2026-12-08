@@ -2138,6 +2138,8 @@ may make 120 requests a minute.
 
 ## Private ratings and reviews
 
+A library sync can read `GET /v1/evaluations` once. The response maps work IDs to field write IDs, for example `{"heads":{"work-id":{"rating":"write-id"}}}`. A cleared field keeps its write ID. Fetch the work evaluation when a field differs from the last applied write, and send pending local edits even if the heads match.
+
 `GET /v1/works/{id}/evaluation` returns `fields`, with at most one
 `rating` and one `review`. Each carries `field`, `value`, `write_id` and
 server `updated_at`. Both routes require the `sync` scope and expose only

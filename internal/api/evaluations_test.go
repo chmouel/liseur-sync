@@ -68,6 +68,18 @@ func TestEvaluationRoutes(t *testing.T) {
 			t.Fatalf("write: %d %v", code, out)
 		}
 	}
+	code, summary := get(t, ts.URL+"/v1/evaluations", tok)
+	if code != 200 {
+		t.Fatal(code, summary)
+	}
+	head := summary["heads"].(map[string]any)[work].(map[string]any)
+	if head["rating"] != "rating" || head["review"] != "clear" {
+		t.Fatal(head)
+	}
+	code, summary = get(t, ts.URL+"/v1/evaluations", other)
+	if code != 200 || len(summary["heads"].(map[string]any)) != 0 {
+		t.Fatal(code, summary)
+	}
 	code, out := get(t, url, tok)
 	if code != http.StatusOK {
 		t.Fatalf("read: %d %v", code, out)

@@ -383,6 +383,7 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.Handle("POST /v1/sessions", syncH(s.HandlePushSessions))
 	// Annotations (ADR-0028) are reading state, they travel with
 	// positions, and the reader token already carries what they need.
+	mux.Handle("GET /v1/evaluations", syncH(s.HandleEvaluationHeads))
 	mux.Handle("GET /v1/works/{id}/evaluation", syncH(s.HandleReadEvaluation))
 	mux.Handle("POST /v1/works/{id}/evaluation", syncH(s.HandleWriteEvaluation))
 	// A reader's own title, author, description and cover for a work: the

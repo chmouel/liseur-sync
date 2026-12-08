@@ -1658,6 +1658,27 @@ paths:
                   next_cursor: { type: integer }
                   has_more: { type: boolean }
 
+  /v1/evaluations:
+    get:
+      tags: [sync]
+      summary: Read the current evaluation write IDs for this account
+      operationId: evaluationHeads
+      security: [{ deviceToken: [] }]
+      responses:
+        "200":
+          description: Each work maps its rating and review fields to their latest write IDs, including clears.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [heads]
+                properties:
+                  heads:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      additionalProperties: { type: string }
+        "403": { description: Sync access required }
   /v1/works/{id}/evaluation:
     get:
       tags: [sync]

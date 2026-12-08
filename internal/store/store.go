@@ -2181,6 +2181,7 @@ type Store interface {
 	// Reusing a write ID with different content is ErrIDMismatch; replay never
 	// changes a newer field. Fields are independent and ordered by server receipt.
 	WriteEvaluation(ctx context.Context, userID, workID string, item EvaluationWrite) error
+	EvaluationHeads(ctx context.Context, userID string) (map[string]map[string]string, error)
 	ReadEvaluation(ctx context.Context, userID, workID string) ([]EvaluationField, error)
 
 	// Metadata overrides are a reader's own title, author, description and

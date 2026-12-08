@@ -88,3 +88,13 @@ func (s *Server) HandleReadEvaluation(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"fields": out})
 }
+
+func (s *Server) HandleEvaluationHeads(w http.ResponseWriter, r *http.Request) {
+	tok, _ := auth.TokenFrom(r)
+	heads, err := s.St.EvaluationHeads(r.Context(), tok.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "read failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"heads": heads})
+}

@@ -134,3 +134,23 @@ func moveWorkEvaluationsTx(ctx context.Context, tx *sql.Tx, userID, fromWorkID, 
 	_, err = tx.ExecContext(ctx, `UPDATE evaluation_receipts SET work_id = ? WHERE user_id = ? AND work_id = ?`, intoWorkID, userID, fromWorkID)
 	return err
 }
+
+func (s *Store) EvaluationHeads(ctx context.Context, userID string) (map[string]map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT work_id, field, write_id FROM work_evaluations WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	heads := map[string]map[string]string{}
+	for rows.Next() {
+		var work, field, id string
+		if err := rows.Scan(&work, &field, &id); err != nil {
+			return nil, err
+		}
+		if heads[work] == nil {
+			heads[work] = map[string]string{}
+		}
+		heads[work][field] = id
+	}
+	return heads, rows.Err()
+}
