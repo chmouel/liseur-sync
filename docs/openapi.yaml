@@ -2022,6 +2022,24 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
 
   /v1/translations:
+    get:
+      tags: [sync]
+      operationId: getTranslationHeads
+      summary: Get the latest translation cursor for each nonempty work in the account
+      security: [{ deviceToken: [] }]
+      responses:
+        "200":
+          description: Work IDs mapped to the last cursor in their translation feed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [heads]
+                properties:
+                  heads:
+                    type: object
+                    additionalProperties: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
     delete:
       tags: [sync]
       summary: Clear the account's whole translation cache

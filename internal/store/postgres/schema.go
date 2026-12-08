@@ -1084,6 +1084,8 @@ const oauthUnusedTokensIndex = `
 CREATE INDEX oauth_tokens_unused_grant_expiry ON oauth_tokens(grant_id, expires_at) WHERE used_at IS NULL;
 `
 
+const translationPullIndex = `CREATE INDEX work_translation_pull ON work_translations(user_id, work_id, updated_at, key);`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1107,6 +1109,7 @@ var migrations = []string{
 	oauthAssistants,
 	oauthClientGenerations,
 	oauthUnusedTokensIndex,
+	translationPullIndex,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1141,6 +1144,7 @@ func migrationsThrough(name string) ([]string, bool) {
 		"oauthAssistants":          oauthAssistants,
 		"oauthClientGenerations":   oauthClientGenerations,
 		"oauthUnusedTokensIndex":   oauthUnusedTokensIndex,
+		"translationPullIndex":     translationPullIndex,
 	}
 	want, ok := named[name]
 	if !ok {

@@ -165,6 +165,21 @@ func TestWorkTranslationRoutes(t *testing.T) {
 		t.Fatalf("pull named no cursor: %v", out)
 	}
 
+	code, out = get(t, ts.URL+"/v1/translations", tok)
+	heads, ok := out["heads"].(map[string]any)
+	if code != http.StatusOK || !ok || len(heads) != 1 || heads[workID] != cursor {
+		t.Fatalf("translation heads: %d %v, want %q", code, out, cursor)
+	}
+	code, out = get(t, ts.URL+"/v1/translations", other)
+	heads, ok = out["heads"].(map[string]any)
+	if code != http.StatusOK || !ok || len(heads) != 0 {
+		t.Fatalf("other account's translation heads: %d %v", code, out)
+	}
+	code, out = get(t, ts.URL+"/v1/translations", roTok)
+	if code != http.StatusForbidden {
+		t.Fatalf("read-insights token read translation heads: %d %v", code, out)
+	}
+
 	// A cursor that does not parse is refused.
 	code, out = get(t, ts.URL+"/v1/works/"+workID+"/translations?after=garbage", tok)
 	if code != http.StatusBadRequest {

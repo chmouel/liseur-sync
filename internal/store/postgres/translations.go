@@ -269,8 +269,8 @@ func (s *Store) PullWorkTranslations(
 		// casts to timestamptz losslessly and the tie-break on the key
 		// keeps equal timestamps from skipping or repeating a row.
 		stamp := at.UTC().Format(store.WorkTranslationTimeFormat)
-		query += ` AND (updated_at > ?::timestamptz OR (updated_at = ?::timestamptz AND key > ?))`
-		args = append(args, stamp, stamp, key)
+		query += ` AND (updated_at, key) > (?::timestamptz, ?)`
+		args = append(args, stamp, key)
 	}
 	query += ` ORDER BY updated_at, key LIMIT ?`
 	args = append(args, limit+1)
@@ -321,4 +321,27 @@ func moveWorkTranslationsTx(ctx context.Context, tx *sql.Tx, userID, fromWorkID,
 		`UPDATE work_translations SET work_id = ?, updated_at = ? WHERE user_id = ? AND work_id = ?`),
 		intoWorkID, stamped, userID, fromWorkID)
 	return err
+}
+
+func (s *Store) TranslationHeads(ctx context.Context, userID string) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT w.id, t.updated_at, t.key FROM works w
+        CROSS JOIN LATERAL (
+            SELECT updated_at, key FROM work_translations
+            WHERE user_id = w.user_id AND work_id = w.id
+            ORDER BY updated_at DESC, key DESC LIMIT 1
+        ) t WHERE w.user_id = $1`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	heads := make(map[string]string)
+	for rows.Next() {
+		var id string
+		var t store.WorkTranslation
+		if err := rows.Scan(&id, &t.UpdatedAt, &t.Key); err != nil {
+			return nil, err
+		}
+		heads[id] = store.WorkTranslationCursor(t)
+	}
+	return heads, rows.Err()
 }

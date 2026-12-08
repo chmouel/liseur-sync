@@ -276,8 +276,8 @@ func (s *Store) PullWorkTranslations(
 		// is chronological comparison — the property the cursor format
 		// is chosen for.
 		stamp := formatTime(at)
-		query += ` AND (updated_at > ? OR (updated_at = ? AND key > ?))`
-		args = append(args, stamp, stamp, key)
+		query += ` AND (updated_at, key) > (?, ?)`
+		args = append(args, stamp, key)
 	}
 	query += ` ORDER BY updated_at, key LIMIT ?`
 	args = append(args, limit+1)
@@ -328,4 +328,28 @@ func moveWorkTranslationsTx(ctx context.Context, tx *sql.Tx, userID, fromWorkID,
 		`UPDATE work_translations SET work_id = ?, updated_at = ? WHERE user_id = ? AND work_id = ?`,
 		intoWorkID, stamped, userID, fromWorkID)
 	return err
+}
+
+func (s *Store) TranslationHeads(ctx context.Context, userID string) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT w.id, (
+            SELECT t.updated_at || ' ' || t.key FROM work_translations t
+            WHERE t.user_id = w.user_id AND t.work_id = w.id
+            ORDER BY t.updated_at DESC, t.key DESC LIMIT 1
+        ) FROM works w WHERE w.user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	heads := make(map[string]string)
+	for rows.Next() {
+		var id string
+		var cursor sql.NullString
+		if err := rows.Scan(&id, &cursor); err != nil {
+			return nil, err
+		}
+		if cursor.Valid {
+			heads[id] = cursor.String
+		}
+	}
+	return heads, rows.Err()
 }

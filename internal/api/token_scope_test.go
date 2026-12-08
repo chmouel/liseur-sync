@@ -196,6 +196,7 @@ var registeredRouteGates = map[string]routeGate{
 	"POST /v1/works/{id}/translations":   gateSync,
 	"GET /v1/works/{id}/translations":    gateSync,
 	"DELETE /v1/works/{id}/translations": gateSync,
+	"GET /v1/translations":               gateSync,
 	"DELETE /v1/translations":            gateSync,
 
 	"GET /v1/me/settings": gateSync,

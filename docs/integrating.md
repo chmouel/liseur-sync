@@ -950,6 +950,11 @@ nothing else.
 
 ## Sentence translations
 
+For a library sync, `GET /v1/translations` returns `{"heads":{"work-id":"cursor"}}`.
+Only works with cached translations appear. Pull a work if its head differs
+from the cursor saved with its last applied page. Pending local writes can
+be pushed even when the work is absent or its cursor matches.
+
 A page-translation cache travels too (ADR-0052), scoped to the account
 and the work. The key is your own cache key — a one-way SHA-256 over
 your translation identity and the sentence — and **the sentence itself

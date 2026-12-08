@@ -146,6 +146,17 @@ func testWorkTranslationsScoping(t *testing.T, open OpenFunc) {
 		store.WorkTranslationWrite{Key: trKey("cc"), Translation: "elsewhere"},
 	)
 
+	heads, err := s.TranslationHeads(t.Context(), u1.ID)
+	if err != nil || len(heads) != 2 ||
+		heads[w1.ID] != trPull(t, s, u1.ID, w1.ID, "", 10).NextCursor ||
+		heads[w2.ID] != trPull(t, s, u1.ID, w2.ID, "", 10).NextCursor {
+		t.Fatalf("translation heads: %v, %v", heads, err)
+	}
+	empty, err := s.TranslationHeads(t.Context(), u2.ID)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("empty account translation cache: %v, %v", empty, err)
+	}
+
 	if all := trAll(t, s, u1.ID, w1.ID, 10); len(all) != 2 {
 		t.Fatalf("work holds its own rows: %+v", all)
 	}

@@ -2777,6 +2777,7 @@ type Store interface {
 	// per-user byte budget, the oldest-updated rows are evicted first,
 	// in the same transaction.
 	PushWorkTranslations(ctx context.Context, userID, workID, deviceID string, items []WorkTranslationWrite, budgetBytes int64) error
+	TranslationHeads(ctx context.Context, userID string) (map[string]string, error)
 	// PullWorkTranslations returns one page of a work's rows ordered by
 	// (updated_at, key), strictly after the cursor, with the cursor of
 	// the last row returned and whether more remain. A work the user

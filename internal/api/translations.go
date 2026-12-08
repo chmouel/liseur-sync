@@ -216,3 +216,13 @@ func (s *Server) HandleDeleteAllWorkTranslations(w http.ResponseWriter, r *http.
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": n})
 }
+
+func (s *Server) HandleTranslationHeads(w http.ResponseWriter, r *http.Request) {
+	tok, _ := auth.TokenFrom(r)
+	heads, err := s.St.TranslationHeads(r.Context(), tok.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "translation lookup failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"heads": heads})
+}
