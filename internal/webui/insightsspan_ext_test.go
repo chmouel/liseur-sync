@@ -87,6 +87,76 @@ func TestInsightsSessionUsesDeviceName(t *testing.T) {
 	}
 }
 
+func TestInsightsUsesMappedCatalogTitleForUntitledWork(t *testing.T) {
+	ts, st := testServer(t)
+	cookie := loginCookie(t, ts)
+	bookID := seedFolderBook(t, st, "lib1", "catalog-title.epub", "Catalog title")
+	now := time.Now().UTC()
+	work := store.Work{ID: "catalog-title-work", UserID: "u1", CreatedAt: now}
+	if _, err := st.ResolveCatalogBookWork(t.Context(), "u1", bookID, work, nil, nil, false, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AppendSessions(t.Context(), "u1", []store.Session{{
+		SessionID: "catalog-title-session", WorkID: work.ID, DeviceID: "reader",
+		StartedAt: now.Add(-10 * time.Minute), EndedAt: now,
+		StartProg: 0.1, EndProg: 0.2, Origin: store.OriginNative,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, body := page(t, ts, cookie, "/ui/insights?span=7d")
+	if !strings.Contains(body, ">Catalog title</a>") || strings.Contains(body, "(untitled)") {
+		t.Fatalf("Insights did not use the linked catalog title:\n%s", body)
+	}
+	_, body = page(t, ts, cookie, "/ui/works/"+work.ID)
+	if !strings.Contains(body, "<h1>Catalog title</h1>") || !strings.Contains(body, "Book details") {
+		t.Fatalf("work page did not use the linked catalog title:\n%s", body)
+	}
+}
+
+type countingWorkBookStore struct {
+	store.Store
+	lookups int
+}
+
+func (s *countingWorkBookStore) WorkBookIDs(ctx context.Context, userID, workID string) ([]string, error) {
+	s.lookups++
+	return s.Store.WorkBookIDs(ctx, userID, workID)
+}
+
+func TestInsightsLimitsCatalogTitleLookupsToVisibleRows(t *testing.T) {
+	var counted *countingWorkBookStore
+	ts, st := testServerCfg(t, nil, func(s *Server) {
+		counted = &countingWorkBookStore{Store: s.St}
+		s.St = counted
+	})
+	cookie := loginCookie(t, ts)
+	now := time.Now().UTC()
+	sessions := make([]store.Session, 30)
+	for i := range sessions {
+		workID := fmt.Sprintf("untitled-%02d", i)
+		if err := st.CreateWork(t.Context(), store.Work{
+			ID: workID, UserID: "u1", CreatedAt: now,
+		}, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		start := now.Add(-time.Duration(30-i) * time.Hour)
+		sessions[i] = store.Session{
+			SessionID: fmt.Sprintf("untitled-session-%02d", i),
+			WorkID:    workID, DeviceID: "reader", StartedAt: start,
+			EndedAt: start.Add(4 * time.Minute), Origin: store.OriginNative,
+		}
+	}
+	if err := st.AppendSessions(t.Context(), "u1", sessions); err != nil {
+		t.Fatal(err)
+	}
+
+	page(t, ts, cookie, "/ui/insights?span=all")
+	if counted.lookups > byBookLimit+recentSessionLimit {
+		t.Fatalf("looked up %d work mappings for at most %d visible titles", counted.lookups, byBookLimit+recentSessionLimit)
+	}
+}
+
 // TestInsightsSpanFallsBackToDefault is a span nobody offers. An
 // unknown token in a URL must not be an error page or an empty chart;
 // it is the default, which is what a reader who typed nothing gets.
