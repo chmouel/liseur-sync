@@ -58,9 +58,47 @@ func (s *Server) handleInsights(w http.ResponseWriter, r *http.Request, a store.
 			sessions = append(sessions, ses)
 		}
 	}
-	titles := map[string]string{}
+	neededTitles := make(map[string]bool, len(works)+len(sessions))
+	for i := 0; i < len(works) && i < byBookLimit; i++ {
+		neededTitles[works[i].WorkID] = true
+	}
+	recentCount := 0
+	for i := len(sessions) - 1; i >= 0 && recentCount < recentSessionLimit; i-- {
+		neededTitles[sessions[i].WorkID] = true
+		recentCount++
+	}
+	workBooks := make(map[string]string)
+	var bookIDs []string
 	for _, work := range snapshot.Works {
-		titles[work.ID] = orPlaceholder(work.Title)
+		if work.Title != "" || !neededTitles[work.ID] {
+			continue
+		}
+		ids, err := s.St.WorkBookIDs(r.Context(), u.ID, work.ID)
+		if err != nil || len(ids) == 0 {
+			continue
+		}
+		workBooks[work.ID] = ids[0]
+		bookIDs = append(bookIDs, ids[0])
+	}
+	books := s.booksByID(r.Context(), u.ID, bookIDs)
+	titles := make(map[string]string, len(snapshot.Works))
+	resolvedTitles := make(map[string]string, len(workBooks))
+	for _, work := range snapshot.Works {
+		title := work.Title
+		if title == "" {
+			if book, ok := books[workBooks[work.ID]]; ok {
+				title = book.Title
+			}
+		}
+		titles[work.ID] = orPlaceholder(title)
+		if title != "" {
+			resolvedTitles[work.ID] = title
+		}
+	}
+	for i := range works {
+		if works[i].Title == "" {
+			works[i].Title = resolvedTitles[works[i].WorkID]
+		}
 	}
 
 	sum := SummaryData{
@@ -264,6 +302,9 @@ func (s *Server) handleWork(w http.ResponseWriter, r *http.Request, a store.Auth
 	if d.BookID != "" {
 		if book, err := s.St.CatalogBookByID(r.Context(), u.ID, d.BookID); err == nil {
 			d.CanRead = bookReadable(book)
+			if d.Work.Title == "" {
+				d.Work.Title = book.Title
+			}
 		}
 	}
 	// Newest first, and only the sessions still held one by one — the
@@ -277,7 +318,7 @@ func (s *Server) handleWork(w http.ResponseWriter, r *http.Request, a store.Auth
 		sessionRows = append(sessionRows, SessionRow{
 			When:      ses.StartedAt.In(loc).Format("Jan 2 15:04"),
 			WorkID:    workID,
-			WorkTitle: wk.Title,
+			WorkTitle: d.Work.Title,
 			DeviceID:  ses.DeviceID,
 			Minutes:   int(active / 60),
 			Duration:  readingDuration(asDuration(active, time.Second)),

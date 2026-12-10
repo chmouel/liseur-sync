@@ -123,6 +123,9 @@ func Run(t *testing.T, open OpenFunc) {
 	t.Run("UserBookWorkIsPerUser", func(t *testing.T) {
 		testUserBookWorkIsPerUser(t, open)
 	})
+	t.Run("CatalogResolutionFillsMissingWorkMetadata", func(t *testing.T) {
+		testCatalogResolutionFillsMissingWorkMetadata(t, open)
+	})
 	t.Run("CatalogEntityListing", func(t *testing.T) {
 		testCatalogEntityListing(t, open)
 	})

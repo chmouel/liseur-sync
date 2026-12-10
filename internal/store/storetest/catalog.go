@@ -727,3 +727,36 @@ func testUserBookWorkIsPerUser(t *testing.T, open OpenFunc) {
 		t.Fatalf("resolving a nonexistent book: want ErrNotFound, got %v", err)
 	}
 }
+
+func testCatalogResolutionFillsMissingWorkMetadata(t *testing.T, open OpenFunc) {
+	s := open(t)
+	ctx := context.Background()
+	user := MkUser(t, s, "catalog-metadata")
+	folder := MkFolder(t, s, "catalog-metadata", store.FolderPlain)
+	now := time.Date(2026, time.August, 15, 10, 0, 0, 0, time.UTC)
+	doReconcile(t, s, folder.ID, []store.ObservedBook{{
+		RelativePath: "shared.epub", SizeBytes: 1, MTime: now,
+		ContentSHA256: "catalog-metadata-sha", PartialMD5: "catalog-metadata-md5",
+		Title: "Catalog title", Contributors: []store.ObservedContributor{{
+			Name: "Catalog author", Role: store.ContributorRoleAuthor,
+		}},
+	}}, true, now)
+	bookID := knownByPath(t, s, folder.ID)["shared.epub"].ID
+
+	pending := store.Work{ID: "catalog-metadata-pending", UserID: user.ID, Pending: true, CreatedAt: now}
+	if err := s.CreateWork(ctx, pending, nil, []store.Identifier{{
+		Kind: "partial-md5", Value: "catalog-metadata-md5",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.ResolveCatalogBookWork(ctx, user.ID, bookID,
+		store.Work{ID: "catalog-metadata-unused", UserID: user.ID, Title: "Catalog title", Author: "Catalog author", CreatedAt: now},
+		nil, []store.Identifier{{Kind: "partial-md5", Value: "catalog-metadata-md5"}}, false, now)
+	if err != nil || result.WorkID != pending.ID {
+		t.Fatalf("resolve pending work: %+v %v", result, err)
+	}
+	got, err := s.WorkByID(ctx, user.ID, pending.ID)
+	if err != nil || got.Title != "Catalog title" || got.Author != "Catalog author" || got.Pending {
+		t.Fatalf("resolved work metadata: %+v %v", got, err)
+	}
+}

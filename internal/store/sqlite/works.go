@@ -194,7 +194,12 @@ func resolveWorkTx(
 		return store.WorkResolution{}, err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE works SET pending = 0 WHERE user_id = ? AND id = ?`, userID, result.WorkID); err != nil {
+		`UPDATE works
+		    SET title = CASE WHEN title = '' THEN ? ELSE title END,
+		        author = CASE WHEN author = '' THEN ? ELSE author END,
+	        pending = 0
+	  WHERE user_id = ? AND id = ?`,
+		proposed.Title, proposed.Author, userID, result.WorkID); err != nil {
 		return store.WorkResolution{}, err
 	}
 	return result, nil
