@@ -1252,7 +1252,7 @@ button.linkish:hover, button.linkish:focus-visible {
 	color: var(--danger); background: none; text-decoration: underline;
 }
 .rowlinks { display: flex; gap: .5rem; align-items: center; margin: .6rem 0 1rem; }
-.cta .reading-status { margin: 0; }
+.cta .reading-status { display: inline-flex; margin: 0; }
 
 /* Progress across the foot of the cover. The width is a class rather
    than a style attribute — see ADR-0011 — so the stylesheet keeps every
@@ -1304,33 +1304,96 @@ button.linkish:hover, button.linkish:focus-visible {
 
 /* --------------------------------------------------------- book detail */
 
+.book-back { margin: 0 0 .85rem; font-size: .85rem; }
+.book-back a { color: var(--muted); text-decoration: none; }
+.book-back a:hover { color: var(--ink); text-decoration: underline; }
+
 .hero {
-	display: flex; gap: clamp(1.5rem, 4vw, 3rem); flex-wrap: wrap;
-	align-items: flex-start; margin: .75rem 0 2rem;
-	padding: clamp(1.5rem, 3vw, 2.5rem); background: var(--surface);
+	display: flex; gap: clamp(1.5rem, 3.5vw, 2.75rem); flex-wrap: wrap;
+	align-items: flex-start; margin: 0 0 1.5rem;
+	padding: clamp(1.5rem, 3vw, 2.25rem); background: var(--surface);
 	border: 1px solid var(--line); border-radius: var(--radius);
 }
 .hero .art {
-	flex: 0 0 17rem; max-width: 42%;
+	flex: 0 0 clamp(11rem, 22vw, 15.5rem); max-width: 40%;
 	border-radius: var(--radius); overflow: hidden;
 	border: 1px solid var(--line); box-shadow: var(--shadow);
 }
 .hero .art img { width: 100%; height: auto; display: block; }
-.hero .facts { flex: 1; min-width: min(100%, 18rem); max-width: 48rem; }
-.hero .facts h1 { font-size: clamp(2rem, 4vw, 3.2rem); line-height: 1.08; margin-bottom: .65rem; }
-.hero .byline { color: var(--muted); margin: 0 0 .8rem; }
-.hero .cta { display: flex; gap: .5rem; flex-wrap: wrap; margin: .9rem 0; }
-.reading-state { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; margin: .9rem 0 .3rem; }
-.reading-state .bar { margin: 0; width: 10rem; }
-.tag.done { background: color-mix(in srgb, var(--ok) 18%, var(--surface-3)); border-color: var(--ok); color: var(--ink); }
-.bookrelations { display: grid; gap: .7rem; margin: 1.2rem 0; }
-.bookrelations .chips { margin: .2rem 0 0; }
+.hero .facts { flex: 1; min-width: min(100%, 19rem); max-width: 48rem; }
+.book-head { margin-bottom: .9rem; }
+.hero .facts h1 {
+	font-size: clamp(1.85rem, 3.4vw, 2.75rem);
+	line-height: 1.1; margin: 0 0 .4rem;
+}
+.hero .subtitle { color: var(--ink-dim); font-size: 1.05rem; margin: 0 0 .35rem; }
+.hero .byline { color: var(--muted); font-size: 1rem; margin: 0; }
+
+.reading-state {
+	display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+	margin: 0 0 1rem;
+}
+.reading-state .bar { margin: 0; width: 11rem; height: 6px; border-radius: 999px; }
+.tag.done { background: color-mix(in srgb, var(--ok) 16%, var(--surface-2)); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); color: var(--ink); }
+.tag.reading { background: color-mix(in srgb, var(--primary) 13%, var(--surface-2)); border-color: color-mix(in srgb, var(--primary) 40%, var(--line)); color: var(--ink); }
+.tag.paused { background: color-mix(in srgb, var(--warn) 14%, var(--surface-2)); border-color: color-mix(in srgb, var(--warn) 42%, var(--line)); color: var(--ink); }
+.tag.dnf { background: var(--surface-2); border-color: var(--line); color: var(--muted); }
+
+.hero .cta {
+	display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+	margin: 0;
+}
+.hero .cta .btn.primary { padding-inline: 1.35rem; }
+.hero .cta .offline-status { font-size: .82rem; }
+
+.book-status-row { margin-top: .75rem; }
+.reading-status-picker {
+	display: inline-flex; align-items: center; flex-wrap: wrap; gap: .5rem;
+	margin: 0; padding: .42rem .6rem;
+	background: var(--surface-2); border: 1px solid var(--line-soft);
+	border-radius: var(--radius-sm);
+}
+.reading-status-picker label {
+	display: inline-flex; align-items: center; gap: .5rem;
+	margin: 0; font-size: .82rem; color: var(--muted);
+}
+.reading-status-picker select {
+	padding: .34rem .55rem; font-size: .84rem;
+	background: var(--surface);
+}
+.reading-status-picker .btn { padding: .36rem .75rem; font-size: .82rem; }
+
+.book-meta {
+	margin-top: 1.35rem; padding-top: 1.15rem;
+	border-top: 1px solid var(--line-soft);
+	display: grid; gap: 1rem;
+}
+.bookrelations { display: flex; flex-wrap: wrap; gap: .85rem 2.25rem; margin: 0; }
+.bookrelations .eyebrow {
+	display: block; text-transform: uppercase; letter-spacing: .04em;
+	font-size: .72rem; margin-bottom: .3rem;
+}
+.bookrelations .chips { margin: 0; }
+.kv.book-facts { display: flex; flex-wrap: wrap; gap: .6rem 2rem; margin: 0; font-size: .88rem; }
+.kv.book-facts .kv-item { display: flex; flex-direction: column; gap: .12rem; }
+.kv.book-facts dt {
+	font-size: .72rem; text-transform: uppercase; letter-spacing: .04em;
+	color: var(--muted);
+}
+.kv.book-facts dd { margin: 0; color: var(--ink); }
+
 .bookorganization { margin-top: 1.5rem; }
 .book-organization-section { padding: .9rem 0; border-top: 1px solid var(--line-soft); }
 .book-organization-section:first-of-type { border-top: 0; padding-top: .4rem; }
 .book-organization-section:last-child { padding-bottom: 0; }
 .book-organization-section > h2 { margin-bottom: .45rem; }
-.description { max-width: 68ch; }
+.book-danger-form { display: grid; gap: .5rem; margin-top: .9rem; justify-items: start; }
+.book-danger-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
+.book-danger-controls label.check { margin: 0; font-size: .85rem; }
+.description { max-width: 68ch; line-height: 1.65; color: var(--ink-dim); }
+.description > :first-child { margin-top: 0; }
+.description > :last-child { margin-bottom: 0; }
+.description p + p { margin-top: .75rem; }
 
 @media (max-width: 38em) {
 	.libraryhead { margin-bottom: 1rem; }
@@ -3126,6 +3189,19 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .reader-audio-inline .reader-audio-settings-row { grid-template-columns: 76px minmax(0, 1fr); }
 .reader-audio-bar.reader-audio-inline[data-audio-size="expanded"] .reader-audio-summary { grid-template-columns: minmax(0, 1fr) 44px; }
 .audiobook-upload { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.audiobook-upload input[type="file"] {
+	padding: .34rem .55rem; font-size: .85rem; color: var(--muted);
+	background: var(--surface-2); border: 1px solid var(--line);
+	border-radius: var(--radius-sm); max-width: 100%;
+}
+.audiobook-upload input[type="file"]::file-selector-button {
+	font: inherit; font-weight: 500; color: var(--ink);
+	background: var(--surface); border: 1px solid var(--line);
+	border-radius: var(--radius-sm); padding: .28rem .65rem;
+	margin-right: .65rem; cursor: pointer;
+	transition: background .15s, border-color .15s;
+}
+.audiobook-upload input[type="file"]::file-selector-button:hover { background: var(--surface-3); }
 .audiobook-upload progress { flex: 1 1 12rem; }
 
 /* ------------------------------------------- offline shelf & navigation
@@ -3238,7 +3314,9 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	.librarycontrols .upload-btn,
 	.csvbtn,
 	.folderselect-wrap select,
-	.spanpick select { min-height: 44px; padding-block: .5rem; }
+	.spanpick select,
+	.reading-status-picker select,
+	.reading-status-picker .btn { min-height: 44px; padding-block: .5rem; }
 	.iconbtn { width: 44px; height: 44px; }
 	.librarycontrols .refreshbtn {
 		display: inline-flex; align-items: center; justify-content: center;

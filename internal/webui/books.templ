@@ -126,6 +126,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 	if b.Notice != "" {
 		<p class="notice" role="status">{ b.Notice }</p>
 	}
+	<p class="book-back"><a href={ prefix + "library?folder=" + b.FolderID }>← Back to the library</a></p>
 	<section class="hero">
 		<div class="art">
 			<img
@@ -136,26 +137,28 @@ templ bookBody(prefix, csrf string, b BookView) {
 			/>
 		</div>
 		<div class="facts">
-			<h1>{ orPlaceholder(b.Title) }</h1>
-			if b.Subtitle != "" {
-				<p class="byline">{ b.Subtitle }</p>
-			}
-			if b.Byline != "" {
-				<p class="byline">{ b.Byline }</p>
-			}
+			<header class="book-head">
+				<h1>{ orPlaceholder(b.Title) }</h1>
+				if b.Subtitle != "" {
+					<p class="subtitle">{ b.Subtitle }</p>
+				}
+				if b.Byline != "" {
+					<p class="byline">{ b.Byline }</p>
+				}
+			</header>
 			<div class="reading-state">
 				if b.Status == reading.StatusFinished {
 					<span class="tag done">Finished</span>
 				} else if b.Status == reading.StatusWantToRead {
 					<span class="tag">Want to read</span>
 				} else if b.Status == reading.StatusPaused {
-					<span class="tag">Paused</span>
+					<span class="tag paused">Paused</span>
 				} else if b.Status == reading.StatusDidNotFinish {
-					<span class="tag">Did not finish</span>
+					<span class="tag dnf">Did not finish</span>
 				} else if b.Status == reading.StatusReading && b.Progression == nil {
-					<span class="tag">Reading</span>
+					<span class="tag reading">Reading</span>
 				} else if b.Status == reading.StatusReading && b.Progression != nil {
-					<span class="tag">Reading { pct(*b.Progression) }</span>
+					<span class="tag reading">Reading { pct(*b.Progression) }</span>
 					@progressBar("bar", *b.Progression)
 				} else {
 					<span class="tag">Unread</span>
@@ -175,19 +178,6 @@ templ bookBody(prefix, csrf string, b BookView) {
 					</a>
 				}
 				@markBookButton(prefix, csrf, b.ID, b.Status == reading.StatusFinished)
-				<form class="reading-status" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
-					<input type="hidden" name="csrf" value={ csrf }/>
-					<label>Reading status <select name="status">
-						<option value="automatic" selected?={ b.Choice == "" || b.Choice == "automatic" }>Automatic</option>
-						<option value="want_to_read" selected?={ b.Choice == "want_to_read" }>Want to read</option>
-						<option value="reading" selected?={ b.Choice == "reading" }>Reading</option>
-						<option value="paused" selected?={ b.Choice == "paused" }>Paused</option>
-						<option value="did_not_finish" selected?={ b.Choice == "did_not_finish" }>Did not finish</option>
-						<option value="read" selected?={ b.Choice == "finished" }>Finished</option>
-						<option value="unread" selected?={ b.Choice == "unread" }>Unread (reset position)</option>
-					</select></label>
-					<button class="btn" type="submit">Set status</button>
-				</form>
 				if b.Present {
 					<a class="btn" href={ prefix + "books/" + b.ID + "/download" }>Download</a>
 					if b.Offline {
@@ -197,46 +187,72 @@ templ bookBody(prefix, csrf string, b BookView) {
 							data-offline-book={ b.ID }
 							data-offline-digest={ b.SHA256 }
 						>Save offline</button>
-						<span class="muted" data-offline-status={ b.ID } role="status"></span>
+						<span class="muted offline-status" data-offline-status={ b.ID } role="status"></span>
 					}
 				}
 			</div>
-			if len(b.Series) > 0 || len(b.Authors) > 0 {
-				<div class="bookrelations">
-					if len(b.Series) > 0 {
-						<div>
-							<span class="eyebrow">Series</span>
-							<div class="chips">
-					for _, c := range b.Series {
-						<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
-					}
+			<div class="book-status-row">
+				<form class="reading-status-picker" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<label>
+						<span>Reading status</span>
+						<select name="status">
+							<option value="automatic" selected?={ b.Choice == "" || b.Choice == "automatic" }>Automatic</option>
+							<option value="want_to_read" selected?={ b.Choice == "want_to_read" }>Want to read</option>
+							<option value="reading" selected?={ b.Choice == "reading" }>Reading</option>
+							<option value="paused" selected?={ b.Choice == "paused" }>Paused</option>
+							<option value="did_not_finish" selected?={ b.Choice == "did_not_finish" }>Did not finish</option>
+							<option value="read" selected?={ b.Choice == "finished" }>Finished</option>
+							<option value="unread" selected?={ b.Choice == "unread" }>Unread (reset position)</option>
+						</select>
+					</label>
+					<button class="btn" type="submit">Set status</button>
+				</form>
+			</div>
+			<div class="book-meta">
+				if len(b.Series) > 0 || len(b.Authors) > 0 {
+					<div class="bookrelations">
+						if len(b.Series) > 0 {
+							<div>
+								<span class="eyebrow">Series</span>
+								<div class="chips">
+									for _, c := range b.Series {
+										<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
+									}
+								</div>
 							</div>
+						}
+						if len(b.Authors) > 0 {
+							<div>
+								<span class="eyebrow">Contributors</span>
+								<div class="chips">
+									for _, c := range b.Authors {
+										<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
+									}
+								</div>
+							</div>
+						}
+					</div>
+				}
+				<dl class="kv book-facts">
+					if b.Publisher != "" {
+						<div class="kv-item">
+							<dt>Publisher</dt>
+							<dd>{ b.Publisher }</dd>
 						</div>
 					}
-					if len(b.Authors) > 0 {
-						<div>
-							<span class="eyebrow">Contributors</span>
-							<div class="chips">
-					for _, c := range b.Authors {
-						<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
-					}
-							</div>
+					if b.Published != "" {
+						<div class="kv-item">
+							<dt>Published</dt>
+							<dd>{ b.Published }</dd>
 						</div>
 					}
-				</div>
-			}
-			<dl class="kv">
-				if b.Publisher != "" {
-					<dt>Publisher</dt>
-					<dd>{ b.Publisher }</dd>
-				}
-				if b.Published != "" {
-					<dt>Published</dt>
-					<dd>{ b.Published }</dd>
-				}
-				<dt>Added</dt>
-				<dd>{ b.Added }</dd>
-			</dl>
+					<div class="kv-item">
+						<dt>Added</dt>
+						<dd>{ b.Added }</dd>
+					</div>
+				</dl>
+			</div>
 		</div>
 	</section>
 	if b.Audio != nil || b.CanAddAudio {
@@ -310,6 +326,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 			</p>
 			if b.Retirable {
 				<form
+					class="book-danger-form"
 					method="post"
 					action={ prefix + "books/" + b.ID + "/delete" }
 					hx-confirm="Remove this book from the catalog? Readers keep what they read, and the file on disk is untouched."
@@ -335,16 +352,19 @@ templ bookBody(prefix, csrf string, b BookView) {
 			</table>
 			if b.Deletable {
 				<form
+					class="book-danger-form"
 					method="post"
 					action={ prefix + "books/" + b.ID + "/destroy" }
 					hx-confirm="Delete this book from the server? The file itself is deleted, for every device. This cannot be undone."
 				>
 					<input type="hidden" name="csrf" value={ csrf }/>
-					<button class="danger" type="submit">Delete this book</button>
-					<label class="muted">
-						<input type="checkbox" name="forget_reading" value="true"/>
-						Also delete my reading history for it
-					</label>
+					<div class="book-danger-controls">
+						<button class="danger" type="submit">Delete this book</button>
+						<label class="check muted">
+							<input type="checkbox" name="forget_reading" value="true"/>
+							Also delete my reading history for it
+						</label>
+					</div>
 					<span class="muted">
 						The file is deleted from this server's disk. There is no
 						trash to take it back out of. Everybody's reading survives
@@ -356,7 +376,6 @@ templ bookBody(prefix, csrf string, b BookView) {
 		}
 		</div>
 	</details>
-	<p><a href={ prefix + "library?folder=" + b.FolderID }>Back to the library</a></p>
 }
 
 // bookListen is the audiobook card: a player when the audiobook lines
