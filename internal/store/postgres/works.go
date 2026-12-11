@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/chmouel/liseur-sync/internal/store"
 )
@@ -239,18 +240,41 @@ func (s *Store) ResolveWork(
 
 func (s *Store) ResolveAliases(ctx context.Context, userID string, ids []store.Identifier) (map[string]string, error) {
 	out := make(map[string]string, len(ids))
+	seen := make(map[string]bool, len(ids))
+	var unique []store.Identifier
 	for _, id := range ids {
-		var workID string
-		err := s.db.QueryRowContext(ctx, q(
-			`SELECT work_id FROM aliases WHERE user_id = ? AND kind = ? AND value = ?`),
-			userID, id.Kind, id.Value).Scan(&workID)
-		if errors.Is(err, sql.ErrNoRows) {
-			continue
+		key := id.Kind + ":" + id.Value
+		if !seen[key] {
+			seen[key] = true
+			unique = append(unique, id)
 		}
+	}
+	for start := 0; start < len(unique); start += 100 {
+		end := min(start+100, len(unique))
+		args := []any{userID}
+		pairs := make([]string, 0, end-start)
+		for _, id := range unique[start:end] {
+			pairs = append(pairs, `(kind = ? AND value = ?)`)
+			args = append(args, id.Kind, id.Value)
+		}
+		rows, err := s.db.QueryContext(ctx, q(
+			`SELECT kind, value, work_id FROM aliases WHERE user_id = ? AND (`+strings.Join(pairs, ` OR `)+`)`), args...)
 		if err != nil {
 			return nil, err
 		}
-		out[id.Kind+":"+id.Value] = workID
+		for rows.Next() {
+			var kind, value, workID string
+			if err := rows.Scan(&kind, &value, &workID); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out[kind+":"+value] = workID
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

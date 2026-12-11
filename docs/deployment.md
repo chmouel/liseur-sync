@@ -898,11 +898,15 @@ LISEUR_ABS_API_KEY=your-audiobookshelf-api-key
 ```
 
 Restart the server, then open `/ui/audiobookshelf` as that local account.
-The server matches titles and authors within that account's folder
-grants. Use the page to search for an ebook, link or unlink it, and
-review a changed alignment. Unlinking prevents that pair from matching
-automatically again. Administrators see job status in the overview;
-only the configured reader sees the audiobook list.
+Automatic matching requires a unique title and author match in the
+reader’s folders. **Suggested** lists possible editions for you to review,
+including recordings named like `07 - Title - Author - 1974`. Credits
+inferred from that pattern are used only for suggestions. Select **Find
+ebook** to search by title or author, including for translated editions.
+**Needs review** shows links waiting for confirmation before positions
+sync. Unlinking prevents that pair from matching automatically again.
+Administrators see job status in the overview. Only the configured reader
+sees the audiobook list.
 
 Positions follow matching chapter numbers, including a recording that
 covers only part of an ebook. The chapter preview shows coverage and

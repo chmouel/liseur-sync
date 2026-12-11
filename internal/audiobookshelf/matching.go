@@ -58,6 +58,23 @@ func fold(s string) string {
 	return b.String()
 }
 
+// Calibre may store the display name as "Family, Given".
+func hasAuthor(authors []string, first string) bool {
+	key := fold(first)
+	if key == "" {
+		return false
+	}
+	for _, a := range authors {
+		if fold(a) == key {
+			return true
+		}
+		if family, given, ok := strings.Cut(a, ","); ok && !strings.Contains(given, ",") && fold(given+" "+family) == key {
+			return true
+		}
+	}
+	return false
+}
+
 // Match finds the one catalog book, among those viewerID can see, that
 // an audiobook is: the same title once reduced, and its first author
 // among the book's. It errs on the side of matching nothing; anything
@@ -67,7 +84,6 @@ func Match(ctx context.Context, st store.Store, viewerID string, item Item) (sto
 	if key == "" || len(item.Authors) == 0 {
 		return store.CatalogBook{}, store.ErrNotFound
 	}
-	author := fold(item.Authors[0])
 	var found []store.CatalogBook
 	var after string
 	for {
@@ -87,7 +103,7 @@ func Match(ctx context.Context, st store.Store, viewerID string, item Item) (sto
 			}
 			var ids []string
 			for _, b := range res.Books {
-				if b.Status == store.BookActive && titleKey(b.Title) == key {
+				if b.Status == store.BookActive && b.MediaType == "application/epub+zip" && titleKey(b.Title) == key {
 					ids = append(ids, b.ID)
 				}
 			}
@@ -99,11 +115,8 @@ func Match(ctx context.Context, st store.Store, viewerID string, item Item) (sto
 				return store.CatalogBook{}, err
 			}
 			for _, b := range res.Books {
-				for _, a := range authors[b.ID] {
-					if fold(a) == author {
-						found = append(found, b)
-						break
-					}
+				if hasAuthor(authors[b.ID], item.Authors[0]) {
+					found = append(found, b)
 				}
 			}
 		}

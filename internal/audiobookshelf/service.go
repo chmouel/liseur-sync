@@ -23,6 +23,8 @@ type Service struct {
 }
 
 type ItemView struct {
+	Suggestions      []Suggestion
+	AudioMissing     bool
 	BookTitle        string
 	BookSubtitle     string
 	BookAuthors      []string
@@ -99,10 +101,6 @@ func (s *Service) mapping(ctx context.Context, book store.CatalogBook, item Item
 }
 
 func (s *Service) View(ctx context.Context, userID string) ([]ItemView, error) {
-	if err := s.lock(ctx); err != nil {
-		return nil, err
-	}
-	defer s.unlock()
 	if _, err := s.account(ctx, userID); err != nil {
 		return nil, err
 	}
@@ -111,6 +109,22 @@ func (s *Service) View(ctx context.Context, userID string) ([]ItemView, error) {
 		return nil, err
 	}
 	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
+	out, err := s.itemViews(ctx, userID, peer, me)
+	if err != nil {
+		return nil, err
+	}
+	// Looking for suggestions across the library must not block the runner.
+	if err := s.suggest(ctx, userID, peer, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Service) itemViews(ctx context.Context, userID, peer string, me Me) ([]ItemView, error) {
+	if err := s.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer s.unlock()
 	links, err := s.links(ctx, userID, peer)
 	if err != nil {
 		return nil, err
@@ -177,9 +191,9 @@ func (s *Service) View(ctx context.Context, userID string) ([]ItemView, error) {
 	for id, l := range links {
 		if !seen[id] {
 			l.State = store.AudiobookLinkSuspended
-			row := ItemView{Item: Item{ID: id, Title: "Unavailable audiobook"}, Link: &l}
-			if local, err := s.head(ctx, userID, l.WorkID); err == nil && local.position.Seq > 0 {
-				prog := local.position.Progression
+			row := ItemView{Item: Item{ID: id, Title: "Unavailable audiobook"}, Link: &l, AudioMissing: true}
+			if local, err := s.head(ctx, userID, l.WorkID); err == nil && local.Seq > 0 {
+				prog := local.Progression
 				row.LocalProgression = &prog
 			}
 			if book, err := s.Store.CatalogBookByID(ctx, userID, l.BookID); err == nil {
@@ -247,7 +261,7 @@ func (s *Service) Link(ctx context.Context, userID, itemID, bookID string) error
 }
 
 func (s *Service) newLink(ctx context.Context, userID, peer string, book store.CatalogBook, item Item, source string) (store.AudiobookLink, error) {
-	if book.Status != store.BookActive {
+	if book.Status != store.BookActive || book.MediaType != "application/epub+zip" {
 		return store.AudiobookLink{}, store.ErrNotFound
 	}
 	m, _, err := s.mapping(ctx, book, item, false)

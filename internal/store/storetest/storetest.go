@@ -603,6 +603,17 @@ func testResolveAliases(t *testing.T, open OpenFunc) {
 	if _, ok := got["dc:urn:isbn:nope"]; ok {
 		t.Fatalf("unknown alias should be absent: %v", got)
 	}
+	var many []store.Identifier
+	for i := range 120 {
+		many = append(many, store.Identifier{Kind: "dc", Value: fmt.Sprintf("isbn-%03d", i)})
+	}
+	if err := s.AddAliases(context.Background(), u.ID, "w1", many); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.ResolveAliases(context.Background(), u.ID, many)
+	if err != nil || len(got) != len(many) {
+		t.Fatalf("paged alias lookup: %d matches, %v", len(got), err)
+	}
 }
 
 func testAtomicWorkResolution(t *testing.T, open OpenFunc) {
