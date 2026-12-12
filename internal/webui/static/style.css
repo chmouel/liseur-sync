@@ -282,6 +282,7 @@ main {
 /* Content starts at the rail, as in any desktop app, rather than
    floating in the middle of the window with a gap on either side. */
 .page { max-width: 84rem; margin: 0; }
+.page h1, .hero, .resume, .voltext { overflow-wrap: anywhere; }
 .foot { padding: 2.5rem 0 0; }
 
 @media (max-width: 60em) {
@@ -325,7 +326,11 @@ main {
 	.account { gap: .65rem; }
 	.account .who { display: none; }
 	.account button { font-size: .72rem; }
-	.rail a { gap: .4rem; padding-inline: .3rem; font-size: .78rem; }
+	.rail a {
+		flex-direction: column; gap: .15rem; padding: .2rem 0;
+		font-size: .75rem; white-space: normal; text-align: center; overflow-wrap: anywhere;
+	}
+	.rail nav:has(a:nth-child(5 of :not([hidden]))) a { flex-basis: 30%; }
 }
 
 /* ------------------------------------------------------------ components */
@@ -400,6 +405,7 @@ details.advanced[open] > summary::before { content: "−"; }
 .folder-form-fallback .cardhead { align-items: flex-start; }
 .folder-form-fallback .cardhead p { margin: .25rem 0 0; max-width: 42rem; }
 .folder-form { max-width: 42rem; }
+.folder-dialog .folder-form input[type="text"] { display: block; width: 100%; margin-top: .35rem; }
 .folder-form .folder-roots { margin: .2rem 0 .8rem; }
 .folder-form .folder-roots code { overflow-wrap: anywhere; }
 .folder-form .folder-hint { margin: -.35rem 0 0; font-size: .78rem; }
@@ -562,7 +568,7 @@ dl.facts dd { margin: 0; }
 	.stat { padding: 1.1rem; min-width: 0; }
 	.stat-icon { position: static; width: 2rem; height: 2rem; margin-bottom: .7rem; }
 	.stat .num { font-size: 2rem; padding-right: 0; }
-	.stat .num.words { font-size: 1.4rem; }
+	.stat .num.words { font-size: clamp(1.1rem, 5.8vw, 1.4rem); white-space: normal; }
 	.stat .lbl { font-size: .7rem; }
 }
 
@@ -1251,7 +1257,7 @@ button.linkish.danger { border-color: transparent; }
 button.linkish:hover, button.linkish:focus-visible {
 	color: var(--danger); background: none; text-decoration: underline;
 }
-.rowlinks { display: flex; gap: .5rem; align-items: center; margin: .6rem 0 1rem; }
+.rowlinks { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .6rem 0 1rem; }
 .cta .reading-status { display: inline-flex; margin: 0; }
 
 /* Progress across the foot of the cover. The width is a class rather
@@ -1321,6 +1327,15 @@ button.linkish:hover, button.linkish:focus-visible {
 }
 .hero .art img { width: 100%; height: auto; display: block; }
 .hero .facts { flex: 1; min-width: min(100%, 19rem); max-width: 48rem; }
+.hero .herotext {
+	flex: 1; min-width: min(100%, 19rem);
+	display: flex; flex-direction: column; align-items: flex-start; gap: .35rem;
+}
+.hero .herotext .title {
+	font: 500 1.5rem/1.2 Georgia, serif;
+	color: var(--ink); text-decoration: none;
+}
+.hero .herotext .title:hover { color: var(--primary); text-decoration: underline; }
 .book-head { margin-bottom: .9rem; }
 .hero .facts h1 {
 	font-size: clamp(1.85rem, 3.4vw, 2.75rem);
@@ -1399,36 +1414,37 @@ button.linkish:hover, button.linkish:focus-visible {
 	.libraryhead { margin-bottom: 1rem; }
 	.librarycontrols { flex-basis: 100%; justify-content: flex-start; }
 	.librarycontrols .searchform { flex: 1 1 100%; margin: 0 0 .2rem; }
-	.librarycontrols .upload-btn { margin-left: auto; }
-	.tabs {
-		flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
-		-webkit-overflow-scrolling: touch;
-		/* A column flex child will not stretch below its content, and
-		   this one's content is wider than a phone: say it outright. */
-		width: 100%; min-width: 0;
-	}
-	.tabs::-webkit-scrollbar { display: none; }
+	.card .searchform input[type="search"] { width: 100%; }
+	.librarycontrols .upload-btn { margin-left: 0; }
+	.tabs { gap: 0 .5rem; }
 	.tabs a { white-space: nowrap; padding: .6rem 0; }
 	.shelftabs { flex-direction: column; align-items: stretch; min-width: 0; }
-	.shelfextras { width: 100%; min-width: 0; justify-content: space-between; }
+	.shelfextras { gap: 0 1rem; justify-content: space-between; }
 	.browselinks { flex-wrap: wrap; }
-	.hero { gap: 1.25rem; margin-top: 0; }
-	.hero .art { flex-basis: 9rem; max-width: 38%; }
+	.hero { display: block; padding: 1rem; }
+	.hero .art { width: min(9rem, 100%); margin: 0 auto 1.25rem; }
 	.hero .facts { min-width: 0; }
 	.hero .facts h1 { font-size: 2rem; }
+	.hero .cta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+	.hero .cta .btn { width: 100%; padding-inline: .4rem; min-height: 2.75rem; }
+	.hero .cta .offline-status { grid-column: 1 / -1; }
+	.hero .cta .offline-status:empty { display: none; }
 	.reading-state .bar { width: 8rem; }
+	.reading-status-picker { display: flex; align-items: flex-end; }
+	.reading-status-picker label { display: grid; flex: 1 1 9rem; min-width: 0; }
+	.reading-status-picker select { min-width: 0; width: 100%; }
 }
 
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; font-size: .9rem; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
 
-/* Covers in a table row, which the list view still uses. */
-/* A token table has five columns and a form in one of them; below the
-   drawer breakpoint it scrolls sideways rather than wrapping into an
-   unreadable stack. */
+/* Keep wide rows and their absolutely positioned status labels inside
+   the table's scroll area, including tables inside disclosures. */
 @media (max-width: 46em) {
-	.card > table { display: block; overflow-x: auto; }
+	.card table, .libraryshelf > table { display: block; position: relative; overflow-x: auto; }
+	.card td:has(> code) { min-width: 10rem; }
+	.cardhead { flex-wrap: wrap; }
 	.settings-tabs, .settings-subnav {
 		flex-wrap: nowrap;
 		overflow-x: auto;
@@ -1934,6 +1950,11 @@ details.danger-zone > summary::before { color: var(--danger); }
   border-radius:4px;padding:.05rem .35rem;font-size:.8rem;font-family:inherit}
 .reader-help form{margin:.8rem 0 0;text-align:right}
 .reader-help-note{margin:.9rem 0 0;font-size:.85rem;opacity:.75;max-width:26rem}
+@media (max-width:26em){
+  .reader-help{min-width:0;max-width:calc(100vw - 2rem);padding:1rem}
+  .reader-help td:first-child{white-space:normal;padding-right:.5rem}
+  .reader-help kbd{display:inline-block}
+}
 .reader-goto{background:var(--surface);color:inherit;border:1px solid var(--line);
   border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.45);padding:1.1rem 1.3rem;
   box-sizing:border-box;
@@ -2206,9 +2227,17 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .eyebrow { font-size: .8rem; font-weight: 500; color: var(--muted); }
 
 @media (max-width: 38em) {
-	.resume { gap: 1rem; padding: .9rem; }
-	.resume .art { flex-basis: 7rem; }
+	.resume {
+		display: grid; grid-template-columns: min(26vw, 7rem) minmax(0, 1fr);
+		gap: .15rem .85rem; padding: .9rem;
+	}
+	.resume .art { grid-row: 1 / 5; width: 100%; }
+	.resume .herotext { display: contents; }
 	.resume h2 { font-size: 1.25rem; }
+	.resume .bar { flex: 1; }
+	.resume .herotrack .muted { flex-basis: 100%; white-space: normal; }
+	.resume .heroactions { grid-column: 1 / -1; gap: .5rem 1rem; }
+	.resume .heroactions .btn { flex: 1 1 100%; min-height: 2.75rem; }
 }
 
 /* A text tile's link fills the tile, so the whole of it opens the work. */
@@ -2274,6 +2303,8 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .volactions .reading-status { margin: 0; }
 
 @media (max-width: 46em) {
+	.seriesvol { flex-wrap: wrap; }
+	.voltext { min-width: 0; }
 	.volactions { flex-basis: 100%; }
 }
 
@@ -2908,6 +2939,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 		min-height: 44px; min-width: 44px;
 		padding: .5rem .6rem;
 	}
+	.topbar { padding-block: env(safe-area-inset-top, 0px) 0; }
 	.rail a { min-height: 44px; }
 
 	.librarycontrols select,

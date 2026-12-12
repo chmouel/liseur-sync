@@ -160,4 +160,26 @@ if (consoleErrors.length) {
 }
 
 console.log('library refresh ok: ' + page.cards + ' card(s) redrawn');
+
+// Wide tables can scroll within the shelf or the expanded file section.
+// If they widen the document, mobile browsers zoom out the entire page.
+await S('Emulation.setTouchEmulationEnabled', { enabled: true });
+await S('Emulation.setDeviceMetricsOverride', {
+  width: 320, height: 800, deviceScaleFactor: 1, mobile: true,
+});
+const checkWidth = async (view) => {
+  const width = await evalIn('document.documentElement.scrollWidth');
+  check(width <= 320, view + ' widened a 320px page to ' + width + 'px');
+};
+await checkWidth('Library grid');
+await evalIn(`document.querySelector('.viewtoggle button[value="list"]').click()`);
+await waitFor(`document.querySelector('.libraryshelf table') && document.readyState === 'complete'`,
+  'the library list');
+await checkWidth('Library list');
+await evalIn(`document.querySelector('.libraryshelf td:last-child a').click()`);
+await waitFor(`document.querySelector('.bookorganization') && document.readyState === 'complete'`,
+  'book details');
+await checkWidth('Book details');
+await evalIn(`document.querySelector('.bookorganization').open = true`);
+await checkWidth('Expanded book details');
 process.exit(0);
