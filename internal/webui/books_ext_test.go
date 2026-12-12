@@ -1,4 +1,4 @@
-//go:build linux
+//go:build unix
 
 // Package webui_test exercises the books UI against the real content
 // package rather than against fakes. It lives outside the package

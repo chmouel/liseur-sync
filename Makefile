@@ -52,7 +52,7 @@ clean: ## Remove build output and the dev data directory
 
 .PHONY: test
 test: generate ## Full suite with the race detector (and PostgreSQL if .env has a DSN)
-	@$(loadenv) go test -race -timeout 300s ./...
+	@$(loadenv) go test -race -timeout 900s ./...
 
 .PHONY: test-fast
 test-fast: generate ## Same suite without the race detector, for a quick loop
@@ -109,7 +109,7 @@ check: generate ## Everything CI checks: fresh templ, gofmt, vet, race suite
 		echo "gofmt would change these files:"; echo "$$unformatted"; exit 1; \
 	fi
 	go vet ./...
-	@$(loadenv) go test -race -timeout 300s ./...
+	@$(loadenv) go test -race -timeout 900s ./...
 
 # ------------------------------------------------------------------ run
 

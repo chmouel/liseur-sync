@@ -192,8 +192,8 @@ func (s *Service) itemViews(ctx context.Context, userID, peer string, me Me) ([]
 		if !seen[id] {
 			l.State = store.AudiobookLinkSuspended
 			row := ItemView{Item: Item{ID: id, Title: "Unavailable audiobook"}, Link: &l, AudioMissing: true}
-			if local, err := s.head(ctx, userID, l.WorkID); err == nil && local.Seq > 0 {
-				prog := local.Progression
+			if local, err := s.head(ctx, userID, l.WorkID); err == nil && local.position.Seq > 0 {
+				prog := local.position.Progression
 				row.LocalProgression = &prog
 			}
 			if book, err := s.Store.CatalogBookByID(ctx, userID, l.BookID); err == nil {
