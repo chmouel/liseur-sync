@@ -195,9 +195,12 @@ func (s *Service) Search(ctx context.Context, userID, query, title string) ([]Au
 	if err != nil {
 		return nil, err
 	}
-	saved, err := client.saved(ctx, access, title)
-	if errors.Is(err, ErrRateLimited) {
-		return nil, err
+	var saved []Audiobook
+	if title != "" {
+		saved, err = client.saved(ctx, access, title)
+		if errors.Is(err, ErrRateLimited) {
+			return nil, err
+		}
 	}
 	results, err := client.SearchAudiobooks(ctx, access, query, 10)
 	if len(saved) == 0 {

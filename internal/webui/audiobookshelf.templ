@@ -188,16 +188,20 @@ templ audiobookFields(v audiobookPageView, row audiobookRow) {
 }
 
 templ audiobookPicker(prefix, csrf string, v audiobookPageView, row audiobookRow) {
-	if v.Query == "" && len(row.Suggestions) > 0 {
+	<h3>Choose an ebook</h3>
+	@audiobookSearch(prefix, v, row)
+	<div id="abs-ebook-results" aria-live="polite">
+		@audiobookPickerResults(prefix, csrf, v, row)
+	</div>
+}
+
+templ audiobookPickerResults(prefix, csrf string, v audiobookPageView, row audiobookRow) {
+	if v.Problem != "" {
+		<p class="error">{ v.Problem }</p>
+	} else if v.Query == "" && len(row.Suggestions) > 0 {
 		<h3>Suggested editions</h3>
 		@audiobookChoices(prefix, csrf, v, row, row.Suggestions)
-		<details>
-			<summary>Search for a different ebook</summary>
-			@audiobookSearch(prefix, v, row)
-		</details>
 	} else {
-		<h3>Choose an ebook</h3>
-		@audiobookSearch(prefix, v, row)
 		if v.Query == "" {
 			<p>No suggestion yet. Try the author’s name to find a translation or a different edition.</p>
 		} else if len(v.Choices) == 0 {
@@ -209,25 +213,37 @@ templ audiobookPicker(prefix, csrf string, v audiobookPageView, row audiobookRow
 			<p>Only the first results are shown. Add another word to narrow your search.</p>
 		}
 		if len(row.Suggestions) > 0 {
-			<a href={ prefix + v.url(row.Item.ID, "") }>Back to suggestions</a>
+			<noscript><a href={ prefix + v.url(row.Item.ID, "") }>Back to suggestions</a></noscript>
 		}
 	}
 }
 
 templ audiobookSearch(prefix string, v audiobookPageView, row audiobookRow) {
-	<form class="abs-search" method="get" action={ prefix + "audiobookshelf#item-" + url.PathEscape(row.Item.ID) } role="search" aria-label="Ebooks">
+	<form
+		class="abs-search"
+		method="get"
+		action={ prefix + "audiobookshelf#item-" + url.PathEscape(row.Item.ID) }
+		role="search"
+		aria-label="Ebooks"
+		hx-get={ prefix + "audiobookshelf" }
+		hx-trigger="submit, input changed delay:350ms from:find input[type=search]"
+		hx-target="#abs-ebook-results"
+		hx-sync="this:replace"
+		hx-indicator="#abs-ebook-searching"
+	>
 		@audiobookFields(v, row)
-		<input type="search" name="q" required maxlength="256" value={ v.Query } aria-label="Search ebooks by title or author" placeholder="Title or author"/>
-		<button type="submit">Search</button>
+		<input type="search" name="q" maxlength="256" value={ v.Query } aria-label="Search ebooks by title or author" placeholder="Title or author"/>
+		<noscript><button type="submit">Search</button></noscript>
 	</form>
+	<p id="abs-ebook-searching" class="match-search-status htmx-indicator muted" role="status">Searching ebooks…</p>
 	if audioSearchable(row.Title) || audioSearchable(row.Author) {
 		<div class="abs-shortcuts">
 			<span>Search by</span>
 			if audioSearchable(row.Title) {
-				<a href={ prefix + v.url(row.Item.ID, row.Title) }>{ row.Title }</a>
+				<a href={ prefix + v.url(row.Item.ID, row.Title) } data-ebook-query={ row.Title }>{ row.Title }</a>
 			}
 			if audioSearchable(row.Author) {
-				<a href={ prefix + v.url(row.Item.ID, row.Author) }>{ row.Author }</a>
+				<a href={ prefix + v.url(row.Item.ID, row.Author) } data-ebook-query={ row.Author }>{ row.Author }</a>
 			}
 		</div>
 	}

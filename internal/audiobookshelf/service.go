@@ -120,6 +120,44 @@ func (s *Service) View(ctx context.Context, userID string) ([]ItemView, error) {
 	return out, nil
 }
 
+// MatchView returns the selected recording followed by the other occupied
+// works. Live search only needs this recording, not the remote library.
+func (s *Service) MatchView(ctx context.Context, userID, itemID string, suggestions bool) ([]ItemView, error) {
+	if _, err := s.account(ctx, userID); err != nil {
+		return nil, err
+	}
+	me, err := s.Client.Me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	item, err := s.Client.Item(ctx, itemID)
+	if err != nil {
+		return nil, err
+	}
+	if item.ID != itemID || !storable(item.ID) || item.MediaType != "book" || !finite(item.Duration) || item.Duration <= 0 {
+		return nil, store.ErrNotFound
+	}
+	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
+	links, err := s.Store.AudiobookLinks(ctx, userID, peer)
+	if err != nil {
+		return nil, err
+	}
+	rows := []ItemView{{Item: item}}
+	for _, link := range links {
+		if link.ItemID == itemID {
+			rows[0].Link = &link
+		} else {
+			rows = append(rows, ItemView{Link: &link})
+		}
+	}
+	if suggestions {
+		if err := s.suggest(ctx, userID, peer, rows); err != nil {
+			return nil, err
+		}
+	}
+	return rows, nil
+}
+
 func (s *Service) itemViews(ctx context.Context, userID, peer string, me Me) ([]ItemView, error) {
 	if err := s.lock(ctx); err != nil {
 		return nil, err

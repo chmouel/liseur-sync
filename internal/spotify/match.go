@@ -3,7 +3,6 @@ package spotify
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/chmouel/liseur-sync/internal/audiomap"
@@ -18,24 +17,6 @@ func (a Audiobook) Description() string {
 		parts = append(parts, "Read by "+strings.Join(a.Narrators, ", "))
 	}
 	return strings.Join(append(parts, a.Languages...), " · ")
-}
-
-// Relaxed title keys are useful for discovery but can collapse
-// distinct volumes. Only an unambiguous full title can auto-link.
-func (a Audiobook) Exact(title, author string, languages []string) bool {
-	if audiomap.Fold(author) == "" || audiomap.Fold(title) == "" || audiomap.Fold(a.Name) != audiomap.Fold(title) || audiomap.Fold(a.AuthorsText()) != audiomap.Fold(author) {
-		return false
-	}
-	if a.Edition != "" && !strings.EqualFold(a.Edition, "unabridged") {
-		return false
-	}
-	for _, lang := range languages {
-		base, _, _ := strings.Cut(lang, "-")
-		if base != "" && slices.ContainsFunc(a.Languages, func(l string) bool { other, _, _ := strings.Cut(l, "-"); return strings.EqualFold(base, other) }) {
-			return true
-		}
-	}
-	return false
 }
 
 func (c *Client) saved(ctx context.Context, token, title string) ([]Audiobook, error) {

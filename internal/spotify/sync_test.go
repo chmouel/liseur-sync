@@ -110,13 +110,6 @@ func TestPlayerRequestAndBackoff(t *testing.T) {
 	}
 }
 
-func TestSavedMatch(t *testing.T) {
-	a := Audiobook{Name: "Étoile !", Authors: []string{"J. Smith"}, Languages: []string{"fr-FR"}}
-	if !a.Exact("Etoile", "J Smith", []string{"fr"}) || a.Exact("Etoile", "J Smith", []string{"en"}) || a.Exact("Etoile 2", "J Smith", []string{"fr"}) {
-		t.Fatal("confidence")
-	}
-}
-
 func TestSavedAudiobookWrapperAndPagination(t *testing.T) {
 	requests := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

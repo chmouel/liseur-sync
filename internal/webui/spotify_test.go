@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -287,6 +288,9 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 		r, _ := http.NewRequest(http.MethodPost, ts.URL+path, strings.NewReader(form.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("HX-Request", "true")
+		if strings.HasSuffix(path, "/search") {
+			r.Header.Set("HX-Target", "spotify-search-results")
+		}
 		r.AddCookie(aliceCookie)
 		res, err := noRedirect().Do(r)
 		if err != nil {
@@ -303,12 +307,15 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 		t.Fatalf("non-htmx search = %d, missing results", status)
 	}
 
-	status, _, searchHTML := postHTMX("/ui/books/"+bookID+"/spotify/search", url.Values{"csrf": {csrf}})
+	status, _, searchHTML := postHTMX("/ui/books/"+bookID+"/spotify/search", url.Values{"csrf": {csrf}, "q": {"La dernière"}})
 	if status != 200 || !strings.Contains(searchHTML, "La dernière arche") || !strings.Contains(searchHTML, abID) {
 		t.Fatalf("search = %d, body=%s", status, searchHTML)
 	}
-	if strings.Contains(searchHTML, "../../../books/") {
-		t.Fatalf("htmx fragment used wrong relative prefix: %s", searchHTML)
+	if strings.Contains(searchHTML, "../../../books/") || strings.Contains(searchHTML, `id="spotify-card"`) {
+		t.Fatalf("htmx response must replace just the results at the right prefix: %s", searchHTML)
+	}
+	if _, err := st.SpotifyBookLink(ctx, alice.ID, bookID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("search created a pairing: %v", err)
 	}
 
 	// Alice links the audiobook.

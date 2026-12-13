@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/chmouel/liseur-sync/internal/audiomap"
 	"github.com/chmouel/liseur-sync/internal/spotify"
@@ -196,8 +197,18 @@ func (s *Server) bookSpotifyView(ctx context.Context, u *store.User, book store.
 			p = *currentProg
 		}
 		v.Status = spotify.Cached(link, book.ContentSHA256, p)
+	} else {
+		v.SearchQuery = s.defaultSpotifyQuery(ctx, u, book)
 	}
 	return v
+}
+
+func spotifySearchTrigger(v BookSpotifyView) string {
+	triggers := "submit, input changed delay:650ms from:find input[type=search]"
+	if !v.Searched && v.ErrMsg == "" && v.SearchQuery != "" {
+		return triggers + ", intersect once"
+	}
+	return triggers
 }
 
 func (s *Server) handleSpotifyConnect(
@@ -344,6 +355,7 @@ func (s *Server) handleBookSpotifySearch(
 		http.NotFound(w, r)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	if !s.checkCSRF(r, a) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
@@ -358,37 +370,41 @@ func (s *Server) handleBookSpotifySearch(
 		http.Error(w, "could not load book", http.StatusInternalServerError)
 		return
 	}
-	query := strings.TrimSpace(r.FormValue("q"))
-	if query == "" {
-		query = s.defaultSpotifyQuery(r.Context(), u, book)
-	}
 	v := s.bookSpotifyView(r.Context(), u, book, s.currentBookProgression(r.Context(), u, book.ID))
 	if v == nil {
 		http.NotFound(w, r)
 		return
 	}
-	v.SearchQuery = query
-	v.Searched = true
-	results, err := sp.Search(r.Context(), u.ID, query, book.Title)
-	if err != nil {
-		applySpotifyError(v, err)
-	} else {
-		v.SearchResults = results
-		if v.Link == nil && len(results) == 1 && results[0].Saved && r.FormValue("q") == "" {
-			rel, e := s.St.CatalogBookRelationsForBooks(r.Context(), u.ID, []string{book.ID})
-			if e == nil {
-				_, author := contributorChips(rel.Contributors[book.ID])
-				if results[0].Exact(book.Title, author, rel.Languages[book.ID]) {
-					link, e := sp.LinkBook(r.Context(), u.ID, book.ID, results[0].ID)
-					if e == nil {
-						v.Link = &link
-						v.Notice = "Linked your saved audiobook."
-					} else {
-						applySpotifyError(v, e)
-					}
-				}
+	live := isHTMX(r) && r.Header.Get("HX-Target") == "spotify-search-results"
+	if v.Link == nil {
+		query := strings.TrimSpace(r.FormValue("q"))
+		if query == "" && !live {
+			query = v.SearchQuery
+		}
+		title := book.Title
+		if live && query != v.SearchQuery {
+			title = ""
+		}
+		v.SearchQuery = query
+		switch n := utf8.RuneCountInString(query); {
+		case n > 256:
+			v.ErrMsg = "Use 256 characters or fewer."
+		case n >= 2:
+			v.Searched = true
+			v.SearchResults, err = sp.Search(r.Context(), u.ID, query, title)
+			if err != nil {
+				applySpotifyError(v, err)
 			}
 		}
+	}
+	if live {
+		if !v.NeedReconnect && v.Link == nil {
+			fragmentHTML(w)
+			spotifySearchResults(bookPagePrefix(bookID), csrfFor(a), *v).Render(r.Context(), w)
+			return
+		}
+		w.Header().Set("HX-Retarget", "#spotify-card")
+		w.Header().Set("HX-Reswap", "outerHTML")
 	}
 	s.renderBookSpotifyCard(w, r, a, u, *v)
 }
@@ -726,7 +742,7 @@ func applySpotifyError(v *BookSpotifyView, err error) {
 		v.NeedReconnect = true
 		v.ErrMsg = "Your Spotify connection expired or was revoked. Reconnect Spotify to continue."
 	case errors.Is(err, spotify.ErrInvalidAudiobookURL):
-		v.ErrMsg = "Paste a Spotify audiobook link (open.spotify.com/audiobook/…) or use Find on Spotify."
+		v.ErrMsg = "Paste a Spotify audiobook link (open.spotify.com/audiobook/…) or search by title or author."
 	case errors.Is(err, spotify.ErrNotFound):
 		v.ErrMsg = "That Spotify audiobook was not found on your account."
 	case errors.Is(err, spotify.ErrRateLimited):

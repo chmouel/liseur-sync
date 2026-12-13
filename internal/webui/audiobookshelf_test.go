@@ -2,6 +2,7 @@ package webui
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -122,6 +123,20 @@ func (f *fakeAudiobookshelf) View(context.Context, string) ([]audiobookshelf.Ite
 		},
 	}, nil
 }
+func (f *fakeAudiobookshelf) MatchView(ctx context.Context, userID, itemID string, _ bool) ([]audiobookshelf.ItemView, error) {
+	rows, err := f.View(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if rows[i].Item.ID == itemID {
+			rows[0], rows[i] = rows[i], rows[0]
+			return rows, nil
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
 func (f *fakeAudiobookshelf) Link(context.Context, string, string, string) error {
 	f.calls++
 	return nil
@@ -211,6 +226,26 @@ func TestAudiobookshelfPickerSearchAndAlignment(t *testing.T) {
 		"A Different Edition", id, `name="audio" value="le guin"`, `name="state" value="unmatched"`, "#item-audio")
 	if strings.Contains(body, "A Hidden Edition") || strings.Contains(body, "Disquiet Gods") {
 		t.Fatal("picker ignored grant or state filter")
+	}
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/ui/audiobookshelf?state=unmatched&item_id=audio&q=edition", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.AddCookie(cookie)
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Target", "abs-ebook-results")
+	resp, err := noRedirect().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	fragment, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 || !strings.Contains(string(fragment), "A Different Edition") ||
+		strings.Contains(string(fragment), "A Hidden Edition") || strings.Contains(string(fragment), "<html") {
+		t.Fatalf("unexpected live picker result: %d %s", resp.StatusCode, fragment)
 	}
 	if err := st.CreateWork(t.Context(), store.Work{ID: "b-disquiet", UserID: "u1", Title: "A Different Edition"},
 		&store.Edition{UserID: "u1", WorkID: "b-disquiet", SHA256: strings.Repeat("a", 64)}, nil); err != nil {

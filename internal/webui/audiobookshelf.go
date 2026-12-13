@@ -17,6 +17,7 @@ import (
 
 type Audiobookshelf interface {
 	View(context.Context, string) ([]audiobookshelf.ItemView, error)
+	MatchView(context.Context, string, string, bool) ([]audiobookshelf.ItemView, error)
 	Link(context.Context, string, string, string) error
 	Mutate(context.Context, string, string, string, string) error
 }
@@ -92,7 +93,36 @@ func (s *Server) handleAudiobookshelf(w http.ResponseWriter, r *http.Request, a 
 		http.Error(w, "search is too long", http.StatusBadRequest)
 		return
 	}
+	w.Header().Add("Vary", "HX-Request, HX-Target")
+	if v.ItemID != "" && isHTMX(r) && r.Header.Get("HX-Target") == "abs-ebook-results" {
+		s.renderAudiobookSearch(w, r, a, u, v)
+		return
+	}
 	s.renderAudiobookMatches(w, r, a, u, v, http.StatusOK)
+}
+
+func (s *Server) renderAudiobookSearch(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User, v audiobookPageView) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	var row audiobookRow
+	rows, err := s.Audiobookshelf.MatchView(ctx, u.ID, v.ItemID, v.Query == "")
+	switch {
+	case errors.Is(err, audiobookshelf.ErrNotFound), errors.Is(err, store.ErrNotFound), err == nil && len(rows) == 0:
+		v.Problem = "This recording is no longer available."
+	case err != nil:
+		v.Problem = "Audiobookshelf is unavailable. Try again."
+	case rows[0].Link != nil:
+		v.Problem = "This recording is already linked. Reload to review its ebook."
+	default:
+		row.ItemView = rows[0]
+		if v.Query != "" {
+			if err := s.searchAudioEbooks(ctx, u.ID, &v, rows); err != nil {
+				v.Problem = "Could not search the library. Try again."
+			}
+		}
+	}
+	fragmentHTML(w)
+	audiobookPickerResults(relPrefix(r.URL.Path), csrfFor(a), v, row).Render(r.Context(), w)
 }
 
 func (s *Server) renderAudiobookMatches(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User, v audiobookPageView, status int) {

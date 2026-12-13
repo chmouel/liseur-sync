@@ -3,6 +3,7 @@ package webui
 import (
 	"fmt"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/chmouel/liseur-sync/internal/spotify"
 )
@@ -61,14 +62,14 @@ templ settingsSpotifyCard(prefix string, csrf string, callback, lastSync string,
 }
 
 // bookSpotifyCard renders the inline Spotify audiobook card on a book's
-// details page. All interactions swap this section in place via htmx.
+// details page.
 templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 	<section class="card book-listen" tabindex="-1" id="spotify-card">
 		<h2><span class="listen-glyph" aria-hidden="true">@uiIcon("Audiobookshelf")</span> Spotify audiobook</h2>
 		if v.Notice != "" {
 			<p class="ok">{ v.Notice }</p>
 		}
-		if v.ErrMsg != "" {
+		if v.ErrMsg != "" && (!v.Searched || v.NeedReconnect || v.Link != nil) {
 			<p class="error">{ v.ErrMsg }</p>
 		}
 		if !v.Connected || v.NeedReconnect {
@@ -96,50 +97,23 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 				method="post"
 				action={ prefix + "books/" + v.BookID + "/spotify/search" }
 				hx-post={ prefix + "books/" + v.BookID + "/spotify/search" }
-				hx-target="#spotify-card"
-				hx-swap="outerHTML"
+				hx-target="#spotify-search-results"
+				hx-swap="innerHTML"
+				hx-sync="this:replace"
+				hx-trigger={ spotifySearchTrigger(v) }
+				hx-indicator="#spotify-searching"
 				class="spotify-search-form"
+				role="search"
+				aria-label="Spotify audiobooks"
 			>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<input name="q" aria-label="Search Spotify" placeholder="Title or author" value={ v.SearchQuery }/>
-				<button type="submit" class="btn primary">Find on Spotify</button>
+				<input type="search" name="q" aria-label="Search Spotify" placeholder="Title or author" maxlength="256" value={ v.SearchQuery }/>
+				<noscript><button type="submit" class="btn primary">Find on Spotify</button></noscript>
 			</form>
-			if v.Searched {
-				if len(v.SearchResults) == 0 && v.ErrMsg == "" {
-					<p class="muted">No Spotify audiobooks matched "{ v.SearchQuery }". Try pasting a link below.</p>
-				} else if len(v.SearchResults) > 0 {
-					<ul class="spotify-results">
-						for _, ab := range v.SearchResults {
-							<li class="spotify-result-row">
-								<div>
-									<strong>{ ab.Name }</strong>
-									if ab.Saved {
-										<span class="tag">Saved</span>
-									}
-									<div class="muted spotify-sub">{ ab.Description() }</div>
-									if ab.AuthorsText() != "" {
-										<span class="muted">— { ab.AuthorsText() }</span>
-									}
-									if ab.TotalChapters > 0 {
-										<div class="muted spotify-sub">{ fmt.Sprintf("%d chapters", ab.TotalChapters) }</div>
-									}
-								</div>
-								<form
-									method="post"
-									action={ prefix + "books/" + v.BookID + "/spotify/link" }
-									hx-post={ prefix + "books/" + v.BookID + "/spotify/link" }
-									hx-target="#spotify-card"
-									hx-swap="outerHTML"
-								>
-									<input type="hidden" name="csrf" value={ csrf }/>
-									<input type="hidden" name="spotify_url" value={ ab.ID }/>
-									<button type="submit" class="btn">Link</button>
-								</form>
-							</li>
-						}
-					</ul>
-				}
-			}
+			<p id="spotify-searching" class="match-search-status htmx-indicator muted" role="status">Searching Spotify…</p>
+			<div id="spotify-search-results" aria-live="polite">
+				@spotifySearchResults(prefix, csrf, v)
+			</div>
 			<form
 				method="post"
 				action={ prefix + "books/" + v.BookID + "/spotify/link" }
@@ -199,6 +173,49 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 			}
 		}
 	</section>
+}
+
+templ spotifySearchResults(prefix, csrf string, v BookSpotifyView) {
+	if v.ErrMsg != "" {
+		<p class="error">{ v.ErrMsg }</p>
+	} else if v.Searched {
+		if len(v.SearchResults) == 0 {
+			<p class="muted">No Spotify audiobooks matched "{ v.SearchQuery }". Try pasting a link below.</p>
+		} else {
+			<ul class="spotify-results">
+				for _, ab := range v.SearchResults {
+					<li class="spotify-result-row">
+						<div>
+							<strong>{ ab.Name }</strong>
+							if ab.Saved {
+								<span class="tag">Saved</span>
+							}
+							<div class="muted spotify-sub">{ ab.Description() }</div>
+							if ab.AuthorsText() != "" {
+								<span class="muted">— { ab.AuthorsText() }</span>
+							}
+							if ab.TotalChapters > 0 {
+								<div class="muted spotify-sub">{ fmt.Sprintf("%d chapters", ab.TotalChapters) }</div>
+							}
+						</div>
+						<form
+							method="post"
+							action={ prefix + "books/" + v.BookID + "/spotify/link" }
+							hx-post={ prefix + "books/" + v.BookID + "/spotify/link" }
+							hx-target="#spotify-card"
+							hx-swap="outerHTML"
+						>
+							<input type="hidden" name="csrf" value={ csrf }/>
+							<input type="hidden" name="spotify_url" value={ ab.ID }/>
+							<button type="submit" class="btn" aria-label={ "Link " + ab.Name }>Link</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+	} else if utf8.RuneCountInString(v.SearchQuery) < 2 {
+		<p class="muted">Enter at least two characters to search Spotify.</p>
+	}
 }
 
 templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {

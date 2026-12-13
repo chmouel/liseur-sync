@@ -240,6 +240,17 @@
   document.addEventListener('htmx:responseError', htmxTrouble);
   document.addEventListener('htmx:sendError', htmxTrouble);
 
+  document.addEventListener('click', function (e) {
+    const shortcut = e.target.closest?.('[data-ebook-query]');
+    if (!shortcut || !window.htmx || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const input = shortcut.closest('.abs-panel')?.querySelector('input[type="search"][name="q"]');
+    if (!input?.form) return;
+    e.preventDefault();
+    input.value = shortcut.dataset.ebookQuery;
+    input.focus({ preventScroll: true });
+    input.form.requestSubmit();
+  });
+
   // A scan holds its answer until the pass is done — up to two
   // minutes. The spinner is visual; this says the same fact to a
   // screen reader. The finishing word comes from the page the scan
