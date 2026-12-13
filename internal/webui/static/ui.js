@@ -57,7 +57,7 @@
     const tag = active && active.tagName;
     if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' &&
       !(active && active.isContentEditable)) {
-      const input = document.querySelector('form input[type="search"][name="q"]');
+      const input = document.querySelector('form input[type="search"]');
       if (input) {
         e.preventDefault();
         input.focus();
@@ -73,6 +73,14 @@
   document.addEventListener('change', function (e) {
     const select = e.target;
     if (!select || !select.form) return;
+    if (select.id === 'book-reading-status') {
+      if (select.value === 'unread' && !window.confirm('Mark unread and reset your synced reading position?')) {
+        select.form.reset();
+        return;
+      }
+      select.form.requestSubmit();
+      return;
+    }
     if (goOnChange.indexOf(select.id) !== -1) {
       select.form.submit();
       return;

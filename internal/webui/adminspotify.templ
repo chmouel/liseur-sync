@@ -49,7 +49,7 @@ templ adminSpotifyForm(prefix string, csrf string, v spotifyAdminView) {
 		<h3>Settings</h3>
 		<form method="post" action={ prefix + "admin/spotify" } autocomplete="off">
 			<input type="hidden" name="csrf" value={ csrf }/>
-			<label><input type="checkbox" name="personal" checked?={ v.Personal }/> Enable without a default client ID</label>
+			<label class="check"><input type="checkbox" name="personal" checked?={ v.Personal }/> Enable without a default client ID</label>
 <label>Default Spotify Client ID
 				<input name="client_id" value={ v.SavedClientID } placeholder="paste your Spotify app Client ID"/>
 			</label>

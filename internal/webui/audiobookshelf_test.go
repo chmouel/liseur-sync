@@ -198,7 +198,7 @@ func TestAudiobookshelfPickerSearchAndAlignment(t *testing.T) {
 	ts, st := testServerCfg(t, func(c *config.Config) {
 		c.Audiobookshelf.Enabled, c.Audiobookshelf.Account = true, "alice"
 	}, func(s *Server) {
-		s.Audiobookshelf = &fakeAudiobookshelf{suggestionID: "b-dispossessed"}
+		s.Audiobookshelf = &fakeAudiobookshelf{suggestionID: "b-dispossessed", disquietID: "b-disquiet", essaysID: "b-essays"}
 	})
 	cookie := loginCookie(t, ts)
 	id := seedFolderBook(t, st, "visible", "visible.epub", "A Different Edition")
@@ -258,7 +258,12 @@ func TestAudiobookshelfPickerSearchAndAlignment(t *testing.T) {
 	check("state=unmatched&audio=le+guin&item_id=partial", "Outside this filter",
 		"50.0%–70.0%", "Chapitre 37", "partial recording", `value="confirm"`, `value="g"`)
 	check("item_id=linear", "entire ebook", `value="linear"`)
-	check("item_id=paused", "Restore access", `value="unlink"`)
+	check("state=paused", "Ebook unavailable", "Unlink…", "item_id=paused&amp;state=paused#item-paused")
+	check("state=paused&item_id=paused", "Restore access", "Your reading history stays intact", `name="generation" value="g3"`, `value="unlink">Confirm unlink`)
+	body = check("state=active&item_id=following", "Ebook unavailable", "Confirm unlink")
+	if strings.Contains(body, "Chapter alignment") || strings.Contains(body, "Sync by chapter") {
+		t.Fatal("unavailable ebook still offers sync controls")
+	}
 	check("state=active&audio=unfindable", "No audiobooks match", "Clear search")
 }
 
@@ -310,7 +315,7 @@ func TestAudiobookshelfLinkRedirectKeepsSearchAndTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if loc := resp.Header.Get("Location"); resp.StatusCode != 303 || loc != "audiobookshelf?audio=Le+Guin&item_id=audio&state=unmatched#item-audio" {
+	if loc := resp.Header.Get("Location"); resp.StatusCode != 303 || loc != "audiobookshelf?audio=Le+Guin&item_id=audio&notice=Ebook+linked.&state=unmatched#item-audio" {
 		t.Fatalf("link redirect: %d %q", resp.StatusCode, loc)
 	}
 }

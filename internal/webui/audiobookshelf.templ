@@ -119,26 +119,26 @@ templ audiobookItem(prefix, csrf string, v audiobookPageView, row audiobookRow) 
 									<div>{ strings.Join(row.BookAuthors, ", ") }</div>
 								}
 								if row.BookCanRead {
-									<a href={ prefix + "books/" + row.Link.BookID + "/read" }>Open in reader</a>
+									<a class="abs-read" href={ prefix + "books/" + row.Link.BookID + "/read" }>Open in reader</a>
 								}
 							}
-						} else {
-							<strong>Ebook unavailable</strong>
 						}
-						if row.State == "needs_mapping" {
-							<div class="abs-warning">Sync needs confirmation</div>
+						if !row.BookPresent {
+							<strong>Ebook unavailable</strong>
+						} else if row.State == "needs_mapping" {
+							<div class="tag abs-warning">Sync needs confirmation</div>
 						} else if row.State == "paused" {
-							<div class="abs-warning">Sync paused</div>
+							<div class="tag abs-warning">Sync paused</div>
 						} else if row.Mapping.Linear {
-							<div>Sync by percentage</div>
+							<div class="tag">Sync by percentage</div>
 						} else if !row.Mapping.FullNarrative {
-							<div>Partial recording</div>
+							<div class="tag">Partial recording</div>
 						} else {
-							<div>Sync by chapter</div>
+							<div class="tag">Sync by chapter</div>
 						}
 						if row.LocalProgression != nil {
 							<div class="abs-position">
-								@progressBar("prog", *row.LocalProgression)
+								<div class="prog" aria-hidden="true"><span class={ pctClass(*row.LocalProgression) }></span></div>
 								<span>{ pctProgression(*row.LocalProgression) + " read" }</span>
 							</div>
 						}
@@ -153,6 +153,8 @@ templ audiobookItem(prefix, csrf string, v audiobookPageView, row audiobookRow) 
 			</div>
 			if v.ItemID == row.Item.ID {
 				<a class="btn abs-action" href={ prefix + v.url("", "") + "#item-" + url.PathEscape(row.Item.ID) }>Close</a>
+			} else if row.Link != nil && !row.BookPresent {
+				<a class="btn abs-action abs-discard" href={ prefix + v.url(row.Item.ID, "") } aria-label={ "Unlink unavailable ebook from " + row.Title }>Unlink…</a>
 			} else if row.State == "needs_mapping" {
 				<a class="btn primary abs-action" href={ prefix + v.url(row.Item.ID, "") } aria-label={ "Review sync for " + row.Title }>Review sync</a>
 			} else if row.State == "suggested" {
@@ -165,6 +167,9 @@ templ audiobookItem(prefix, csrf string, v audiobookPageView, row audiobookRow) 
 		</div>
 		if v.ItemID == row.Item.ID {
 			<div class="abs-panel">
+				if v.Notice != "" {
+					<p class="ok" role="status">{ v.Notice }</p>
+				}
 				if row.Link == nil {
 					@audiobookPicker(prefix, csrf, v, row)
 				} else {
@@ -188,7 +193,7 @@ templ audiobookFields(v audiobookPageView, row audiobookRow) {
 }
 
 templ audiobookPicker(prefix, csrf string, v audiobookPageView, row audiobookRow) {
-	<h3>Choose an ebook</h3>
+	<h4>Choose an ebook</h4>
 	@audiobookSearch(prefix, v, row)
 	<div id="abs-ebook-results" aria-live="polite">
 		@audiobookPickerResults(prefix, csrf, v, row)
@@ -199,7 +204,7 @@ templ audiobookPickerResults(prefix, csrf string, v audiobookPageView, row audio
 	if v.Problem != "" {
 		<p class="error">{ v.Problem }</p>
 	} else if v.Query == "" && len(row.Suggestions) > 0 {
-		<h3>Suggested editions</h3>
+		<h4>Suggested editions</h4>
 		@audiobookChoices(prefix, csrf, v, row, row.Suggestions)
 	} else {
 		if v.Query == "" {
@@ -240,10 +245,10 @@ templ audiobookSearch(prefix string, v audiobookPageView, row audiobookRow) {
 		<div class="abs-shortcuts">
 			<span>Search by</span>
 			if audioSearchable(row.Title) {
-				<a href={ prefix + v.url(row.Item.ID, row.Title) } data-ebook-query={ row.Title }>{ row.Title }</a>
+				<a class="chip" href={ prefix + v.url(row.Item.ID, row.Title) } data-ebook-query={ row.Title }>{ row.Title }</a>
 			}
 			if audioSearchable(row.Author) {
-				<a href={ prefix + v.url(row.Item.ID, row.Author) } data-ebook-query={ row.Author }>{ row.Author }</a>
+				<a class="chip" href={ prefix + v.url(row.Item.ID, row.Author) } data-ebook-query={ row.Author }>{ row.Author }</a>
 			}
 		</div>
 	}
@@ -282,24 +287,24 @@ templ audiobookLinkDetails(prefix, csrf string, v audiobookPageView, row audiobo
 		@audiobookFields(v, row)
 		<input type="hidden" name="csrf" value={ csrf }/>
 		<input type="hidden" name="generation" value={ row.Link.Generation }/>
-		if row.State == "paused" {
+		if !row.BookPresent {
+			<p>Restore access to keep this link. Unlinking stops sync and prevents automatic rematching. Your reading history stays intact.</p>
+		} else if row.State == "paused" {
 			if row.AudioMissing {
 				<p>This recording is missing from Audiobookshelf. Check that the listening account still has access.</p>
-			} else if !row.BookPresent {
-				<p>The linked ebook is missing or inaccessible. Restore access or unlink it to choose a different ebook.</p>
 			} else {
 				<p>The server couldn’t align these editions. It will retry on the next sync.</p>
 			}
 		} else if row.Mapping.Linear || row.LinearAllowed {
 			if row.State == "needs_mapping" {
-				<h3>Does this recording cover the entire ebook?</h3>
+				<h4>Does this recording cover the entire ebook?</h4>
 				<p>Chapters couldn’t be paired. Syncing by percentage puts you halfway through the ebook when you’re halfway through the audio. Only use this for a complete recording.</p>
 				<button class="primary" type="submit" name="action" value="linear">Yes, sync by percentage</button>
 			} else {
 				<p>This link uses the same percentage in both editions. Chapter boundaries may differ.</p>
 			}
 		} else if len(row.Mapping.Segments) > 0 {
-			<h3>{ plural(len(row.Mapping.Segments), "paired chapter") }</h3>
+			<h4>{ plural(len(row.Mapping.Segments), "paired chapter") }</h4>
 			<p>
 				Sync covers { audioCoverage(row.Mapping) }.
 				if !row.Mapping.FullNarrative {
@@ -337,14 +342,18 @@ templ audiobookLinkDetails(prefix, csrf string, v audiobookPageView, row audiobo
 		} else {
 			<p>Chapter alignment unavailable. Check that both editions are accessible, then try again.</p>
 		}
-		<details class="abs-unlink">
-			<summary>Unlink ebook</summary>
-			<p>This stops syncing and prevents automatic rematching. Your reading history stays intact.</p>
-			if row.AudioMissing {
-				<button type="submit" name="action" value="unlink">Confirm unlink</button>
-			} else {
-				<button type="submit" name="action" value="unlink">Unlink and choose another ebook</button>
-			}
-		</details>
+		if !row.BookPresent {
+			<button class="btn danger" type="submit" name="action" value="unlink">Confirm unlink</button>
+		} else {
+			<details class="abs-unlink">
+				<summary>Unlink ebook</summary>
+				<p>This stops syncing and prevents automatic rematching. Your reading history stays intact.</p>
+				if row.AudioMissing {
+					<button type="submit" name="action" value="unlink">Confirm unlink</button>
+				} else {
+					<button type="submit" name="action" value="unlink">Unlink and choose another ebook</button>
+				}
+			</details>
+		}
 	</form>
 }

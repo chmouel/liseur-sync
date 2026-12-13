@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"fmt"
 	"strconv"
 	"unicode/utf8"
 
@@ -26,27 +25,33 @@ templ spotifyCallbackBouncePage(dest string) {
 	</html>
 }
 
+templ spotifyIcon() {
+	<svg width="25" height="24" viewBox="0 0 236.05 225.25" fill="currentColor" aria-hidden="true"><path d="m122.37,3.31C61.99.91,11.1,47.91,8.71,108.29c-2.4,60.38,44.61,111.26,104.98,113.66,60.38,2.4,111.26-44.6,113.66-104.98C229.74,56.59,182.74,5.7,122.37,3.31Zm46.18,160.28c-1.36,2.4-4.01,3.6-6.59,3.24-.79-.11-1.58-.37-2.32-.79-14.46-8.23-30.22-13.59-46.84-15.93-16.62-2.34-33.25-1.53-49.42,2.4-3.51.85-7.04-1.3-7.89-4.81-.85-3.51,1.3-7.04,4.81-7.89,17.78-4.32,36.06-5.21,54.32-2.64,18.26,2.57,35.58,8.46,51.49,17.51,3.13,1.79,4.23,5.77,2.45,8.91Zm14.38-28.72c-2.23,4.12-7.39,5.66-11.51,3.43-16.92-9.15-35.24-15.16-54.45-17.86-19.21-2.7-38.47-1.97-57.26,2.16-1.02.22-2.03.26-3.01.12-3.41-.48-6.33-3.02-7.11-6.59-1.01-4.58,1.89-9.11,6.47-10.12,20.77-4.57,42.06-5.38,63.28-2.4,21.21,2.98,41.46,9.62,60.16,19.74,4.13,2.23,5.66,7.38,3.43,11.51Zm15.94-32.38c-2.1,4.04-6.47,6.13-10.73,5.53-1.15-.16-2.28-.52-3.37-1.08-19.7-10.25-40.92-17.02-63.07-20.13-22.15-3.11-44.42-2.45-66.18,1.97-5.66,1.15-11.17-2.51-12.32-8.16-1.15-5.66,2.51-11.17,8.16-12.32,24.1-4.89,48.74-5.62,73.25-2.18,24.51,3.44,47.99,10.94,69.81,22.29,5.12,2.66,7.11,8.97,4.45,14.09Z"></path></svg>
+}
+
 // settingsSpotifyCard renders the per-user Spotify connection section
 // on the Profile settings page.
 templ settingsSpotifyCard(prefix string, csrf string, callback, lastSync string, connected bool) {
 	<section class="card settings-card">
-		<h2>Spotify audiobooks</h2>
+		<h2 class="spotify-heading">@spotifyIcon() Spotify audiobooks</h2>
 		if connected {
 			<p class="muted">
 				Your Spotify account is connected. Open any EPUB in your library
 				to link an audiobook. Active books sync hourly. Disconnecting removes links and corrections.
 			</p>
 			if len(lastSync) >= 16 {
-				<p class="muted">Last sync { lastSync[:16] } UTC</p>
+				<p class="muted">Last sync { spotifyChecked(lastSync) } UTC</p>
 			}
-			<form method="post" action={ prefix + "spotify/sync" }>
-				<input type="hidden" name="csrf" value={ csrf }/>
-				<button class="btn">Sync active books now</button>
-			</form>
-			<form method="post" action={ prefix + "spotify/disconnect" }>
-				<input type="hidden" name="csrf" value={ csrf }/>
-				<button type="submit" class="btn">Disconnect Spotify</button>
-			</form>
+			<div class="spotify-actions">
+				<form method="post" action={ prefix + "spotify/sync" }>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<button class="btn">Sync active books now</button>
+				</form>
+				<form method="post" hx-confirm="Disconnect Spotify? All audiobook links and alignment corrections will be deleted." action={ prefix + "spotify/disconnect" }>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<button type="submit" class="btn danger">Disconnect Spotify</button>
+				</form>
+			</div>
 		} else {
 			<p class="muted">
 				Use the server default or register a Web API app in the <a href="https://developer.spotify.com/dashboard">Spotify dashboard</a>. Add <code>{ callback }</code> as a redirect URI.
@@ -65,12 +70,13 @@ templ settingsSpotifyCard(prefix string, csrf string, callback, lastSync string,
 // details page.
 templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 	<section class="card book-listen" tabindex="-1" id="spotify-card">
-		<h2><span class="listen-glyph" aria-hidden="true">@uiIcon("Audiobookshelf")</span> Spotify audiobook</h2>
+		<span class="spotify-busy muted" role="status">Updating Spotify…</span>
+		<h2>@spotifyIcon() Spotify</h2>
 		if v.Notice != "" {
-			<p class="ok">{ v.Notice }</p>
+			<p class="ok" role="status">{ v.Notice }</p>
 		}
 		if v.ErrMsg != "" && (!v.Searched || v.NeedReconnect || v.Link != nil) {
-			<p class="error">{ v.ErrMsg }</p>
+			<p class="error" role="alert">{ v.ErrMsg }</p>
 		}
 		if !v.Connected || v.NeedReconnect {
 			if !v.Connected {
@@ -91,7 +97,7 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 			</form>
 		} else if v.Link == nil {
 			<p class="muted">
-				Pair this book with its Spotify audiobook to jump straight to where you paused listening.
+				Choose the audiobook edition you listen to.
 			</p>
 			<form
 				method="post"
@@ -114,60 +120,40 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 			<div id="spotify-search-results" aria-live="polite">
 				@spotifySearchResults(prefix, csrf, v)
 			</div>
-			<form
-				method="post"
-				action={ prefix + "books/" + v.BookID + "/spotify/link" }
-				hx-post={ prefix + "books/" + v.BookID + "/spotify/link" }
-				hx-target="#spotify-card"
-				hx-swap="outerHTML"
-				class="spotify-link-form"
-			>
-				<input type="hidden" name="csrf" value={ csrf }/>
-				<label for="spotify-link-url" class="visually-hidden">Or paste a Spotify audiobook link</label>
-				<input
-					type="text"
-					id="spotify-link-url"
-					name="spotify_url"
-					placeholder="Or paste a Spotify audiobook link…"
-					required
-					class="spotify-link-input"
-				/>
-				<button type="submit" class="btn">Link</button>
-			</form>
+			<details open?={ v.ErrMsg != "" || v.Searched && len(v.SearchResults)==0 }>
+				<summary>Paste a Spotify link</summary>
+				<form
+					method="post"
+					action={ prefix + "books/" + v.BookID + "/spotify/link" }
+					hx-post={ prefix + "books/" + v.BookID + "/spotify/link" }
+					hx-target="#spotify-card"
+					hx-swap="outerHTML"
+					hx-disabled-elt="#spotify-card button"
+					hx-sync="#spotify-card:drop"
+					class="spotify-link-form"
+				>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<label for="spotify-link-url" class="visually-hidden">Or paste a Spotify audiobook link</label>
+					<input
+						type="text"
+						id="spotify-link-url"
+						name="spotify_url"
+						placeholder="Spotify audiobook URL"
+						required
+						class="spotify-link-input"
+					/>
+					<button type="submit" class="btn">Link</button>
+				</form>
+			</details>
 		} else {
 			<p class="spotify-title">
 				<strong>{ v.Link.Title }</strong>
 				if v.Link.Authors != "" {
-					<span class="muted">— { v.Link.Authors }</span>
+					<span class="muted">{ v.Link.Authors }</span>
 				}
 			</p>
 			if v.Preview == nil {
 				@spotifyControls(prefix, csrf, v)
-				<details>
-					<summary>More options</summary>
-					<div class="spotify-actions">
-						<form
-							method="post"
-							action={ prefix + "books/" + v.BookID + "/spotify/preview" }
-							hx-post={ prefix + "books/" + v.BookID + "/spotify/preview" }
-							hx-target="#spotify-card"
-							hx-swap="outerHTML"
-						>
-							<input type="hidden" name="csrf" value={ csrf }/>
-							<button type="submit" class="btn primary">Resume from Spotify</button>
-						</form>
-						<form
-							method="post"
-							action={ prefix + "books/" + v.BookID + "/spotify/unlink" }
-							hx-post={ prefix + "books/" + v.BookID + "/spotify/unlink" }
-							hx-target="#spotify-card"
-							hx-swap="outerHTML"
-						>
-							<input type="hidden" name="csrf" value={ csrf }/>
-							<button type="submit" class="btn">Unlink</button>
-						</form>
-					</div>
-				</details>
 			} else {
 				@bookSpotifyPreviewBody(prefix, csrf, v)
 			}
@@ -177,7 +163,7 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 
 templ spotifySearchResults(prefix, csrf string, v BookSpotifyView) {
 	if v.ErrMsg != "" {
-		<p class="error">{ v.ErrMsg }</p>
+		<p class="error" role="alert">{ v.ErrMsg }</p>
 	} else if v.Searched {
 		if len(v.SearchResults) == 0 {
 			<p class="muted">No Spotify audiobooks matched "{ v.SearchQuery }". Try pasting a link below.</p>
@@ -190,12 +176,20 @@ templ spotifySearchResults(prefix, csrf string, v BookSpotifyView) {
 							if ab.Saved {
 								<span class="tag">Saved</span>
 							}
-							<div class="muted spotify-sub">{ ab.Description() }</div>
 							if ab.AuthorsText() != "" {
-								<span class="muted">— { ab.AuthorsText() }</span>
+								<div class="muted">{ ab.AuthorsText() }</div>
 							}
-							if ab.TotalChapters > 0 {
-								<div class="muted spotify-sub">{ fmt.Sprintf("%d chapters", ab.TotalChapters) }</div>
+							{{ description := ab.Description() }}
+							if description != "" || ab.TotalChapters > 0 {
+								<div class="muted spotify-sub">
+									{ description }
+									if ab.TotalChapters > 0 {
+										if description != "" {
+											·
+										}
+										{ plural(ab.TotalChapters, "chapter") }
+									}
+								</div>
 							}
 						</div>
 						<form
@@ -204,6 +198,8 @@ templ spotifySearchResults(prefix, csrf string, v BookSpotifyView) {
 							hx-post={ prefix + "books/" + v.BookID + "/spotify/link" }
 							hx-target="#spotify-card"
 							hx-swap="outerHTML"
+							hx-disabled-elt="#spotify-card button"
+							hx-sync="#spotify-card:drop"
 						>
 							<input type="hidden" name="csrf" value={ csrf }/>
 							<input type="hidden" name="spotify_url" value={ ab.ID }/>
@@ -229,12 +225,15 @@ templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {
 			hx-post={ prefix + "books/" + v.BookID + "/spotify/preview" }
 			hx-target="#spotify-card"
 			hx-swap="outerHTML"
+			hx-disabled-elt="#spotify-card button"
+			hx-sync="#spotify-card:drop"
 		>
 			<input type="hidden" name="csrf" value={ csrf }/>
 			<button type="submit" class="btn">Check again</button>
+			<a class="btn" href={ prefix + "books/" + v.BookID + "#spotify-card" }>Cancel</a>
 		</form>
 	} else if v.Preview.AlignError != nil || !hasAnyMappedCandidate(v.Preview) {
-		<p class="error">
+		<p class="error" role="alert">
 			if v.Preview.AlignError != nil {
 				Could not align Spotify's chapters with this ebook's table of contents
 				if reason := spotifyAlignReason(v.Preview.AlignError); reason != "" {
@@ -263,11 +262,13 @@ templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {
 					hx-post={ prefix + "books/" + v.BookID + "/spotify/preview" }
 					hx-target="#spotify-card"
 					hx-swap="outerHTML"
+					hx-disabled-elt="#spotify-card button"
+					hx-sync="#spotify-card:drop"
 				>
 					<input type="hidden" name="csrf" value={ csrf }/>
 					<input type="hidden" name="linear" value="1"/>
 					<label class="spotify-choice" for="spotify-confirm-whole-book">
-						<input type="checkbox" id="spotify-confirm-whole-book" name="confirm_whole_book" value="1"/>
+						<input type="checkbox" id="spotify-confirm-whole-book" name="confirm_whole_book" value="1" required/>
 						<span>This audiobook covers the whole book</span>
 					</label>
 					<button type="submit" class="btn primary">Estimate across whole book</button>
@@ -279,19 +280,25 @@ templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {
 				hx-post={ prefix + "books/" + v.BookID + "/spotify/preview" }
 				hx-target="#spotify-card"
 				hx-swap="outerHTML"
+				hx-disabled-elt="#spotify-card button"
+				hx-sync="#spotify-card:drop"
 			>
 				<input type="hidden" name="csrf" value={ csrf }/>
 				<button type="submit" class="btn">Check again</button>
+				<a class="btn" href={ prefix + "books/" + v.BookID + "#spotify-card" }>Cancel</a>
 			</form>
 			<form
 				method="post"
 				action={ prefix + "books/" + v.BookID + "/spotify/unlink" }
+				hx-confirm="Unlink this audiobook and delete its alignment corrections?"
 				hx-post={ prefix + "books/" + v.BookID + "/spotify/unlink" }
 				hx-target="#spotify-card"
 				hx-swap="outerHTML"
+				hx-disabled-elt="#spotify-card button"
+				hx-sync="#spotify-card:drop"
 			>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<button type="submit" class="btn">Unlink</button>
+				<button type="submit" class="btn danger">Unlink audiobook</button>
 			</form>
 		</div>
 	} else {
@@ -301,6 +308,8 @@ templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {
 			hx-post={ prefix + "books/" + v.BookID + "/spotify/apply" }
 			hx-target="#spotify-card"
 			hx-swap="outerHTML"
+			hx-disabled-elt="#spotify-card button"
+			hx-sync="#spotify-card:drop"
 		>
 			<input type="hidden" name="csrf" value={ csrf }/>
 			<input type="hidden" name="preview_token" value={ v.PreviewToken }/>
@@ -374,14 +383,14 @@ templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {
 			<div class="spotify-actions">
 				<button type="submit" name="open_reader" value="1" class="btn primary">Move &amp; Read</button>
 				<button type="submit" name="open_reader" value="0" class="btn">Move only</button>
-				<a class="btn" href={ prefix + "books/" + v.BookID }>Cancel</a>
+				<a class="btn" href={ prefix + "books/" + v.BookID + "#spotify-card" }>Cancel</a>
 			</div>
 		</form>
 	}
 }
 
 templ spotifyForm(prefix, csrf string, v BookSpotifyView) {
-	<form method="post" class="spotify-actions" action={ prefix + "books/" + v.BookID + "/spotify/action" } hx-post={ prefix + "books/" + v.BookID + "/spotify/action" } hx-target="#spotify-card" hx-swap="outerHTML">
+	<form method="post" class="spotify-actions" action={ prefix + "books/" + v.BookID + "/spotify/action" } hx-post={ prefix + "books/" + v.BookID + "/spotify/action" } hx-target="#spotify-card" hx-swap="outerHTML" hx-disabled-elt="#spotify-card button" hx-sync="#spotify-card:drop">
 		<input type="hidden" name="csrf" value={ csrf }/>
 		<input type="hidden" name="checked" value={ v.Status.Checked }/>
 		<input type="hidden" name="reading" value={ strconv.FormatFloat(v.Status.Reading, 'g', -1, 64) }/>
@@ -391,69 +400,130 @@ templ spotifyForm(prefix, csrf string, v BookSpotifyView) {
 
 templ spotifyControls(prefix, csrf string, v BookSpotifyView) {
 	{{ st := v.Status }}
-	if v.Fallback!=nil {
+	if v.Fallback != nil {
 		<p><a class="btn primary" href={ v.Fallback.URL }>Open Spotify</a> { v.Fallback.Name } · { fmtSpotifyMs(v.Fallback.Offset) }</p>
 		<p class="muted">Activate a device and retry, or seek to this time.</p>
 	}
-	if st.Problem!="" {
-		<p class="error">{ st.Problem }</p>
+	if st.Problem != "" {
+		<p class="error" role="alert">{ st.Problem }</p>
 	}
-	<p>
-		Reading { pct(st.Reading) }
-		if st.Target != nil {
-			<span class="muted">≈ { st.Target.Name } · { fmtSpotifyMs(st.Target.Offset) }</span>
-		}
-	</p>
-	if st.Listening != nil {
-		<p>Listening { pct(float64(st.Listening.Absolute)/float64(st.Total)) } · { st.Listening.Name } · { fmtSpotifyMs(st.Listening.Offset) }</p>
-		@progressBar("bar", float64(st.Listening.Absolute)/float64(st.Total))
-	}
-	if len(st.Checked) >= 16 {
-		<p class="muted spotify-sub">Checked { st.Checked[:16] } UTC</p>
-	}
-	@spotifyForm(prefix, csrf, v) {
-		<button class="btn primary" name="action" value="resume">Resume in Spotify</button>
-		<button class="btn" name="action" value="sync">Sync now</button>
-		<button class="btn" name="action" value="check">Align current positions</button>
-	}
-	if v.Align {
-		<p>Match the reading position above to the paused audio or choose a time.</p>
-		@spotifyForm(prefix, csrf, v) {
-			<select name="chapter" aria-label="Audiobook chapter">
-				if st.Listening != nil {
-					<option value="">Current position</option>
-				}
-				for _,ch:=range st.Chapters {
-					<option value={ ch.ID }>{ ch.Name } · { fmtSpotifyMs(ch.DurationMs) }</option>
-				}
-			</select>
-			<input name="time" placeholder="m:ss" value="0:00" aria-label="Time in selected chapter (minutes:seconds)"/>
-			<button class="btn primary" name="action" value="align">Save alignment</button>
-		}
-	}
-	if st.Listening != nil&&st.Target!=nil&&st.Listening.Absolute>st.TextToAudio(st.Reading) {
-		@spotifyForm(prefix, csrf, v) {
-			<button class="btn" name="action" value="resume-reading">Play from EPUB instead</button>
-		}
-	}
-	if st.Listening != nil&&st.AudioToText(st.Listening.Absolute)<st.Reading {
-		@spotifyForm(prefix, csrf, v) {
-			<button class="btn" name="action" value="import">Move reading back to { pct(st.AudioToText(st.Listening.Absolute)) }</button>
-		}
-	}
-	if len(st.Anchors)>0 {
-		<details>
-			<summary>Corrections ({ strconv.Itoa(len(st.Anchors)) })</summary>
-			for i,a:=range st.Anchors {
-				@spotifyForm(prefix, csrf, v) {
-					<input type="hidden" name="index" value={ strconv.Itoa(i) }/>
-					<span>{ pct(a.Text) } → { fmtSpotifyMs(a.Audio) }</span>
-					<button class="btn" name="action" value="delete">Remove</button>
-				}
+	{{ reading := st.ReadingPlace() }}
+	{{ ahead := st.Listening != nil && reading != nil && st.Listening.Absolute > reading.Absolute }}
+	{{ aligned := st.Listening != nil && reading != nil && st.Listening.Absolute/1000 == reading.Absolute/1000 }}
+	<div class="spotify-progress">
+		if !aligned {
+			<div class="spotify-position"><strong>EPUB</strong><span>{ pctProgression(st.Reading) }</span></div>
+			<div class="bar" aria-hidden="true"><span class={ pctClass(st.Reading) }></span></div>
+			if reading != nil {
+				<div class="muted">≈ { reading.Name } · { fmtSpotifyMs(reading.Offset) }</div>
 			}
+		}
+		if st.Listening != nil && st.Total > 0 {
+			{{ listened := float64(st.Listening.Absolute) / float64(st.Total) }}
+			<div class="spotify-position"><strong>{ st.Listening.Name } · { fmtSpotifyMs(st.Listening.Offset) }</strong><span>{ pctProgression(listened) }</span></div>
+			<div class="bar" aria-hidden="true"><span class={ pctClass(listened) }></span></div>
+			if aligned {
+				<div class="muted">EPUB and audio aligned · { pctProgression(st.Reading) } read</div>
+			} else {
+				<div class="muted">Listened on Spotify</div>
+			}
+		}
+		if len(st.Checked) >= 16 {
+			<div class="muted spotify-sub">Checked { spotifyChecked(st.Checked) } UTC</div>
+		}
+	</div>
+	if v.Align {
+		<p>Match { pctProgression(st.Reading) } of the EPUB to the same passage in Spotify.</p>
+		if st.Listening != nil {
 			@spotifyForm(prefix, csrf, v) {
-				<button name="action" class="btn" value="reset">Reset alignment</button>
+				<button class="btn primary" name="action" value="align">Use paused position · { fmtSpotifyMs(st.Listening.Offset) }</button>
+			}
+		}
+		<details open?={ st.Listening == nil }>
+			<summary>Choose a chapter and time</summary>
+			@spotifyForm(prefix, csrf, v) {
+				<label>
+					Chapter
+					<select name="chapter" required>
+						for _, ch := range st.Chapters {
+							<option value={ ch.ID }>{ ch.Name } · { fmtSpotifyMs(ch.DurationMs) }</option>
+						}
+					</select>
+				</label>
+				<label>Time (m:ss)<input name="time" value="0:00" required pattern="([0-9]+:)?[0-9]+:[0-5][0-9]"/></label>
+				<button class="btn" name="action" value="align">Save alignment</button>
 			}
 		</details>
+		<a class="btn" href={ prefix + "books/" + v.BookID + "#spotify-card" }>Cancel</a>
+	} else {
+		if ahead && !aligned {
+			<p>Audio is ahead. Spotify will resume from your listening position.</p>
+		}
+		<div class="spotify-toolbar">
+			@spotifyForm(prefix, csrf, v) {
+				<button class={ "btn", templ.KV("primary", v.Fallback == nil) } name="action" value="resume">Resume in Spotify</button>
+			}
+			<details class="spotify-options">
+				<summary>Options</summary>
+				@spotifyForm(prefix, csrf, v) {
+					<button class="btn" name="action" value="sync">Sync now</button>
+					<button class="btn" name="action" value="check">Align positions</button>
+				}
+				if ahead && !aligned {
+					@spotifyForm(prefix, csrf, v) {
+						<button class="btn" name="action" value="resume-reading">Play from EPUB instead</button>
+					}
+				}
+				if !aligned && st.Listening != nil && st.AudioToText(st.Listening.Absolute) < st.Reading {
+					@spotifyForm(prefix, csrf, v) {
+						<button class="btn" name="action" value="import">Move reading back to { pct(st.AudioToText(st.Listening.Absolute)) }</button>
+					}
+				}
+				if len(st.Anchors) > 0 {
+					<details>
+						<summary>Corrections ({ strconv.Itoa(len(st.Anchors)) })</summary>
+						for i, a := range st.Anchors {
+							@spotifyForm(prefix, csrf, v) {
+								<input type="hidden" name="index" value={ strconv.Itoa(i) }/>
+								<span>{ pct(a.Text) } → { fmtSpotifyMs(a.Audio) }</span>
+								<button class="btn" name="action" value="delete">Remove</button>
+							}
+						}
+						<form method="post" action={ prefix + "books/" + v.BookID + "/spotify/action" } hx-confirm="Delete all alignment corrections for this book?" hx-post={ prefix + "books/" + v.BookID + "/spotify/action" } hx-target="#spotify-card" hx-swap="outerHTML" hx-disabled-elt="#spotify-card button" hx-sync="#spotify-card:drop">
+							<input type="hidden" name="csrf" value={ csrf }/>
+							<input type="hidden" name="checked" value={ st.Checked }/>
+							<button name="action" class="btn danger" value="reset">Reset alignment</button>
+						</form>
+					</details>
+				}
+				<div class="spotify-actions">
+					<form
+						method="post"
+						action={ prefix + "books/" + v.BookID + "/spotify/preview" }
+						hx-post={ prefix + "books/" + v.BookID + "/spotify/preview" }
+						hx-target="#spotify-card"
+						hx-swap="outerHTML"
+						hx-disabled-elt="#spotify-card button"
+						hx-sync="#spotify-card:drop"
+					>
+						<input type="hidden" name="csrf" value={ csrf }/>
+						<button type="submit" class="btn">Preview EPUB position from audio</button>
+					</form>
+					<form
+						method="post"
+						action={ prefix + "books/" + v.BookID + "/spotify/unlink" }
+						hx-confirm="Unlink this audiobook and delete its alignment corrections?"
+						hx-post={ prefix + "books/" + v.BookID + "/spotify/unlink" }
+						hx-target="#spotify-card"
+						hx-swap="outerHTML"
+						hx-disabled-elt="#spotify-card button"
+						hx-sync="#spotify-card:drop"
+					>
+						<input type="hidden" name="csrf" value={ csrf }/>
+						<button type="submit" class="btn danger">Unlink audiobook</button>
+					</form>
+				</div>
+			</details>
+		</div>
 	}
 }

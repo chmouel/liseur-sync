@@ -40,7 +40,7 @@ type audiobookGroup struct {
 
 type audiobookPageView struct {
 	Total                         int
-	Problem                       string
+	Problem, Notice               string
 	Groups                        []audiobookGroup
 	Tabs                          []audiobookFilterTab
 	Filter, Search, ItemID, Query string
@@ -85,6 +85,7 @@ func (s *Server) handleAudiobookshelf(w http.ResponseWriter, r *http.Request, a 
 	params := r.URL.Query()
 	v := audiobookPageView{
 		Filter: normalizeAudiobookFilter(params.Get("state")),
+		Notice: params.Get("notice"),
 		Search: strings.TrimSpace(params.Get("audio")),
 		ItemID: params.Get("item_id"),
 		Query:  strings.TrimSpace(params.Get("q")),
@@ -318,7 +319,11 @@ func (s *Server) handleAudiobookMutation(w http.ResponseWriter, r *http.Request,
 	var status int
 	switch {
 	case err == nil:
-		redirectRel(w, relPrefix(r.URL.Path)+v.url(v.ItemID, ""), http.StatusSeeOther)
+		notice := map[string]string{
+			"link": "Ebook linked.", "confirm": "Chapter sync confirmed.",
+			"linear": "Percentage sync enabled.", "unlink": "Ebook unlinked.",
+		}[r.FormValue("action")]
+		s.redirectWithFlash(w, r, v.url(v.ItemID, ""), notice, "")
 		return
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, audiobookshelf.ErrNotFound):
 		status, v.Problem = http.StatusNotFound, "The ebook or recording is no longer available."

@@ -117,6 +117,11 @@ func Cached(link store.SpotifyBookLink, sha string, p float64) Status {
 	return Status{Snapshot: st, Reading: p, Target: st.at(st.TextToAudio(p))}
 }
 
+// ReadingPlace is the EPUB position in audio, even when Resume chose a later Spotify bookmark.
+func (s Status) ReadingPlace() *Place {
+	return s.at(s.TextToAudio(s.Reading))
+}
+
 func (s Snapshot) at(ms int64) *Place {
 	var start int64
 	for i, ch := range s.Chapters {
@@ -360,7 +365,7 @@ func (s *Service) Run(ctx context.Context, user, bookID string, cmd Command) (St
 				}
 			}
 		}
-		st.Target = st.at(st.TextToAudio(st.Reading))
+		st.Target = st.ReadingPlace()
 		if strings.HasPrefix(cmd.Action, "resume") {
 			if cmd.Action == "resume" && st.Listening != nil && st.Listening.Absolute > st.Target.Absolute {
 				st.Target = st.Listening
@@ -374,7 +379,7 @@ func (s *Service) Run(ctx context.Context, user, bookID string, cmd Command) (St
 	default:
 		return st, ErrAction
 	}
-	st.Target = st.at(st.TextToAudio(st.Reading))
+	st.Target = st.ReadingPlace()
 	return st, save()
 }
 

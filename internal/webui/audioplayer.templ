@@ -43,15 +43,15 @@ templ audioPlayer(v audioPlayerView) {
 					<span id="reader-audio-chapter" class="reader-audio-chapter">Audiobook</span>
 					<span class="reader-audio-times"><span id="reader-audio-current">0:00</span><span class="reader-audio-total">&nbsp;/&nbsp;<span id="reader-audio-duration">{ audioClock(v.Seconds) }</span></span></span>
 				</div>
-				<button type="button" class="reader-audio-btn reader-audio-size-btn" data-audio-size aria-label="Expand audiobook player" aria-expanded="false" aria-controls="reader-audio-details" title="Expand player">
-					<svg class="reader-audio-expand-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-						<path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"></path>
-					</svg>
-					<svg class="reader-audio-collapse-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-						<path d="M8 3v5H3M16 3v5h5M3 16h5v5M21 16h-5v5"></path>
-					</svg>
-				</button>
 				if !v.Inline {
+					<button type="button" class="reader-audio-btn reader-audio-size-btn" data-audio-size aria-label="Expand audiobook player" aria-expanded="false" aria-controls="reader-audio-details" title="Expand player">
+						<svg class="reader-audio-expand-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"></path>
+						</svg>
+						<svg class="reader-audio-collapse-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M8 3v5H3M16 3v5h5M3 16h5v5M21 16h-5v5"></path>
+						</svg>
+					</button>
 					<button type="button" id="reader-audio-close" class="reader-audio-btn" title="Close audiobook player" aria-label="Close audiobook player">
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 							<path d="m6 6 12 12M18 6 6 18"></path>
@@ -121,7 +121,15 @@ templ audioPlayer(v audioPlayerView) {
 					<button type="button" id="reader-audio-to-audio" class="reader-audio-text-btn" title="Jump page to current audio timestamp">Locate in text</button>
 				</div>
 			}
-			<span id="reader-audio-stt-status" class="reader-audio-stt-status" role="status" aria-live="off" aria-atomic="true"></span>
+			<span
+				id="reader-audio-stt-status"
+				class="reader-audio-stt-status"
+				role="status"
+				if !v.Inline {
+					aria-live="off"
+				}
+				aria-atomic="true"
+			></span>
 			if !v.Inline {
 				<div class="reader-audio-position" aria-label="Player position">
 					<span class="reader-audio-position-label">Position</span>

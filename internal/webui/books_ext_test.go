@@ -345,7 +345,7 @@ func TestBookReadingStatusCanBeToggled(t *testing.T) {
 	}
 
 	resp, page := f.get(t, "/ui/books/"+bookID, f.cookie)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "Mark read") || !strings.Contains(page, ">Unread<") {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, `value="read"`) || !strings.Contains(page, ">Unread<") {
 		t.Fatalf("new book should offer mark read: status=%d page=%s", resp.StatusCode, page)
 	}
 	resp = f.postForm(t, "/ui/books/"+bookID+"/reading-status", f.cookie, url.Values{
@@ -366,7 +366,7 @@ func TestBookReadingStatusCanBeToggled(t *testing.T) {
 		t.Fatalf("mark read moved the position: ops=%+v err=%v", ops, err)
 	}
 	_, page = f.get(t, "/ui/books/"+bookID, f.cookie)
-	if !strings.Contains(page, "Mark unread") || !strings.Contains(page, ">Finished<") {
+	if !strings.Contains(page, `value="unread"`) || !strings.Contains(page, ">Finished<") {
 		t.Fatalf("read book should offer mark unread: %s", page)
 	}
 
@@ -384,7 +384,7 @@ func TestBookReadingStatusCanBeToggled(t *testing.T) {
 		t.Fatalf("mark unread reset: ops=%+v err=%v", ops, err)
 	}
 	_, page = f.get(t, "/ui/books/"+bookID, f.cookie)
-	if !strings.Contains(page, "Mark read") || !strings.Contains(page, ">Unread<") {
+	if !strings.Contains(page, `value="read"`) || !strings.Contains(page, ">Unread<") {
 		t.Fatalf("unread book should offer mark read: %s", page)
 	}
 }

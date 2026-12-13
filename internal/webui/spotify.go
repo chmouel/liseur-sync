@@ -597,12 +597,12 @@ func (s *Server) handleBookSpotifyApply(
 	previewToken := strings.TrimSpace(r.FormValue("preview_token"))
 	cached, ok := s.spotifyMem.getPreview(previewToken)
 	if !ok || cached.SessionID != a.ID || cached.UserID != u.ID || cached.BookID != bookID || cached.AudiobookID != link.SpotifyAudiobookID {
-		v.ErrMsg = "That Spotify preview expired. Click Sync from Spotify to fetch your latest position."
+		v.ErrMsg = "That Spotify preview expired. Choose Options → Preview EPUB position from audio to fetch your latest position."
 		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
 	if cached.EditionSHA != book.ContentSHA256 {
-		v.ErrMsg = "This ebook changed since the preview was calculated. Click Sync from Spotify to try again."
+		v.ErrMsg = "This ebook changed since the preview was calculated. Choose Options → Preview EPUB position from audio to try again."
 		s.renderBookSpotifyCard(w, r, a, u, *v)
 		return
 	}
@@ -761,6 +761,10 @@ func applySpotifyError(v *BookSpotifyView, err error) {
 	}
 }
 
+func spotifyChecked(value string) string {
+	return strings.Replace(value[:16], "T", " ", 1)
+}
+
 func fmtSpotifyMs(ms int64) string {
 	if ms < 0 {
 		ms = 0
@@ -850,6 +854,9 @@ func (s *Server) handleSpotifyAction(w http.ResponseWriter, r *http.Request, a s
 			return
 		}
 		cmd.Reading = &p
+		if cmd.Chapter == "" && r.FormValue("time") != "" {
+			err = spotify.ErrAction
+		}
 		if cmd.Chapter != "" {
 			parts := strings.Split(r.FormValue("time"), ":")
 			if len(parts) < 2 || len(parts) > 3 {

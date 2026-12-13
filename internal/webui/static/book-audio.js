@@ -100,8 +100,6 @@ function player(section) {
   const bookID = section.dataset.bookAudio;
   const $ = (id) => section.querySelector("#" + id);
   const panel = $("reader-audio-bar");
-  const details = $("reader-audio-details");
-  const sizeButton = panel.querySelector("[data-audio-size]");
   const playButton = $("reader-audio-play");
   const chapterLabel = $("reader-audio-chapter");
   const currentLabel = $("reader-audio-current");
@@ -456,23 +454,6 @@ function player(section) {
   };
   audio.addEventListener("play", () => showPlaying(true));
   audio.addEventListener("pause", () => showPlaying(false));
-
-  // The same size toggle as the reader's panel, without its placement.
-  if (sizeButton && details) {
-    const renderSize = (size) => {
-      panel.dataset.audioSize = size;
-      details.hidden = size === "mini";
-      sizeButton.setAttribute("aria-expanded", String(!details.hidden));
-      sizeButton.setAttribute("aria-label", details.hidden ? "Expand audiobook player" : "Minimize audiobook player");
-      sizeButton.title = details.hidden ? "Expand player" : "Minimize player";
-    };
-    sizeButton.addEventListener("click", () => {
-      const size = panel.dataset.audioSize === "mini" ? "expanded" : "mini";
-      if (size === "mini" && details.contains(document.activeElement)) sizeButton.focus();
-      renderSize(size);
-    });
-    renderSize(panel.dataset.audioSize || "mini");
-  }
 
   const scrubber = seekScrubber(seek, {
     onScrub: (target) => {

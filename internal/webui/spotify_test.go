@@ -322,11 +322,11 @@ func TestSpotifyOAuthAndResumeFlow(t *testing.T) {
 	status, _, linkHTML := postHTMX("/ui/books/"+bookID+"/spotify/link", url.Values{
 		"csrf": {csrf}, "spotify_url": {"https://open.spotify.com/audiobook/" + abID + "?si=xyz"},
 	})
-	if status != 200 || !strings.Contains(linkHTML, "Resume from Spotify") {
+	if status != 200 || !strings.Contains(linkHTML, "Preview EPUB position from audio") {
 		t.Fatalf("link = %d, body=%s", status, linkHTML)
 	}
 
-	// Alice previews Resume from Spotify.
+	// Alice previews Preview EPUB position from audio.
 	status, _, prevHTML := postHTMX("/ui/books/"+bookID+"/spotify/preview", url.Values{"csrf": {csrf}})
 	if status != 200 || !strings.Contains(prevHTML, "Chapitre 2") || !strings.Contains(prevHTML, "50%") {
 		t.Fatalf("preview = %d, body=%s", status, prevHTML)
@@ -418,7 +418,7 @@ func (e *spotifyTestSession) link(t *testing.T) {
 	t.Helper()
 	status, _, body := e.post(t, "/ui/books/"+e.bookID+"/spotify/link",
 		url.Values{"spotify_url": {spotifyTestAudiobookID}}, true)
-	if status != http.StatusOK || !strings.Contains(body, "Resume from Spotify") {
+	if status != http.StatusOK || !strings.Contains(body, "Preview EPUB position from audio") {
 		t.Fatalf("link = %d, body=%s", status, body)
 	}
 }
@@ -644,6 +644,12 @@ func TestSpotifySwitchAndAlign(t *testing.T) {
 	if st.Reading != .5 {
 		t.Fatal(st)
 	}
+	code, _, body := e.post(t, "/ui/books/"+e.bookID+"/spotify/action", url.Values{
+		"action": {"align"}, "checked": {st.Checked}, "reading": {"0.5"}, "time": {"1:15"},
+	}, true)
+	if code != 200 || !strings.Contains(body, "Check the chapter and timestamp.") || len(run("status").Anchors) != 0 {
+		t.Fatal("a time without a chapter must not silently align to the paused position")
+	}
 	post("align", url.Values{"checked": {st.Checked}, "reading": {"0.5"}, "chapter": {"c2"}, "time": {"1:15"}})
 	if st = run("status"); st.Target.Offset != 75000 || len(st.Anchors) != 1 {
 		t.Fatal(st)
@@ -697,4 +703,9 @@ func TestSpotifyRefreshPreservesAnEPUBRewind(t *testing.T) {
 	if err != nil || st.Updated || st.Reading != .2 || e.opCount(t) != 3 {
 		t.Fatalf("refresh after rewind = %+v, %v", st, err)
 	}
+	code, _, body := e.post(t, "/ui/books/"+e.bookID+"/spotify/action", url.Values{"action": {"resume"}}, true)
+	if code != 200 || !strings.Contains(body, "Audio is ahead") || strings.Contains(body, "EPUB and audio aligned") {
+		t.Fatal("resuming the later audio bookmark must preserve the separate EPUB position")
+	}
+
 }

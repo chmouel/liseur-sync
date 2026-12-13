@@ -160,7 +160,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 				} else if b.Status == reading.StatusReading && b.Progression == nil {
 					<span class="tag reading">Reading</span>
 				} else if b.Status == reading.StatusReading && b.Progression != nil {
-					<span class="tag reading">Reading { pct(*b.Progression) }</span>
+					<span class="tag reading">Reading { pctProgression(*b.Progression) }</span>
 					@progressBar("bar", *b.Progression)
 				} else {
 					<span class="tag">Unread</span>
@@ -181,11 +181,10 @@ templ bookBody(prefix, csrf string, b BookView) {
 				}
 				if b.Spotify != nil && b.Spotify.Link != nil {
 					<a class="btn listen-btn" href="#spotify-card">
-						<span aria-hidden="true">@uiIcon("Audiobookshelf")</span>
+						@spotifyIcon()
 						Spotify
 					</a>
 				}
-				@markBookButton(prefix, csrf, b.ID, b.Status == reading.StatusFinished)
 				if b.Present {
 					<a class="btn" href={ prefix + "books/" + b.ID + "/download" }>Download</a>
 					if b.Offline {
@@ -204,7 +203,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 					<input type="hidden" name="csrf" value={ csrf }/>
 					<label>
 						<span>Reading status</span>
-						<select name="status">
+						<select id="book-reading-status" name="status">
 							<option value="automatic" selected?={ b.Choice == "" || b.Choice == "automatic" }>Automatic</option>
 							<option value="want_to_read" selected?={ b.Choice == "want_to_read" }>Want to read</option>
 							<option value="reading" selected?={ b.Choice == "reading" }>Reading</option>
@@ -214,7 +213,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 							<option value="unread" selected?={ b.Choice == "unread" }>Unread (reset position)</option>
 						</select>
 					</label>
-					<button class="btn" type="submit">Set status</button>
+					<noscript><button class="btn" type="submit">Set status</button></noscript>
 				</form>
 			</div>
 			<div class="book-meta">
@@ -448,26 +447,28 @@ templ bookListen(prefix, csrf string, b BookView) {
 				<p class="muted">
 					This audiobook is attached, but its chapters could not be
 					lined up with the book's text, so it cannot follow your
-					reading position.
+					reading position. Check that the chapter titles match this edition.
 				</p>
 			}
 		} else {
-			<p class="muted">
-				Add an .m4b audiobook of this book. It is saved with the book in
-				its folder, and you can listen from here or from the reader.
-			</p>
-			<form
-				class="upload audiobook-upload"
-				method="post"
-				enctype="multipart/form-data"
-				action={ prefix + "books/" + b.ID + "/audiobook?csrf=" + csrf }
-				data-audiobook-upload
-			>
-				<input type="file" name="file" accept=".m4b,audio/mp4,audio/x-m4b" required/>
-				<button class="btn" type="submit">Upload audiobook</button>
-				<progress max="100" value="0" hidden data-upload-progress></progress>
-				<span class="uploadstatus muted" role="status"></span>
-			</form>
+			<details class="audio-add">
+				<summary>Add .m4b file</summary>
+				<p class="muted">
+					The file is saved in this book’s folder. Listen here or in the reader.
+				</p>
+				<form
+					class="upload audiobook-upload"
+					method="post"
+					enctype="multipart/form-data"
+					action={ prefix + "books/" + b.ID + "/audiobook?csrf=" + csrf }
+					data-audiobook-upload
+				>
+					<input type="file" aria-label="Audiobook file" name="file" accept=".m4b,audio/mp4,audio/x-m4b" required/>
+					<button class="btn" type="submit">Upload audiobook</button>
+					<progress max="100" value="0" hidden data-upload-progress></progress>
+					<span class="uploadstatus muted" role="status"></span>
+				</form>
+			</details>
 			<script type="module" src={ prefix + "static/book-audio.js" }></script>
 		}
 	</section>
@@ -480,17 +481,6 @@ templ markBookForm(prefix, csrf, bookID string, finished bool) {
 			<button class="linkish" type="submit" name="status" value="unread">Mark unread</button>
 		} else {
 			<button class="linkish" type="submit" name="status" value="read">Mark read</button>
-		}
-	</form>
-}
-
-templ markBookButton(prefix, csrf, bookID string, finished bool) {
-	<form class="reading-status" method="post" action={ prefix + "books/" + bookID + "/reading-status" }>
-		<input type="hidden" name="csrf" value={ csrf }/>
-		if finished {
-			<button class="btn" type="submit" name="status" value="unread">Mark unread</button>
-		} else {
-			<button class="btn" type="submit" name="status" value="read">Mark read</button>
 		}
 	</form>
 }
