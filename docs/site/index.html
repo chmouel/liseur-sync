@@ -16,10 +16,11 @@
     <a class="brand" href="./"><img src="img/icon.svg" width="28" height="28" alt="">Liseur<small>sync</small></a>
     <nav aria-label="Page sections">
       <a href="#what">What it does</a>
+      <a href="#integrations">Integrations</a>
       <a href="liseur/">Android</a>
       <a href="koreader/">KOReader</a>
       <a href="crosspoint/">CrossPoint</a>
-      <a href="ipad/">iPad</a>
+      <a href="spotify/">Spotify</a>
       <a href="assistants/">Assistants</a>
     </nav>
   </div>
@@ -33,10 +34,7 @@
       <p class="lede">One Go binary and a SQLite file, using about 50&nbsp;MB of memory when idle. It still serves your EPUBs and audiobooks, reads them in the browser, keeps your position in step across devices and records how long you read.</p>
       <div class="actions">
         <a class="button" href="#install"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14"/></svg>Install it</a>
-        <a class="button ghost" href="liseur/"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>Android app</a>
-        <a class="button ghost" href="koreader/"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="2.5" width="14" height="19" rx="2"/><path d="M8.5 7.5h7M8.5 11h7M8.5 14.5h4"/></svg>KOReader</a>
-        <a class="button ghost" href="crosspoint/"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="2.5" width="13" height="19" rx="1.5"/><path d="M8.5 6.5h7v9h-7zM9.5 18.5h5"/></svg>CrossPoint</a>
-        <a class="button ghost" href="ipad/"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>iPad</a>
+        <a class="button ghost" href="#integrations">Explore integrations</a>
       </div>
       <p class="hero-note">Self-hosted and MIT licensed. It is the server behind <a href="liseur/">Liseur</a>, an Android reading app.</p>
     </div>
@@ -65,7 +63,7 @@
       </article>
       <article>
         <h3>Plays audiobooks beside the books</h3>
-        <p>An <code>.m4b</code> next to its EPUB gets a player in the reader, and the page follows the narration. You can also follow Audiobookshelf or pull your spot from a Spotify audiobook.</p>
+        <p>An <code>.m4b</code> next to its EPUB gets a player in the reader, and the page follows the narration. You can also follow Audiobookshelf or <a href="spotify/">resume from a Spotify audiobook</a>.</p>
       </article>
       <article>
         <h3>Counts your reading</h3>
@@ -79,51 +77,75 @@
   </div>
 </section>
 
-<section class="block" id="clients" aria-labelledby="clients-title">
-  <div class="wrap">
-    <h2 id="clients-title" class="prose">Where you can read</h2>
-    <p class="prose">Every device sends its position in its own way. The server keeps them together.</p>
-    <table class="clients">
-      <tr>
-        <th scope="row">Liseur for Android</th>
-        <td>The main app LiseurSync supports. It syncs positions, highlights, statistics and uploads, and connects with your username and password. <a href="liseur/">See how it connects</a>.</td>
-      </tr>
-      <tr>
-        <th scope="row">KOReader</th>
-        <td>Progress sync for your position and OPDS for the library, both built into KOReader, plus the KoInsight plugin for reading time. One download from the server sets up all three. <a href="koreader/">See the setup guide</a>.</td>
-      </tr>
-      <tr>
-        <th scope="row">CrossPoint on an Xteink</th>
-        <td>Keeps your place in step with your other devices and can send your reading time. <a href="crosspoint/">Read the guide</a>.</td>
-      </tr>
-      <tr>
-        <th scope="row">Your browser</th>
-        <td>The built-in reader, with offline reading once it is installed as an app. <a href="ipad/">Install it on an iPad</a>.</td>
-      </tr>
-      <tr>
-        <th scope="row">Any OPDS app</th>
-        <td>Browse and download your books from apps such as Readest, Moon+ Reader, KyBook or Thorium.</td>
-      </tr>
-      <tr>
-        <th scope="row">ChatGPT and other assistants</th>
-        <td>Ask about your books, your progress and your highlights with the read-only access you choose. <a href="assistants/">See what you can ask</a>.</td>
-      </tr>
-    </table>
-  </div>
-</section>
-
-<section class="band" aria-labelledby="band-title">
-  <div class="wrap">
-    <div>
-      <h2 id="band-title">Easy KOReader setup</h2>
-      <p>Download one setup from your server, copy its plugin folder into KOReader's <code>plugins</code> folder and start KOReader. Your library, your reading position and your reading time are connected, and you never type a password on the e-reader.</p>
-      <p>The guide has a screenshot for every step.</p>
-      <a class="button" href="koreader/">Open the setup guide</a>
+<section class="integrations" id="integrations" aria-labelledby="integrations-title">
+  <div class="wrap" id="clients">
+    <h2 id="integrations-title">Integrations</h2>
+    <div class="integration-groups">
+      <div>
+        <h3>Reading apps and devices</h3>
+        <ul>
+          <li><a href="liseur/">
+            <img src="img/integrations/liseur.png" width="36" height="36" alt="" loading="lazy">
+            <span><strong>Liseur for Android</strong>Sync your library, reading position, highlights and notes.</span>
+          </a></li>
+          <li><a href="koreader/">
+            <img src="img/integrations/koreader.png" width="36" height="36" alt="" loading="lazy">
+            <span><strong>KOReader</strong>Set up the catalog, progress and reading time with one download.</span>
+          </a></li>
+          <li><a href="crosspoint/">
+            <img src="img/integrations/crosspoint.png" width="36" height="36" alt="" loading="lazy">
+            <span><strong>CrossPoint</strong>Pair an Xteink reader and send your progress and reading time.</span>
+          </a></li>
+          <li><a href="ipad/">
+            <img src="img/icon.svg" width="36" height="36" alt="" loading="lazy">
+            <span><strong>Web reader</strong>Read offline in your browser or install the reader on an iPad.</span>
+          </a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Books and audio</h3>
+        <ul>
+          <li><a href="spotify/">
+            <img src="img/integrations/spotify.svg" width="36" height="36" alt="" loading="lazy">
+            <span><strong>Spotify</strong>Switch between an EPUB and its audiobook without losing your place.</span>
+          </a></li>
+          <li><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#following-an-audiobook-on-audiobookshelf">
+            <img src="img/integrations/audiobookshelf.png" width="36" height="36" alt="" loading="lazy">
+            <span><strong>Audiobookshelf</strong>Link recordings to ebooks and sync positions in both directions.</span>
+          </a></li>
+          <li><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#calibre-folders">
+            <img src="img/integrations/calibre.png" width="36" height="36" alt="" loading="lazy">
+            <span><strong>Calibre</strong>Browse books from an existing Calibre library in place.</span>
+          </a></li>
+          <li><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/integrating.md#opds-20">
+            <img src="img/integrations/opds.png" width="36" height="36" alt="" loading="lazy">
+            <span><strong>OPDS</strong>Download books in Readest, Moon+ Reader, KyBook or Thorium.</span>
+          </a></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Connected services</h3>
+        <ul>
+          <li><a href="assistants/">
+            <img src="img/integrations/mcp.svg" width="36" height="36" alt="" loading="lazy">
+            <span><strong>ChatGPT and MCP</strong>Ask about books and highlights with read-only access.</span>
+          </a></li>
+          <li><a href="koreader/#logins">
+            <img src="img/integrations/koinsight.png" width="36" height="36" alt="" loading="lazy">
+            <span><strong>KoInsight</strong>Include KOReader sessions in your reading statistics.</span>
+          </a></li>
+          <li><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#mirroring-reading-to-another-server">
+            <img src="img/integrations/bookorbit.png" width="36" height="36" alt="" loading="lazy">
+            <span><strong>BookOrbit and KOSync</strong>Mirror your place to another server, including LiseurSync.</span>
+          </a></li>
+          <li><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#speech-to-text-for-audiobooks">
+            <img src="img/integrations/wave.svg" width="36" height="36" alt="" loading="lazy">
+            <span><strong>Speech to text</strong>Match local or Audiobookshelf audio to text with an OpenAI-compatible service.</span>
+          </a></li>
+        </ul>
+      </div>
     </div>
-    <div class="pair">
-      <figure class="device"><div class="bezel"><img src="img/ko-2-catalogs.png" width="758" height="1024" alt="KOReader's OPDS catalog list with Liseur Sync in it."></div></figure>
-      <figure class="device"><div class="bezel"><img src="img/ko-3-library.png" width="758" height="1024" alt="The server's books listed in KOReader."></div></figure>
-    </div>
+    <p>Building a client? See the <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/integrating.md">sync protocol</a> and <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/openapi.yaml">REST API</a>.</p>
   </div>
 </section>
 

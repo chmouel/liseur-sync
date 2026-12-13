@@ -2839,6 +2839,8 @@ type Store interface {
 	SpotifyBookLink(ctx context.Context, userID, bookID string) (SpotifyBookLink, error)
 	PutSpotifyBookLink(ctx context.Context, link SpotifyBookLink) error
 	SpotifyPairs(ctx context.Context, userID string) ([]SpotifyBookLink, error)
+	// ListSpotifyBooks lists the reader's linked editions in folders they can still access.
+	ListSpotifyBooks(ctx context.Context, userID string) ([]SpotifyBook, error)
 	SaveSpotifyState(ctx context.Context, link SpotifyBookLink, sha, state string, op *Op, expectedSeq int64) error
 	DeleteSpotifyBookLink(ctx context.Context, userID, bookID string) error
 
@@ -3282,6 +3284,11 @@ type SpotifyBookLink struct {
 	Title              string
 	Authors            string
 	CreatedAt          time.Time
+}
+
+type SpotifyBook struct {
+	BookID, WorkID, SHA256            string
+	Title, AudioTitle, Authors, State string
 }
 
 // WorkSummary is a work plus its current head position for list views.

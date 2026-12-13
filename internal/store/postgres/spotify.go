@@ -122,6 +122,29 @@ func (s *Store) DeleteSpotifyBookLink(ctx context.Context, userID, bookID string
 	return err
 }
 
+func (s *Store) ListSpotifyBooks(ctx context.Context, userID string) ([]store.SpotifyBook, error) {
+	rows, err := s.db.QueryContext(ctx, q(`SELECT b.id, COALESCE(w.work_id, ''), b.content_sha256, b.title, l.title, l.authors, l.sync_state
+ FROM user_book_spotify l
+ JOIN books b ON b.id = l.book_id
+ JOIN user_folders uf ON uf.folder_id = b.folder_id AND uf.user_id = l.user_id
+ LEFT JOIN user_book_works w ON w.user_id = l.user_id AND w.book_id = l.book_id
+ WHERE l.user_id = ? AND b.status = 'active'
+ ORDER BY l.created_at DESC, b.id`), userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var books []store.SpotifyBook
+	for rows.Next() {
+		var b store.SpotifyBook
+		if err := rows.Scan(&b.BookID, &b.WorkID, &b.SHA256, &b.Title, &b.AudioTitle, &b.Authors, &b.State); err != nil {
+			return nil, err
+		}
+		books = append(books, b)
+	}
+	return books, rows.Err()
+}
+
 func (s *Store) SpotifyPairs(ctx context.Context, userID string) ([]store.SpotifyBookLink, error) {
 	rows, err := s.db.QueryContext(ctx, q(`SELECT l.user_id,l.book_id,CASE WHEN ?='' THEN '' ELSE l.sync_state END FROM user_book_spotify l JOIN user_spotify_tokens t ON t.user_id=l.user_id
  JOIN books b ON b.id=l.book_id JOIN user_folders uf ON uf.folder_id=b.folder_id AND uf.user_id=l.user_id

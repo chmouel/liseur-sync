@@ -119,6 +119,9 @@ func testSpotify(t *testing.T, open OpenFunc) {
 	if pairs, err := s.SpotifyPairs(ctx, alice.ID); err != nil || len(pairs) != 1 {
 		t.Fatalf("pairs: %v %v", pairs, err)
 	}
+	if linked, err := s.ListSpotifyBooks(ctx, alice.ID); err != nil || len(linked) != 1 || linked[0].BookID != bookID || linked[0].SHA256 != "sha-arche" || linked[0].WorkID != "" || linked[0].State != "{}" {
+		t.Fatalf("unmapped Spotify book: %+v, %v", linked, err)
+	}
 	// Bob (even if granted) does not see Alice's pairing.
 	if err := s.AssignUserFolder(ctx, bob.ID, folder.ID); err != nil {
 		t.Fatal(err)
@@ -126,12 +129,18 @@ func testSpotify(t *testing.T, open OpenFunc) {
 	if _, err := s.SpotifyBookLink(ctx, bob.ID, bookID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("bob saw alice's pairing: %v", err)
 	}
+	if linked, err := s.ListSpotifyBooks(ctx, bob.ID); err != nil || len(linked) != 0 {
+		t.Fatalf("other reader's links: %+v, %v", linked, err)
+	}
 	// Revoking alice's folder grant hides her pairing.
 	if err := s.UnassignUserFolder(ctx, alice.ID, folder.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SpotifyBookLink(ctx, alice.ID, bookID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("revoked grant still returned pairing: %v", err)
+	}
+	if linked, err := s.ListSpotifyBooks(ctx, alice.ID); err != nil || len(linked) != 0 {
+		t.Fatalf("links after revocation: %+v, %v", linked, err)
 	}
 	// Re-granting makes it visible again. Deleting the book removes the
 	// pairing; that no row is left behind is checked against the table

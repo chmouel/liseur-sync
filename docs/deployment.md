@@ -1029,11 +1029,14 @@ including the prefix. Keep the token key safe across restarts.
 In **Settings**, enter your personal client ID or use the default and
 connect. Refresh tokens are encrypted with AES-256-GCM. Reconnect if
 access expires or you need the additional library and player permissions.
-On the book page choose **Find on Spotify** or paste the audiobook link.
+Select **Spotify** in the sidebar to see linked books, compare reading
+and listening positions, or open the [Spotify reader guide](https://chmouel.github.io/liseur-sync/spotify/).
+On the book page, choose **Link** beside the matching edition or paste
+its Spotify audiobook link.
 **Sync now** imports a later position. Automatic checks start with a
 baseline for books being read. **Resume in Spotify** needs a Premium
 player. If it fails, open the chapter and seek to the displayed time.
-Pause at the right sentence, choose **Align current positions**, check
+Pause at the right sentence, choose **Options → Align positions**, check
 both positions and save. Repeat along the book. Unlink before changing
 editions. Disconnecting deletes pairings and corrections.
 

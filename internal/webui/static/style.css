@@ -331,6 +331,8 @@ main {
 		font-size: .75rem; white-space: normal; text-align: center; overflow-wrap: anywhere;
 	}
 	.rail nav:has(a:nth-child(5 of :not([hidden]))) a { flex-basis: 30%; }
+	.rail nav:has(a:nth-child(7 of :not([hidden]))) a { flex-basis: 20%; }
+	.rail nav:has(a:nth-child(7 of :not([hidden]))) a[href$="audiobookshelf"] { flex-basis: 32%; }
 }
 
 /* ------------------------------------------------------------ components */
@@ -3001,12 +3003,12 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .book-companion-grid > .card { margin: 0; min-width: 0; }
 .book-companion-grid:has(.audio-add) { grid-template-columns: minmax(0, 1fr); }
 .book-companion-grid #spotify-card { order: -1; }
-.book-listen { scroll-margin-top: calc(var(--topbar) + 1rem + env(safe-area-inset-top, 0px)); }
+#spotify-settings, .book-listen { scroll-margin-top: calc(var(--topbar) + 1rem + env(safe-area-inset-top, 0px)); }
 @media (max-width: 60em) {
-	.book-listen, .abs-item { scroll-margin-top: calc(var(--topbar) + 5rem + env(safe-area-inset-top, 0px)); }
+	#spotify-settings, .book-listen, .abs-item { scroll-margin-top: calc(var(--topbar) + 5rem + env(safe-area-inset-top, 0px)); }
 }
 @media (max-width: 36em) {
-	.book-listen, .abs-item { scroll-margin-top: calc(var(--topbar) + 8rem + env(safe-area-inset-top, 0px)); }
+	#spotify-settings, .book-listen, .abs-item { scroll-margin-top: calc(var(--topbar) + 8rem + env(safe-area-inset-top, 0px)); }
 }
 #listen:has(.audio-add) { padding-block: 1rem; }
 #listen:has(.audio-add) h2 { display: inline-flex; margin: 0 .75rem 0 0; }
@@ -3070,3 +3072,30 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 #spotify-card select, #spotify-card input { max-width: 100%; min-width: 0; }
 #spotify-card input[name="time"] { width: 6rem; }
 #spotify-card { overflow-wrap: anywhere; }
+
+/* Spotify library */
+.rail a > svg:not(.ui-icon) { width: 1.25rem; height: 1.25rem; flex: none; }
+.spotify-library-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.5rem; }
+.spotify-library-head h1 { margin: 0; }
+.spotify-library-head a { font-size: .9rem; }
+.spotify-library { list-style: none; margin: 1.5rem 0; padding: 0; }
+.spotify-library li { border-top: 1px solid var(--line); }
+.spotify-book {
+	display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(16rem, 40%);
+	align-items: center; gap: 1rem; padding: 1rem .5rem;
+	color: var(--ink); text-decoration: none; overflow-wrap: anywhere;
+}
+.spotify-book:hover { background: var(--surface-2); }
+.spotify-book:hover strong { text-decoration: underline; }
+.spotify-book img { object-fit: cover; border-radius: var(--radius-sm); box-shadow: var(--book-shadow); }
+.spotify-book .muted, .spotify-book-progress { font-size: .88rem; }
+.spotify-shelf-progress {
+	display: grid; grid-template-columns: 4.5rem 1fr 3.25rem; align-items: center;
+	gap: .5rem; font-variant-numeric: tabular-nums; margin-bottom: .35rem;
+}
+.spotify-shelf-progress .bar { width: 100%; margin: 0; height: .35rem; border-radius: var(--radius-sm); }
+.spotify-shelf-progress > span:last-child { text-align: right; }
+@media (max-width: 46em) {
+	.spotify-book { grid-template-columns: auto minmax(0, 1fr); }
+	.spotify-book-progress { grid-column: 1 / -1; }
+}

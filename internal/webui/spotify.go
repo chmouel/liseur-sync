@@ -143,6 +143,62 @@ func (s *Server) spotifyEnabled() bool {
 	return s.SpotifyService() != nil
 }
 
+type spotifyLibraryRow struct {
+	BookID, Title, AudioTitle, Authors string
+	Status                             spotify.Status
+}
+
+func (s *Server) handleSpotifyLibrary(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User) {
+	sp := s.SpotifyService()
+	if sp == nil {
+		http.NotFound(w, r)
+		return
+	}
+	connected, err := sp.Connected(r.Context(), u.ID)
+	if err != nil {
+		http.Error(w, "Could not check the Spotify connection.", http.StatusInternalServerError)
+		return
+	}
+	var rows []spotifyLibraryRow
+	if connected {
+		rows, err = s.spotifyLibrary(r.Context(), u.ID)
+		if err != nil {
+			http.Error(w, "Could not load linked books.", http.StatusInternalServerError)
+			return
+		}
+	}
+	spotifyLibraryPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), connected, rows).Render(r.Context(), w)
+}
+
+// The shelf uses stored observations. Opening it should never poll every recording.
+func (s *Server) spotifyLibrary(ctx context.Context, userID string) ([]spotifyLibraryRow, error) {
+	books, err := s.St.ListSpotifyBooks(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, b := range books {
+		if b.WorkID != "" {
+			ids = append(ids, b.WorkID)
+		}
+	}
+	var readings map[string]store.WorkReading
+	if len(ids) > 0 {
+		readings, err = s.St.WorkReadings(ctx, userID, ids)
+		if err != nil {
+			return nil, err
+		}
+	}
+	rows := make([]spotifyLibraryRow, 0, len(books))
+	for _, b := range books {
+		rows = append(rows, spotifyLibraryRow{
+			BookID: b.BookID, Title: b.Title, AudioTitle: b.AudioTitle, Authors: b.Authors,
+			Status: spotify.Cached(store.SpotifyBookLink{State: b.State}, b.SHA256, readings[b.WorkID].Progression),
+		})
+	}
+	return rows, nil
+}
+
 func (s *Server) spotifyRedirectURI(r *http.Request) string {
 	if sp := s.SpotifyService(); sp != nil && sp.Cfg.RedirectURL != "" {
 		return sp.Cfg.RedirectURL

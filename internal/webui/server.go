@@ -365,6 +365,7 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("POST /ui/library/upload", sec(s.requireAuth(s.handleLibraryUpload)))
 	mux.Handle("POST /ui/library/scan", sec(s.requireAuth(s.handleLibraryScan)))
 	mux.Handle("POST /ui/books/{id}/series", sec(s.requireAuth(s.handleSeriesAssign)))
+	mux.Handle("GET /ui/spotify", sec(s.requireAuth(s.handleSpotifyLibrary)))
 	mux.Handle("POST /ui/spotify/connect", sec(s.requireAuth(s.handleSpotifyConnect)))
 	mux.Handle("GET /ui/spotify/callback", sec(http.HandlerFunc(s.handleSpotifyCallback)))
 	mux.Handle("POST /ui/spotify/sync", sec(s.requireAuth(s.handleSpotifySync)))
@@ -483,6 +484,7 @@ func (s *Server) requireAuth(next func(http.ResponseWriter, *http.Request, store
 		}
 		s.renewSession(w, r, a)
 		r = r.WithContext(context.WithValue(r.Context(), audiobookNavKey{}, s.audiobookAccess(u)))
+		r = r.WithContext(context.WithValue(r.Context(), spotifyNavKey{}, s.spotifyEnabled()))
 		next(w, withAdmin(r, s.adminFlag(r, u)), a, u)
 	}
 }

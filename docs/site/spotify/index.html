@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switch between Spotify audiobooks and EPUBs with LiseurSync</title>
+<meta name="description" content="Link a Spotify audiobook to an EPUB, pick up your reading after listening and correct chapter differences on the web or Android.">
+<link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#setup">Skip to setup</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../img/icon.svg" width="28" height="28" alt="">Liseur<small>sync</small></a>
+    <nav aria-label="Page sections">
+      <a href="../#integrations">Integrations</a>
+      <a href="#setup">Setup</a>
+      <a href="#switch">Switch formats</a>
+      <a href="#align">Alignment</a>
+      <a href="#help">Help</a>
+    </nav>
+  </div>
+</header>
+<main>
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <h1>Listen on Spotify, pick up in your EPUB</h1>
+      <p class="lede">Pause your audiobook and open the linked EPUB in Liseur. When you want to listen again, choose <b>Resume in Spotify</b>.</p>
+      <a class="button" href="#setup">Link an audiobook</a>
+      <p class="hero-note">Audio stays in Spotify. Reading alone never starts playback or changes your Spotify bookmark.</p>
+    </div>
+    <figure class="browser">
+      <span class="bar">LiseurSync / Book details</span>
+      <img src="../img/spotify/audio-linked.png" width="960" height="630" alt="The EPUB and audio positions match at 50%, 50 seconds into chapter two.">
+    </figure>
+  </div>
+</section>
+<section class="block" id="setup" aria-labelledby="setup-title">
+  <div class="wrap">
+    <h2 id="setup-title">Connect once, then choose an edition</h2>
+    <div class="logins">
+      <article>
+        <div>
+          <p>In the LiseurSync web app, choose <b>Spotify → Set up Spotify</b>. In your profile, select <b>Connect Spotify</b> and approve access.</p>
+          <p>Open an EPUB’s details in your library. The Spotify section searches by title and author. Edit the search or choose <b>Paste a Spotify link</b>. Check the language, narrator and edition before you select <b>Link</b>.</p>
+          <p>Return to <b>Spotify</b> in the sidebar to compare your reading and listening progress. Select a book to open its controls.</p>
+        </div>
+        <img src="../img/spotify/audio-match.png" loading="lazy" width="960" height="633" alt="A Spotify search result showing the title, author, chapter count and Link button.">
+      </article>
+    </div>
+  </div>
+</section>
+<section class="block" id="switch" aria-labelledby="switch-title">
+  <div class="wrap">
+    <h2 id="switch-title">Switch between reading and listening</h2>
+    <div class="features">
+      <article>
+        <h3>From Spotify to the EPUB</h3>
+        <p>Pause in Spotify and open the linked EPUB in the web reader or on Android. Liseur checks for a newer listening position. For an immediate check on the book page, choose <b>Options → Sync now</b>. Automatic sync only moves your reading position forward.</p>
+      </article>
+      <article>
+        <h3>From the EPUB to Spotify</h3>
+        <p>Choose <b>Resume in Spotify</b> on the book page. Liseur uses whichever position is further along. If the audio is ahead and you want to revisit the passage you just read, choose <b>Options → Play from EPUB instead</b> on the web.</p>
+      </article>
+    </div>
+  </div>
+</section>
+<section class="block" id="align" aria-labelledby="align-title">
+  <div class="wrap">
+    <h2 id="align-title">When the passages don’t match</h2>
+    <div class="logins">
+      <article>
+        <div>
+          <p>The ≈ sign marks an estimate. An introduction or a different chapter split can throw it off. Pause Spotify at a sentence you recognize, find it in the EPUB and save your place.</p>
+          <p><b>On the web</b>, choose <b>Options → Align positions</b>. Check the reading percentage, then use the paused position or enter a chapter and time.</p>
+          <p><b>On Android</b>, tap the adjustment icon beside <b>Resume in Spotify</b>. Check the chapter and time before confirming.</p>
+          <p>One correction applies across your devices. You can add another further along if the editions drift apart.</p>
+        </div>
+        <img src="../img/spotify/audio-alignment.png" loading="lazy" width="960" height="1037" alt="Alignment controls for using the paused position or choosing a chapter and time manually.">
+      </article>
+    </div>
+  </div>
+</section>
+<section class="block" id="help" aria-labelledby="help-title">
+  <div class="wrap">
+    <h2 id="help-title">Questions and troubleshooting</h2>
+    <details>
+      <summary>Why can’t I see Spotify in settings?</summary>
+      <p>The server administrator needs to enable Spotify under <b>Settings → Administration → Spotify</b>. If the server requires a personal client ID, use the redirect URL shown in your profile when registering your app. See the <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#resuming-an-ebook-from-spotify">server setup guide</a>.</p>
+    </details>
+    <details>
+      <summary>Do I have to press Sync now every time?</summary>
+      <p>No. Besides checking when you open the EPUB, LiseurSync checks books you’re reading hourly. The first hourly check records a starting point. Later checks look for a chapter change, the end of the book or at least three minutes of forward progress.</p>
+    </details>
+    <details>
+      <summary>Why did Spotify open without playing?</summary>
+      <p>Direct playback needs Premium and an active Spotify player. Open Spotify on the device you want to use, then retry. You can also open the chapter and seek to the time shown in Liseur.</p>
+    </details>
+    <details>
+      <summary>Can I move my reading position backwards?</summary>
+      <p>On the web, choose <b>Options → Preview EPUB position from audio</b>. Check the proposed chapter and percentage before moving your bookmark.</p>
+    </details>
+    <details>
+      <summary>What if I picked the wrong edition?</summary>
+      <p>Choose <b>Options → Unlink audiobook</b> and link the correct recording. This clears corrections for that book. <b>Disconnect Spotify</b> in settings removes all Spotify links and corrections. Your reading history stays intact.</p>
+    </details>
+  </div>
+</section>
+</main>
+<footer>
+  <div class="wrap"><p><a href="../#integrations">All integrations</a> · <a href="../liseur/">Liseur for Android</a> · <a href="https://github.com/chmouel/liseur-sync">Source on GitHub</a></p></div>
+</footer>
+</body>
+</html>

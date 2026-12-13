@@ -709,3 +709,56 @@ func TestSpotifyRefreshPreservesAnEPUBRewind(t *testing.T) {
 	}
 
 }
+
+func TestSpotifyLibrary(t *testing.T) {
+	e := newSpotifySession(t, aligningSpotifyBookLoader)
+	const path = "/ui/spotify"
+	resp, _ := get(t, e.ts, nil, path)
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("anonymous shelf: %d", resp.StatusCode)
+	}
+	check := func(want ...string) string {
+		t.Helper()
+		code, html := page(t, e.ts, e.cookie, path)
+		if code != 200 {
+			t.Fatalf("Spotify library: %d", code)
+		}
+		for _, part := range want {
+			if !strings.Contains(html, part) {
+				t.Fatalf("Spotify library missing %q", part)
+			}
+		}
+		return html
+	}
+	check(`href="spotify" aria-current="page"`, "Choose an EPUB", "https://chmouel.github.io/liseur-sync/spotify/")
+	e.link(t)
+	check("La dernière arche", "No listening position yet", `href="books/`+e.bookID+`#spotify-card"`)
+	if _, err := e.spSrv.Run(t.Context(), e.alice.ID, e.bookID, spotify.Command{Action: "sync"}); err != nil {
+		t.Fatal(err)
+	}
+	html := check("Chapitre 2", "0:50", "Reading", "Listening")
+	if strings.Count(html, ">50%</span>") != 2 {
+		t.Fatal("missing reading or listening progress")
+	}
+	bob := loginCookieAs(t, e.ts, "bob", "bob-secret-pw")
+	if code, body := page(t, e.ts, bob, path); code != 200 || !strings.Contains(body, "Set up Spotify") || strings.Contains(body, e.bookID) {
+		t.Fatal("unexpected disconnected shelf")
+	}
+	if err := e.st.UnassignUserFolder(t.Context(), e.alice.ID, "f1"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(check("Choose an EPUB"), e.bookID) {
+		t.Fatal("revoked book remains visible")
+	}
+}
+
+func TestSpotifyLibraryDisabled(t *testing.T) {
+	ts, _ := testServer(t)
+	cookie := loginCookie(t, ts)
+	if code, body := page(t, ts, cookie, "/ui/library"); code != 200 || strings.Contains(body, `href="spotify"`) {
+		t.Fatal("Spotify navigation shown without integration")
+	}
+	if code, _ := page(t, ts, cookie, "/ui/spotify"); code != http.StatusNotFound {
+		t.Fatalf("disabled shelf: %d", code)
+	}
+}

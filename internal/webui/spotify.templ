@@ -32,11 +32,11 @@ templ spotifyIcon() {
 // settingsSpotifyCard renders the per-user Spotify connection section
 // on the Profile settings page.
 templ settingsSpotifyCard(prefix string, csrf string, callback, lastSync string, connected bool) {
-	<section class="card settings-card">
+	<section class="card settings-card" id="spotify-settings">
 		<h2 class="spotify-heading">@spotifyIcon() Spotify audiobooks</h2>
 		if connected {
 			<p class="muted">
-				Your Spotify account is connected. Open any EPUB in your library
+				Your Spotify account is connected. <a href={ prefix+"spotify" }>View linked books</a> or open an EPUB in your library
 				to link an audiobook. Active books sync hourly. Disconnecting removes links and corrections.
 			</p>
 			if len(lastSync) >= 16 {

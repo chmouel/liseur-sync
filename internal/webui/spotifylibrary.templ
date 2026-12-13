@@ -1,0 +1,68 @@
+package webui
+
+templ spotifyLibraryPage(prefix string, u userCtx, csrf string, connected bool, rows []spotifyLibraryRow) {
+	@layout("Spotify", prefix, u, csrf, spotifyLibraryBody(prefix, connected, rows))
+}
+
+templ spotifyLibraryBody(prefix string, connected bool, rows []spotifyLibraryRow) {
+	<header class="spotify-library-head">
+		<h1 class="spotify-heading">@spotifyIcon() Spotify audiobooks</h1>
+		<a href="https://chmouel.github.io/liseur-sync/spotify/" referrerpolicy="no-referrer">How sync works</a>
+	</header>
+	if !connected {
+		<p>Connect your Spotify account to pick up in an EPUB after listening.</p>
+		<a class="btn primary" href={ prefix + "settings#spotify-settings" }>Set up Spotify</a>
+	} else {
+		if len(rows) == 0 {
+			<p>Open an EPUB in your library, then choose <strong>Link</strong> beside the matching Spotify audiobook.</p>
+		} else {
+			<p class="muted">Open a book to resume playback, check for updates or align positions.</p>
+		}
+		<div class="spotify-actions">
+			<a class="btn" href={ prefix + "library" }>Choose an EPUB</a>
+			<a class="btn" href={ prefix + "settings#spotify-settings" }>Spotify settings</a>
+		</div>
+		<ul class="spotify-library">
+			for _, row := range rows {
+				{{ st := row.Status }}
+				<li>
+					<a class="spotify-book" href={ prefix + "books/" + row.BookID + "#spotify-card" }>
+						<img src={ prefix + "books/" + row.BookID + "/cover?size=thumbnail" } width="48" height="68" alt="" loading="lazy"/>
+						<div>
+							<strong>{ orPlaceholder(row.Title) }</strong>
+							if row.AudioTitle != "" && row.AudioTitle != row.Title {
+								<div class="muted">{ row.AudioTitle }</div>
+							}
+							if row.Authors != "" {
+								<div class="muted">{ row.Authors }</div>
+							}
+						</div>
+						<div class="spotify-book-progress">
+							@spotifyShelfProgress("Reading", st.Reading)
+							if st.Listening != nil && st.Total > 0 {
+								@spotifyShelfProgress("Listening", float64(st.Listening.Absolute)/float64(st.Total))
+								<div class="muted">{ st.Listening.Name } · { fmtSpotifyMs(st.Listening.Offset) }</div>
+							} else if st.Problem == "" {
+								<div class="muted">No listening position yet</div>
+							}
+							if st.Problem != "" {
+								<div class="abs-warning">{ st.Problem }</div>
+							}
+							if len(st.Checked) >= 16 {
+								<div class="muted spotify-sub">Checked { spotifyChecked(st.Checked) } UTC</div>
+							}
+						</div>
+					</a>
+				</li>
+			}
+		</ul>
+	}
+}
+
+templ spotifyShelfProgress(label string, value float64) {
+	<div class="spotify-shelf-progress">
+		<span>{ label }</span>
+		<div class="bar" aria-hidden="true"><span class={ pctClass(value) }></span></div>
+		<span>{ pctProgression(value) }</span>
+	</div>
+}

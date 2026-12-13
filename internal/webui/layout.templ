@@ -76,9 +76,19 @@ templ layout(title string, prefix string, u userCtx, csrf string, body templ.Com
 								@railOfflineLink(prefix+"offline/", u.Section == "offline")
 							}
 							@railLink(prefix+"insights", "Insights", u.Section == "insights")
- if u.Audiobookshelf {
- @railLink(prefix+"audiobookshelf", "Audiobookshelf", u.Section == "audiobookshelf")
- }
+							if u.Audiobookshelf {
+								@railLink(prefix+"audiobookshelf", "Audiobookshelf", u.Section == "audiobookshelf")
+							}
+							if u.Spotify {
+								<a href={ prefix + "spotify" }
+									if u.Section == "spotify" {
+										aria-current="page"
+									}
+								>
+									@spotifyIcon()
+									<span>Spotify</span>
+								</a>
+							}
 							if u.IsAdmin {
 								@railLink(settingsAdminHref(prefix, settingsAdminFolders), "Folders", u.Section == "folders")
 							}
