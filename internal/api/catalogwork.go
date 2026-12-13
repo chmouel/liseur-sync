@@ -26,6 +26,7 @@ type catalogResolveResponse struct {
 	Created     bool             `json:"created"`
 	Identifiers []identifierJSON `json:"identifiers"`
 	HasAudio    bool             `json:"has_audio,omitempty"`
+	HasSpotify  bool             `json:"has_spotify,omitempty"`
 }
 
 // resolveBookWork joins a catalog book to one user's work and is the
@@ -130,11 +131,17 @@ func (s *Server) HandleResolveBookWork(w http.ResponseWriter, r *http.Request) {
 		hasAudio = book.Status == store.BookActive && link.EditionSHA == book.ContentSHA256 &&
 			link.AudiobookSHA == ab.ContentSHA256 && link.MappingKey == audiomap.CatalogMappingKey(book, ab)
 	}
+	hasSpotify := false
+	if s.Spotify != nil && s.Spotify() != nil {
+		_, err := s.St.SpotifyBookLink(r.Context(), tok.UserID, bookID)
+		hasSpotify = err == nil
+	}
 	writeJSON(w, status, catalogResolveResponse{
 		BookID: bookID, WorkID: result.WorkID,
 		Confidence: result.Confidence, Created: result.Created,
 		Identifiers: identifiersJSON(ids),
 		HasAudio:    hasAudio,
+		HasSpotify:  hasSpotify,
 	})
 }
 

@@ -30,7 +30,8 @@ func TestSpotifyAccountAndScopes(t *testing.T) {
 	srv := &Server{St: st, Auth: svc, Cfg: cfg, Spotify: func() *spotify.Service { return sp }}
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
-	url := ts.URL + "/v1/books/" + bookID + "/spotify"
+	bookURL := ts.URL + "/v1/books/" + bookID
+	url := bookURL + "/spotify"
 	hash, err := auth.HashPassword("other-reader-password")
 	if err != nil {
 		t.Fatal(err)
@@ -64,6 +65,12 @@ func TestSpotifyAccountAndScopes(t *testing.T) {
 		}
 		if code, _ := post(t, url, token, map[string]any{"action": "bogus"}); code != want {
 			t.Fatalf("%v: POST %d", test, code)
+		}
+		if len(test.scopes) == 2 {
+			code, body := post(t, bookURL+"/resolve", token, map[string]any{})
+			if (code != 200 && code != 201) || (body["has_spotify"] == true) != (test.user == "sp-orphan") {
+				t.Fatalf("%v: resolving Spotify availability returned %d, %v", test, code, body)
+			}
 		}
 	}
 

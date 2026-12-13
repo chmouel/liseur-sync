@@ -741,6 +741,7 @@ document.addEventListener("visibilitychange", checkOfflineAccount);
 // ------------------------------------------------------------ sync
 
 let catalogHasAudio = false;
+let catalogHasSpotify = false;
 
 async function resolveWork() {
   const resp = await api(
@@ -763,6 +764,7 @@ async function resolveWork() {
   catalogEditionSHA = (data.identifiers || [])
     .find(id => id && id.kind === "sha256")?.value || "";
   catalogHasAudio = data.has_audio === true;
+  catalogHasSpotify = data.has_spotify === true;
   return data.work_id || null;
 }
 
@@ -5026,6 +5028,14 @@ window.addEventListener("beforeunload", () => {
       const dirty = queued.some(record => record.deviceID === offlineContext?.deviceID &&
         record.bookID === cfg.bookID);
       if (!readingChoice && stored?.readingChoice) readingChoice = stored.readingChoice;
+      if (workID && catalogHasSpotify && !dirty) {
+        await api("v1/books/" + encodeURIComponent(cfg.bookID) + "/spotify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "refresh" }),
+          signal: AbortSignal.timeout(1500),
+        }).catch(() => {});
+      }
       const result = await lastPosition();
       const remote = result.ok ? result.op : null;
       const baseline = stored ? stored.baseline : remote;

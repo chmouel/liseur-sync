@@ -91,13 +91,14 @@ type Place struct {
 
 type Snapshot struct {
 	Timeline
-	Edition   string    `json:"edition"`
-	Chapters  []Chapter `json:"chapters,omitempty"`
-	Listening *Place    `json:"listening,omitempty"`
-	Baseline  *Place    `json:"baseline,omitempty"`
-	Synced    string    `json:"synced,omitempty"`
-	Checked   string    `json:"checked,omitempty"`
-	Problem   string    `json:"problem,omitempty"`
+	Edition              string    `json:"edition"`
+	Chapters             []Chapter `json:"chapters,omitempty"`
+	Listening            *Place    `json:"listening,omitempty"`
+	Baseline             *Place    `json:"baseline,omitempty"`
+	BaselineObservedOnly bool      `json:"baseline_observed_only,omitempty"`
+	Synced               string    `json:"synced,omitempty"`
+	Checked              string    `json:"checked,omitempty"`
+	Problem              string    `json:"problem,omitempty"`
 }
 
 type Status struct {
@@ -195,6 +196,7 @@ func (s *Snapshot) moved() bool {
 	}
 	if b == nil || p.Absolute < b.Absolute {
 		s.Baseline = p
+		s.BaselineObservedOnly = b == nil
 		return false
 	}
 	if p.Absolute > b.Absolute && (p.ID != b.ID || p.Absolute-b.Absolute >= 180000 || p.Absolute == s.Total) {
@@ -249,6 +251,7 @@ func (s *Status) correct(cmd Command, seq int64) error {
 		}
 	}
 	s.Baseline = s.Listening
+	s.BaselineObservedOnly = false
 	return nil
 }
 
@@ -262,7 +265,7 @@ func (s *Service) Run(ctx context.Context, user, bookID string, cmd Command) (St
 	if err != nil {
 		return st, err
 	}
-	if cmd.Action == "sync" || cmd.Action == "import" {
+	if cmd.Action == "sync" || cmd.Action == "refresh" || cmd.Action == "import" {
 		if _, err := workident.Ensure(ctx, s.Store, user, book, auth.NewSecret); err != nil {
 			return st, err
 		}
@@ -307,9 +310,10 @@ func (s *Service) Run(ctx context.Context, user, bookID string, cmd Command) (St
 			return st, err
 		}
 		st.Baseline = st.Listening
+		st.BaselineObservedOnly = false
 		st.Checked = time.Now().UTC().Format(time.RFC3339Nano)
 		st.Synced = st.Checked
-	case "check", "sync", "poll", "resume", "resume-reading":
+	case "check", "sync", "poll", "refresh", "resume", "resume-reading":
 		token, client, err := s.accessToken(ctx, user)
 		var chs []Chapter
 		if err == nil {
@@ -337,10 +341,19 @@ func (s *Service) Run(ctx context.Context, user, bookID string, cmd Command) (St
 		if st.Listening == nil {
 			st.Problem = "No bookmark available. Choose a chapter and time to align."
 		}
-		if cmd.Action == "poll" || cmd.Action == "sync" {
+		if cmd.Action == "poll" || cmd.Action == "sync" || cmd.Action == "refresh" {
 			st.Synced = st.Checked
-			if cmd.Action == "sync" || st.moved() {
+			shouldImport := cmd.Action == "sync" || cmd.Action == "poll" && st.moved()
+			if cmd.Action == "refresh" && st.Listening != nil {
+				// The first hourly observation remembers the bookmark without applying it.
+				// After reconciliation, an unchanged bookmark must not undo an EPUB rewind.
+				shouldImport = st.Baseline == nil || st.BaselineObservedOnly || st.Listening.Absolute > st.Baseline.Absolute
+			}
+			if shouldImport || cmd.Action == "refresh" && st.Listening != nil {
 				st.Baseline = st.Listening
+				st.BaselineObservedOnly = false
+			}
+			if shouldImport {
 				op, err = s.position(ctx, book, link, work.WorkID, &st, false)
 				if err != nil {
 					return st, err

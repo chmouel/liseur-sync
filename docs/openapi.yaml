@@ -3603,7 +3603,7 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [check, sync, import, resume, resume-reading, align, delete, reset] }
+                action: { type: string, enum: [check, sync, refresh, import, resume, resume-reading, align, delete, reset] }
                 checked: { type: string, format: date-time }
                 reading: { type: number, minimum: 0, maximum: 1 }
                 chapter: { type: string }
@@ -4590,6 +4590,9 @@ components:
         has_audio:
           type: boolean
           description: True when a currently aligned audiobook is available to this reader.
+        has_spotify:
+          type: boolean
+          description: True when Spotify is enabled and this reader has linked the book.
         confidence:
           type: string
           enum: [high, low]

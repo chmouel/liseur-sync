@@ -2270,6 +2270,9 @@ Use `check` to fetch a proposal without moving reading. Show `reading`
 `checked` value to confirm, optionally with `chapter` (ID) and `offset_ms`.
 A new correction at the same reading fraction replaces the old one.
 Use `delete` with the zero-based anchor index or `reset`, both with
-`checked`. Refresh on 409. Use `sync` for forward import and `import`
-with the displayed `checked` and `reading` only after explicitly choosing to move back. Positions arrive via the
+`checked`. Refresh on 409. Use `sync` for an explicit forward import.
+On reader open, `refresh` checks for forward listening movement before
+the normal position pull, so an unchanged Spotify bookmark does not undo
+an EPUB rewind. Use `import` with the displayed `checked` and `reading`
+only after explicitly choosing to move back. Positions arrive via the
 ordinary changes feed. See [Spotify API limits](adr/0070-spotify-audiobooks.md).

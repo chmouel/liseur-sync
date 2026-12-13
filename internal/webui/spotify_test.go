@@ -17,6 +17,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/spotify"
 	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/chmouel/liseur-sync/internal/workident"
 )
 
 const spotifyTestAudiobookID = "2PrNvlto13ivFjDSF0ltuI"
@@ -648,5 +649,45 @@ func TestSpotifySwitchAndAlign(t *testing.T) {
 	post("import", url.Values{"checked": {st.Checked}, "reading": {"0.5"}})
 	if e.opCount(t) != 2 {
 		t.Fatal("explicit re-read failed")
+	}
+}
+
+func TestSpotifyRefreshPreservesAnEPUBRewind(t *testing.T) {
+	e := newSpotifySession(t, aligningSpotifyBookLoader)
+	e.link(t)
+	ctx := t.Context()
+	book, err := e.st.CatalogBookByID(ctx, e.alice.ID, e.bookID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workID, err := workident.Ensure(ctx, e.st, e.alice.ID, book, auth.NewSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(opID string, progression float64) {
+		t.Helper()
+		if _, err := e.st.AppendOps(ctx, e.alice.ID, "reader-device", []store.Op{{
+			OpID: opID, WorkID: workID, ClientTS: time.Now().UTC(),
+			Progression: progression, Origin: store.OriginNative,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	read("reader-first-position", .1)
+	st, err := e.spSrv.Run(ctx, e.alice.ID, e.bookID, spotify.Command{Action: "poll"})
+	if err != nil || st.Updated || st.Reading != .1 || e.opCount(t) != 1 {
+		t.Fatalf("first hourly poll = %+v, %v", st, err)
+	}
+
+	refresh := spotify.Command{Action: "refresh"}
+	st, err = e.spSrv.Run(ctx, e.alice.ID, e.bookID, refresh)
+	if err != nil || !st.Updated || st.Reading != .5 || st.Played {
+		t.Fatalf("first refresh = %+v, %v", st, err)
+	}
+	read("reader-rewind", .2)
+	st, err = e.spSrv.Run(ctx, e.alice.ID, e.bookID, refresh)
+	if err != nil || st.Updated || st.Reading != .2 || e.opCount(t) != 3 {
+		t.Fatalf("refresh after rewind = %+v, %v", st, err)
 	}
 }
