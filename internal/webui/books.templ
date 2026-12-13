@@ -105,6 +105,8 @@ type BookView struct {
 	// CanAddAudio offers the audiobook upload: the book's folder accepts
 	// uploads and no audiobook is linked to it yet (ADR-0058).
 	CanAddAudio bool
+	// Spotify is the per-user Spotify audiobook card for eligible EPUBs.
+	Spotify *BookSpotifyView
 }
 
 // BookSeriesLine is one series the organization card names: the shelf it
@@ -175,6 +177,12 @@ templ bookBody(prefix, csrf string, b BookView) {
 					<a class="btn listen-btn" href="#listen">
 						<span aria-hidden="true">@uiIcon("Audiobookshelf")</span>
 						Listen
+					</a>
+				}
+				if b.Spotify != nil && b.Spotify.Link != nil {
+					<a class="btn listen-btn" href="#spotify-card">
+						<span aria-hidden="true">@uiIcon("Audiobookshelf")</span>
+						Spotify
 					</a>
 				}
 				@markBookButton(prefix, csrf, b.ID, b.Status == reading.StatusFinished)
@@ -255,7 +263,14 @@ templ bookBody(prefix, csrf string, b BookView) {
 			</div>
 		</div>
 	</section>
-	if b.Audio != nil || b.CanAddAudio {
+	if b.Spotify != nil {
+		<div class="book-companion-grid">
+			if b.Audio != nil || b.CanAddAudio {
+				@bookListen(prefix, csrf, b)
+			}
+			@bookSpotifyCard(prefix, csrf, *b.Spotify)
+		</div>
+	} else if b.Audio != nil || b.CanAddAudio {
 		@bookListen(prefix, csrf, b)
 	}
 	if b.Description != "" {

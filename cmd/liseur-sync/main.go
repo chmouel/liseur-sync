@@ -32,6 +32,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/live"
 	"github.com/chmouel/liseur-sync/internal/mirror"
 	"github.com/chmouel/liseur-sync/internal/oauth"
+	"github.com/chmouel/liseur-sync/internal/spotify"
 	"github.com/chmouel/liseur-sync/internal/store"
 	"github.com/chmouel/liseur-sync/internal/store/postgres"
 	"github.com/chmouel/liseur-sync/internal/store/sqlite"
@@ -264,13 +265,18 @@ func cmdServe(args []string) error {
 	mirrorRunners := mirrorRunners(st, cfg)
 	absService := audiobookshelf.NewService(st, cfg.Audiobookshelf, cfg.SpeechToText)
 	absRunner := &audiobookshelf.Runner{Service: absService, Log: slog.Default()}
+	spotifySrv, err := spotify.NewService(st, cfg.Spotify)
+	if err != nil {
+		return fmt.Errorf("init spotify: %w", err)
+	}
 	// The UI delegates downloads, covers and uploads back to the API
 	// server, so the two surfaces share one implementation of the rules
 	// about what a stored file may claim to be, and one about what may
 	// be written into a watched folder.
-	apiSrv.WebUI = &webui.Server{
+	uiServer := &webui.Server{
 		St: st, Auth: auth.NewService(st), Cfg: cfg, ConfigPath: *cfgPath,
 		OAuth:           oauthSrv,
+		Spotify:         spotifySrv,
 		LoginLimiter:    loginLimiter,
 		Downloads:       apiSrv,
 		Covers:          apiSrv,
@@ -280,6 +286,8 @@ func cmdServe(args []string) error {
 		Audiobookshelf:  absService,
 		AudiobookRunner: absRunner,
 	}
+	apiSrv.WebUI = uiServer
+	apiSrv.Spotify = uiServer.SpotifyService
 	mux := apiSrv.Handler()
 
 	bgCtx, bgStop := context.WithCancel(context.Background())
@@ -313,6 +321,22 @@ func cmdServe(args []string) error {
 	// that is down is the peer's problem (ADR-0047). Every worker is
 	// waited for, so shutting down does not leave one mid-request.
 	var mirrorWG sync.WaitGroup
+	mirrorWG.Go(func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-bgCtx.Done():
+				return
+			case <-ticker.C:
+				if sp := uiServer.SpotifyService(); sp != nil {
+					if err := sp.Poll(bgCtx, ""); err != nil && bgCtx.Err() == nil {
+						slog.Warn("Spotify sync incomplete")
+					}
+				}
+			}
+		}
+	})
 	for _, runner := range mirrorRunners {
 		mirrorWG.Add(1)
 		go func() {

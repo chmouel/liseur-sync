@@ -570,6 +570,8 @@ func (s *Server) Routes() *http.ServeMux {
 				[]store.Scope{store.ScopeLibraryRead, store.ScopeSync},
 				h))
 	}
+	mux.Handle("GET /v1/books/{id}/spotify", resolveH(http.HandlerFunc(s.handleSpotify)))
+	mux.Handle("POST /v1/books/{id}/spotify", resolveH(http.HandlerFunc(s.handleSpotify)))
 	mux.Handle("POST /v1/books/{id}/resolve", resolveH(http.HandlerFunc(s.HandleResolveBookWork)))
 	// The same join for a whole shelf at once, for the device that has
 	// just signed in and has a name here for none of its books

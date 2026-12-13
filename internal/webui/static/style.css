@@ -2985,3 +2985,51 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 		transform: translate(-50%, -50%);
 	}
 }
+
+/* Spotify audiobook resume card */
+.book-companion-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+	gap: var(--gap);
+	margin-bottom: var(--gap);
+	align-items: stretch;
+}
+.book-companion-grid > .card {
+	margin-bottom: 0;
+	display: flex; flex-direction: column;
+}
+.book-companion-grid > .card > p.muted { margin-top: 0; }
+#spotify-card > h2 { margin-bottom: .45rem; }
+#spotify-card > form:last-child { margin-top: auto; padding-top: .25rem; }
+.spotify-search-form { margin-bottom: .75rem; }
+.spotify-results { list-style: none; padding: 0; margin: 0 0 .75rem 0; display: grid; gap: .5rem; }
+.spotify-result-row {
+	display: flex; align-items: center; justify-content: space-between;
+	gap: .75rem; padding: .55rem .75rem;
+	background: var(--surface-2);
+	border: 1px solid var(--line); border-radius: var(--radius-sm);
+}
+.spotify-sub { font-size: .85em; }
+.spotify-link-form { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.spotify-link-input { flex: 1; min-width: 12rem; }
+.spotify-title { margin-bottom: .75rem; }
+.spotify-actions { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.spotify-diff { margin-bottom: .75rem; }
+.spotify-diff-line { margin: 0 0 .25rem 0; }
+.spotify-diff-target { margin: 0; }
+.spotify-diff-warn { margin: .4rem 0 0 0; }
+.spotify-hint { margin: 0 0 .5rem 0; }
+.spotify-choices { border: none; padding: 0; margin: 0 0 .75rem 0; display: grid; gap: .4rem; }
+.spotify-choice {
+	display: flex; gap: .5rem; align-items: flex-start;
+	padding: .5rem .65rem;
+	background: var(--surface-2);
+	border: 1px solid var(--line); border-radius: var(--radius-sm);
+}
+.spotify-choice input { margin-top: .2rem; }
+.spotify-choice-sub { font-size: .9em; }
+.spotify-form-note { font-size: .85rem; margin: -.25rem 0 .75rem 0; max-width: 40rem; line-height: 1.5; }
+#spotify-card .spotify-actions, #spotify-card details { margin-block: .65rem; }
+#spotify-card select, #spotify-card input { max-width: 100%; min-width: 0; }
+#spotify-card input[name="time"] { width: 6rem; }
+#spotify-card { overflow-wrap: anywhere; }

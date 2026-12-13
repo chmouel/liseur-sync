@@ -263,6 +263,8 @@ var registeredRouteGates = map[string]routeGate{
 	// book and destroying everyone's are not the same permission.
 	"DELETE /v1/books/{id}": gateLibraryDelete,
 
+	"GET /v1/books/{id}/spotify":  gateResolveBoth,
+	"POST /v1/books/{id}/spotify": gateResolveBoth,
 	"POST /v1/books/{id}/resolve": gateResolveBoth,
 	// ADR-0035. The same join for a shelf at a time, so the same pair.
 	"POST /v1/books/resolve": gateResolveBoth,

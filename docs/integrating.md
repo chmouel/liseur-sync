@@ -2255,3 +2255,21 @@ either work, as an evaluation merge does.
 Use `GET /v1/metadata` to check personal metadata before fetching individual works. Its `heads` object maps work IDs to field names and opaque change markers, including clears. Compare markers for equality only.
 
 Before a catalog walk, request `GET /v1/catalog/changes` with the last saved `cursor`. If `full` is true, walk the visible folders before saving the returned cursor. Otherwise apply the changed book cards and explicit removed IDs, then save the cursor with those updates.
+
+## Spotify audiobook switching
+
+Both methods on `/v1/books/{id}/spotify` require `library-read` and
+`sync`. Connect and pair on the web. GET returns cached status, or 404
+when unavailable. POST JSON with `{"action":"resume"}` to play the later
+position or `resume-reading` to force the EPUB estimate. If `played` is
+false, offer `target.url` and display `target.name` and `target.offset_ms`.
+Only open HTTPS links on open.spotify.com.
+
+Use `check` to fetch a proposal without moving reading. Show `reading`
+(0–1) alongside `listening`. Send `align` with that exact `reading` and
+`checked` value to confirm, optionally with `chapter` (ID) and `offset_ms`.
+A new correction at the same reading fraction replaces the old one.
+Use `delete` with the zero-based anchor index or `reset`, both with
+`checked`. Refresh on 409. Use `sync` for forward import and `import`
+with the displayed `checked` and `reading` only after explicitly choosing to move back. Positions arrive via the
+ordinary changes feed. See [Spotify API limits](adr/0070-spotify-audiobooks.md).

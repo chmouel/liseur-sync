@@ -3546,6 +3546,77 @@ paths:
         "422": { $ref: "#/components/responses/Error", description: "Not a playable M4B" }
         "503": { $ref: "#/components/responses/Error", description: "This server is running without a folder watcher" }
 
+  /v1/books/{id}/spotify:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [library]
+      operationId: getSpotifyStatus
+      summary: Read a paired Spotify timeline (library-read and sync)
+      security: [{ deviceToken: [] }]
+      responses:
+        '200': &spotifyStatus
+          description: Per-reader Spotify positions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reading: { type: number, minimum: 0, maximum: 1 }
+                  checked: { type: string, format: date-time }
+                  synced: { type: string, format: date-time }
+                  edition: { type: string }
+                  problem: { type: string }
+                  total_ms: { type: integer, format: int64 }
+                  played: { type: boolean }
+                  updated: { type: boolean }
+                  target: &spotifyPlace
+                    type: object
+                    properties:
+                      id: { type: string }
+                      name: { type: string }
+                      offset_ms: { type: integer, format: int64 }
+                      absolute_ms: { type: integer, format: int64 }
+                      url: { type: string, format: uri }
+                  listening: *spotifyPlace
+                  baseline: *spotifyPlace
+                  chapters: { type: array, items: { type: object } }
+                  anchors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        text: { type: number }
+                        audio_ms: { type: integer, format: int64 }
+                        position_seq: { type: integer, format: int64 }
+        '404': { description: No accessible pairing }
+    post:
+      tags: [library]
+      operationId: updateSpotifyPosition
+      summary: Check, sync, play or correct a Spotify position (library-read and sync)
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [check, sync, import, resume, resume-reading, align, delete, reset] }
+                checked: { type: string, format: date-time }
+                reading: { type: number, minimum: 0, maximum: 1 }
+                chapter: { type: string }
+                offset_ms: { type: integer, format: int64, minimum: 0 }
+                index: { type: integer, minimum: 0 }
+      responses:
+        '200': *spotifyStatus
+        '400': { description: Invalid command or correction }
+        '403': { description: Check Spotify permissions }
+        '404': { description: No accessible pairing }
+        '409': { description: Stale positions }
+        '429': { description: Spotify rate limit }
+        '502': { description: Spotify unavailable }
   /v1/books/{id}/audio/info:
     get:
       tags: [library]

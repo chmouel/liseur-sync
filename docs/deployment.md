@@ -993,6 +993,50 @@ into the file, and `LISEUR_STT_ENABLED`, `LISEUR_STT_URL` or
 `LISEUR_STT_MODEL` in the environment makes the page read-only. A saved
 change applies at the next start.
 
+## Resuming an ebook from Spotify
+
+Readers can link an EPUB to its Spotify audiobook and pull their
+listening position into LiseurSync hourly or on demand. Playback stays in Spotify,
+and no listening sessions or duration are inferred from Spotify
+bookmarks.
+
+| Setting in `[spotify]` | Environment variable | Default |
+| --- | --- | --- |
+| `client_id` | `LISEUR_SPOTIFY_CLIENT_ID` | optional server default |
+| `personal` | — | false (enable without a default client ID) |
+| `redirect_url` | `LISEUR_SPOTIFY_REDIRECT_URL` | `<request-origin>/ui/spotify/callback` |
+| `token_key` | `LISEUR_SPOTIFY_TOKEN_KEY` | none (required when enabled) |
+
+Register a Web API app in the Spotify Developer Dashboard and add your
+server's callback URL (for example
+`https://books.example.com/ui/spotify/callback`, or
+`http://127.0.0.1:8080/ui/spotify/callback` for local testing) under
+Redirect URIs. Spotify uses Authorization Code with PKCE, so only the
+Client ID is needed; no Client Secret is used.
+
+An administrator can configure this from
+**Settings → Administration → Spotify**. Saving from that page generates
+a 32-byte `token_key` automatically if none is set, writes `[spotify]`
+to the configuration file, and activates the feature immediately without
+restarting the server. Setting `LISEUR_SPOTIFY_CLIENT_ID` or
+`LISEUR_SPOTIFY_REDIRECT_URL` in the environment makes the page
+read-only.
+
+Set `personal = true` to enable reader-provided IDs without a default.
+For a stripped proxy prefix, set `redirect_url` to the exact public URL
+including the prefix. Keep the token key safe across restarts.
+
+In **Settings**, enter your personal client ID or use the default and
+connect. Refresh tokens are encrypted with AES-256-GCM. Reconnect if
+access expires or you need the additional library and player permissions.
+On the book page choose **Find on Spotify** or paste the audiobook link.
+**Sync now** imports a later position. Automatic checks start with a
+baseline for books being read. **Resume in Spotify** needs a Premium
+player. If it fails, open the chapter and seek to the displayed time.
+Pause at the right sentence, choose **Align current positions**, check
+both positions and save. Repeat along the book. Unlink before changing
+editions. Disconnecting deletes pairings and corrections.
+
 ## Assistants: ChatGPT and other MCP clients
 
 The server can expose a read-only [Model Context
@@ -1195,6 +1239,14 @@ applications, grants, codes and tokens. Migration 29 assigns a distinct
 registration identifier to each application. Existing applications and
 connections remain available. The endpoint stays off until `[mcp] enabled`
 is set.
+
+### Spotify audiobooks, the `spotifyAudiobooks` migration
+
+The `spotifyAudiobooks` migration (34 on SQLite, 33 on PostgreSQL) adds
+two empty tables (`user_spotify_tokens` and `user_book_spotify`) for
+per-user Spotify connections and book links. Existing libraries and
+reading state are unchanged. The `spotifySync` migration adds the client ID
+and per-pair timeline. The feature stays off until configured.
 
 ### Speech-to-text moved to `[speech_to_text]`
 

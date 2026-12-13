@@ -1639,6 +1639,31 @@ const annotationWorkSeqIndex = `
 CREATE INDEX annotations_work_seq ON annotations(user_id, work_id, seq)
 `
 
+const spotifyAudiobooks = `
+CREATE TABLE user_spotify_tokens (
+    user_id           TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    refresh_token_enc BLOB NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE user_book_spotify (
+    user_id              TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    book_id              TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    spotify_audiobook_id TEXT NOT NULL,
+    title                TEXT NOT NULL,
+    authors              TEXT NOT NULL,
+    created_at           TEXT NOT NULL,
+    PRIMARY KEY (user_id, book_id)
+);
+
+CREATE INDEX user_book_spotify_book ON user_book_spotify(book_id);
+`
+
+const spotifySync = `
+ALTER TABLE user_spotify_tokens ADD COLUMN client_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE user_book_spotify ADD COLUMN sync_state TEXT NOT NULL DEFAULT '';
+`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1665,6 +1690,8 @@ var migrations = []string{
 	translationPullIndex,
 	catalogChanges,
 	annotationWorkSeqIndex,
+	spotifyAudiobooks,
+	spotifySync,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1703,6 +1730,8 @@ func migrationsThrough(name string) ([]string, bool) {
 		"translationPullIndex":     translationPullIndex,
 		"catalogChanges":           catalogChanges,
 		"workEvaluations":          workEvaluations,
+		"spotifyAudiobooks":        spotifyAudiobooks,
+		"spotifySync":              spotifySync,
 	}
 	want, ok := named[name]
 	if !ok {

@@ -153,34 +153,7 @@ func appliedOrDuplicate(results []store.OpResult) bool {
 func (s *Server) markWorkForBook(
 	r *http.Request, userID string, book store.CatalogBook,
 ) (string, error) {
-	link, err := s.St.UserBookWork(r.Context(), userID, book.ID)
-	switch {
-	case err == nil:
-		return link.WorkID, nil
-	case !errors.Is(err, store.ErrNotFound):
-		return "", err
-	}
-
-	bookIDs, author, err := workident.Evidence(r.Context(), s.St, userID, book.ID)
-	if err != nil {
-		return "", err
-	}
-	workID, err := s.generateSecret()
-	if err != nil {
-		return "", err
-	}
-	proposed, editions, ids := workident.Plan(userID, workID, book, bookIDs, author)
-	proposed.CreatedAt = time.Now().UTC()
-	result, err := s.St.ResolveCatalogBookWork(
-		r.Context(), userID, book.ID, proposed, editions, ids, true, proposed.CreatedAt,
-	)
-	if err != nil {
-		return "", err
-	}
-	if result.WorkID == "" {
-		return "", store.ErrConflict
-	}
-	return result.WorkID, nil
+	return workident.Ensure(r.Context(), s.St, userID, book, s.generateSecret)
 }
 
 func (s *Server) readingStatusDone(

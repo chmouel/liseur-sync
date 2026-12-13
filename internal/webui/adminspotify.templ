@@ -1,0 +1,76 @@
+package webui
+
+templ adminSpotifyBody(prefix string, csrf string, v spotifyAdminView, flash Flash) {
+	<h2>Spotify</h2>
+	<p class="muted">
+		Let readers link an EPUB to its Spotify audiobook and sync listening positions hourly. Playback stays in Spotify.
+	</p>
+	@adminFlash(flash)
+	<section class="card">
+		<h3>Status</h3>
+		<dl class="facts">
+			<dt>Active</dt>
+			<dd>{ onOff(v.Running) }</dd>
+			<dt>Client ID</dt>
+			<dd><code>{ orValue(v.SavedClientID, "not set") }</code></dd>
+			<dt>Callback URL</dt>
+			<dd><code>{ orValue(v.SavedRedirectURL, v.DefaultCallback) }</code></dd>
+		</dl>
+		<p class="muted">
+			Add the callback URL above under Redirect URIs in your Spotify
+			Developer Dashboard app.
+		</p>
+	</section>
+	if len(v.EnvManaged) > 0 {
+		<p class="muted">
+			These settings are managed by the environment
+			(<code>{ audiobookshelfEnvManagedList(v.EnvManaged) }</code>).
+			Change the variables and restart; a form save here would be
+			overridden at the next start.
+		</p>
+	} else if v.NoConfigPath {
+		<p class="error">
+			The server was not started with a writable configuration file,
+			so these settings cannot be changed here. Set them in the
+			server's configuration file and restart.
+		</p>
+	} else if v.FileError != "" {
+		<p class="error">
+			The configuration file could not be read: { v.FileError }
+			Fix it and reload this page before saving.
+		</p>
+	} else {
+		@adminSpotifyForm(prefix, csrf, v)
+	}
+}
+
+templ adminSpotifyForm(prefix string, csrf string, v spotifyAdminView) {
+	<section class="card">
+		<h3>Settings</h3>
+		<form method="post" action={ prefix + "admin/spotify" } autocomplete="off">
+			<input type="hidden" name="csrf" value={ csrf }/>
+			<label><input type="checkbox" name="personal" checked?={ v.Personal }/> Enable without a default client ID</label>
+<label>Default Spotify Client ID
+				<input name="client_id" value={ v.SavedClientID } placeholder="paste your Spotify app Client ID"/>
+			</label>
+			<div class="muted spotify-form-note">
+				Only the Client ID is needed — Spotify PKCE does not use a Client Secret.
+			</div>
+			<label>Redirect URL (optional)
+				<input name="redirect_url" type="url" value={ v.SavedRedirectURL } placeholder={ v.DefaultCallback }/>
+			</label>
+			<div class="muted spotify-form-note">
+				Leave blank to use <code>{ v.DefaultCallback }</code>. Spotify requires HTTPS or a loopback IP (<code>127.0.0.1</code> / <code>[::1]</code>).
+			</div>
+			<label>Your password
+				<input name="admin_password" type="password" required autocomplete="current-password"/>
+			</label>
+			<div class="muted spotify-form-note">
+				Changes take effect immediately — no restart required.
+			</div>
+			<div class="form-actions">
+				<button type="submit" class="primary">Save</button>
+			</div>
+		</form>
+	</section>
+}

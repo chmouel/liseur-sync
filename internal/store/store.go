@@ -2825,6 +2825,23 @@ type Store interface {
 	RollupsInRange(ctx context.Context, userID, fromDay, toDay string) ([]SessionRollup, error)
 	RollupsForWork(ctx context.Context, userID, workID string) ([]SessionRollup, error)
 
+	// Spotify audiobook connection and per-book pairings (per-user).
+	// SpotifyBookLink and PutSpotifyBookLink enforce the reader's folder
+	// grant on the catalog book.
+	SpotifyToken(ctx context.Context, userID string) (SpotifyToken, error)
+	PutSpotifyToken(ctx context.Context, tok SpotifyToken) error
+	// RotateSpotifyToken replaces the stored refresh-token ciphertext
+	// with next in one atomic update that applies only while the row
+	// still holds old. It never inserts: it reports false, changing
+	// nothing, when the row is missing or holds another value.
+	RotateSpotifyToken(ctx context.Context, userID string, old, next []byte, at time.Time) (bool, error)
+	DeleteSpotifyToken(ctx context.Context, userID string) error
+	SpotifyBookLink(ctx context.Context, userID, bookID string) (SpotifyBookLink, error)
+	PutSpotifyBookLink(ctx context.Context, link SpotifyBookLink) error
+	SpotifyPairs(ctx context.Context, userID string) ([]SpotifyBookLink, error)
+	SaveSpotifyState(ctx context.Context, link SpotifyBookLink, sha, state string, op *Op, expectedSeq int64) error
+	DeleteSpotifyBookLink(ctx context.Context, userID, bookID string) error
+
 	// Housekeep deletes expired auth debris: expired pairing codes,
 	// expired or revoked auth sessions, and tokens expired/revoked more
 	// than TokenPurgeGrace ago, and the settings of any device left
@@ -3244,6 +3261,27 @@ func CatalogWorkIdentifiers(bookID string, ids []Identifier) []Identifier {
 		}
 	}
 	return out
+}
+
+// SpotifyToken holds a reader's encrypted Spotify refresh token.
+type SpotifyToken struct {
+	ClientID        string
+	UserID          string
+	RefreshTokenEnc []byte
+	UpdatedAt       time.Time
+}
+
+// SpotifyBookLink pairs one catalog book with a Spotify audiobook for
+// one reader. Title and Authors are cached at link time so rendering
+// the book page does not need a live Spotify request.
+type SpotifyBookLink struct {
+	State              string
+	UserID             string
+	BookID             string
+	SpotifyAudiobookID string
+	Title              string
+	Authors            string
+	CreatedAt          time.Time
 }
 
 // WorkSummary is a work plus its current head position for list views.
