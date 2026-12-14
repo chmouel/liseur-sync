@@ -49,6 +49,16 @@ class AlignmentTest(unittest.TestCase):
 
 
 class WorkerTest(unittest.TestCase):
+    def test_startup_model_failure_never_claims(self):
+        with (
+            patch.object(worker, "warm_model", side_effect=RuntimeError("no model")),
+            patch.object(worker, "client") as client,
+            patch("signal.signal"),
+        ):
+            with self.assertRaises(RuntimeError):
+                worker.run()
+            client.assert_not_called()
+
     def test_multiple_tracks_use_absolute_time_and_remove_files(self):
         text = "Did the garden look any different after the winter frost had thawed?"
         uploaded = []

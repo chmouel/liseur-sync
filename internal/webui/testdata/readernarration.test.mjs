@@ -125,7 +125,18 @@ test("the narration clock runs at the pace it has seen, within bounds", () => {
   assert.equal(clock.offsetAt("a", 90, 5, 10), 5);
 });
 
-import { cueAt, verifiedSpan } from "../static/reader-alignment.js";
+import { cueAt, sectionResource, verifiedSpan } from "../static/reader-alignment.js";
+
+test("a prepared cue finds its mapping resource through an escaped path", () => {
+  const sections = [{ id: "OEBPS/Text/Chapter One.xhtml" }];
+  const resources = [{ href: "OEBPS/Text/Chapter%20One.xhtml", start: 0.1, end: 0.4 }];
+  const resolveKey = (key) => key === "OEBPS/Text/Chapter%20One.xhtml" ? sections[0].id : key;
+  const cue = { href: "OEBPS/Text/Chapter One.xhtml", start_ms: 0, end_ms: 500 };
+  assert.deepEqual(sectionResource(cue.href, resources, sections, resolveKey),
+    { section: sections[0].id, resource: resources[0] });
+  assert.deepEqual(sectionResource("OEBPS/Text/Missing.xhtml", resources, sections, resolveKey),
+    { section: null, resource: null });
+});
 
 test("prepared intervals have exclusive ends and never bridge gaps", () => {
   const cue = { start_ms: 100, end_ms: 500, confidence: 90 };

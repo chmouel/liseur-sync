@@ -227,11 +227,16 @@ def stop(signum, frame):
     raise SystemExit(0)
 
 
-def run():
-    signal.signal(signal.SIGTERM, stop)
+def warm_model():
     from faster_whisper.utils import download_model
 
     os.environ["WHISPER_MODEL"] = download_model("small", revision=MODEL_REVISION)
+    model()
+
+
+def run():
+    signal.signal(signal.SIGTERM, stop)
+    warm_model()
     print("Model ready. Waiting for audiobook jobs.", flush=True)
     with client() as api:
         while True:

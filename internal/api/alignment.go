@@ -41,6 +41,10 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request) {
 		var v alignment.Source
 		var e error
 		if r.Method == "DELETE" {
+			if _, e := s.St.CatalogBookByID(ctx, user, book); e != nil {
+				writeError(w, 404, "book unavailable")
+				return
+			}
 			j, e = s.St.AlignmentQueue().Find(ctx, user, book, "", id)
 		} else {
 			j, v, e = s.Alignment.Job(ctx, user, book, id)

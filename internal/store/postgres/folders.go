@@ -223,7 +223,10 @@ func (s *Store) UnassignUserFolder(ctx context.Context, userID, folderID string)
 		}
 		_, err := tx.ExecContext(ctx,
 			`DELETE FROM user_folders WHERE user_id = $1 AND folder_id = $2`, userID, folderID)
-		return err
+		if err != nil {
+			return err
+		}
+		return fenceAlignmentsTx(ctx, tx, `user_id = ?`, userID)
 	})
 }
 
@@ -256,7 +259,7 @@ func (s *Store) ReplaceUserFolders(ctx context.Context, userID string, folderIDs
 				return err
 			}
 		}
-		return nil
+		return fenceAlignmentsTx(ctx, tx, `user_id = ?`, userID)
 	})
 }
 

@@ -1,4 +1,4 @@
-import { alignedRange, cueAt } from "./reader-alignment.js";
+import { alignedRange, cueAt, sectionResource } from "./reader-alignment.js";
 import { selectorFor } from "./reader-anchor.js";
 // Reader controls and native sync over the Readium publication engine.
 
@@ -5838,8 +5838,7 @@ function followPrepared(navigate) {
     preparedTarget = null;
   }
   if (!cue || loadingCue === cue || audioEl.seeking) return;
-  const section = sectionHrefIn(cue.href, view.book.sections, key => view.resources.resolveKey(key));
-  const resource = audioInfo.mapping.resources.find(r => r.href === cue.href);
+  const { section, resource } = sectionResource(cue.href, audioInfo.mapping.resources, view.book.sections, key => view.resources.resolveKey(key));
   if (!section || !resource) return;
   const visible = view.spokenDocument(section);
   if (!visible && preparedTarget?.cue === cue && (!navigate || !followAudio)) return;

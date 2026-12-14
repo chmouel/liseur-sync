@@ -525,6 +525,9 @@ func (s *Store) SetUserDisabled(ctx context.Context, userID string, disabled boo
 			`UPDATE users SET disabled_at = ? WHERE id = ?`), at.UTC(), userID); err != nil {
 			return err
 		}
+		if err := fenceAlignmentsTx(ctx, tx, `user_id = ?`, userID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, q(
 			`UPDATE auth_sessions SET revoked_at = ?
 			 WHERE user_id = ? AND revoked_at IS NULL`), at.UTC(), userID); err != nil {

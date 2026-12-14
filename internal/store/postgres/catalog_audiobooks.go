@@ -560,6 +560,11 @@ func (s *Store) ListBookAudiobooks(ctx context.Context) ([]store.BookAudiobook, 
 func (s *Store) UpsertBookAudiobook(ctx context.Context, link store.BookAudiobook, at time.Time) error {
 	at = at.UTC()
 	return s.withTx(ctx, func(tx *sql.Tx) error {
+		if err := fenceAlignmentsTx(ctx, tx,
+			`source='native' AND (book_id = ? OR book_id IN (SELECT book_id FROM book_audiobooks WHERE audiobook_id = ?))`,
+			link.BookID, link.AudiobookID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, q(
 			`DELETE FROM book_audiobooks WHERE audiobook_id = ? AND book_id <> ?`),
 			link.AudiobookID, link.BookID); err != nil {
@@ -586,8 +591,13 @@ func (s *Store) UpsertBookAudiobook(ctx context.Context, link store.BookAudioboo
 }
 
 func (s *Store) DeleteBookAudiobook(ctx context.Context, bookID string) error {
-	_, err := s.db.ExecContext(ctx, q(`DELETE FROM book_audiobooks WHERE book_id = ?`), bookID)
-	return err
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		if err := fenceAlignmentsTx(ctx, tx, `source='native' AND book_id = ?`, bookID); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, q(`DELETE FROM book_audiobooks WHERE book_id = ?`), bookID)
+		return err
+	})
 }
 
 // playableAudiobookClause is the SQL form of "this book b has an

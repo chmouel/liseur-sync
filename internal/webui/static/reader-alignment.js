@@ -1,4 +1,6 @@
 // Canonical chapter text and DOM boundaries for timing maps from internal/epub.
+import { sectionHrefIn } from "./reader-restore.js";
+
 const blocks = new Set(["p", "li", "div", "br", "h1", "h2", "h3", "h4", "h5", "h6"]);
 const skip = new Set(["head", "script", "style", "template"]);
 const cache = new WeakMap();
@@ -69,6 +71,18 @@ export function cueAt(cues, time) {
   }
   const cue = cues[lo - 1];
   return cue && cue.confidence >= 80 && time < cue.end_ms ? cue : null;
+}
+
+// sectionResource pairs a cue's chapter with the mapping resource that
+// covers it. Manifest cue paths are decoded while mapping hrefs keep
+// the locator's escaped spelling, so both go through sectionHrefIn.
+export function sectionResource(href, resources, sections, resolveKey) {
+  const section = sectionHrefIn(href, sections, resolveKey);
+  if (!section) return { section: null, resource: null };
+  const resource = (resources || []).find(
+    (r) => r && (r.href === href || sectionHrefIn(r.href, sections, resolveKey) === section),
+  ) || null;
+  return { section, resource };
 }
 
 export function alignedRange(doc, cue) {

@@ -163,4 +163,24 @@ func checkAlignment(t *testing.T, s *Server, url, book, user, reader, other stri
 	if c, _ := post(t, base, manager, req); c != 409 {
 		t.Fatalf("submitted stale revision: %d", c)
 	}
+
+	// A revoked grant hides the book, so cancelling a preparation through
+	// it is a 404 even for the account that owns the job.
+	folders, err := s.St.ListUserFolders(ctx, user, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	granted := make([]string, 0, len(folders))
+	for _, f := range folders {
+		granted = append(granted, f.ID)
+	}
+	if err := s.St.ReplaceUserFolders(ctx, user, nil); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := requestJSON(t, "DELETE", base+"/"+id, manager, nil); c != 404 {
+		t.Fatalf("cancel without a grant: %d", c)
+	}
+	if err := s.St.ReplaceUserFolders(ctx, user, granted); err != nil {
+		t.Fatal(err)
+	}
 }
