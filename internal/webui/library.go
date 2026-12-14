@@ -348,6 +348,12 @@ func (s *Server) librarySource(r *http.Request, u *store.User) (librarySource, e
 	}, nil
 }
 
+// workBookIDsBatch is an optional store capability: the caller's whole
+// work to book mapping in one answer.
+type workBookIDsBatch interface {
+	WorkBookIDsAll(ctx context.Context, userID string) (map[string][]string, error)
+}
+
 // workBookIDs maps each of the caller's works to the catalog book it was
 // resolved from, where there is one.
 //
@@ -356,6 +362,8 @@ func (s *Server) librarySource(r *http.Request, u *store.User) (librarySource, e
 // at once — which shelf row is which work, and which works have no book
 // on this server at all — so the mismatch is paid for here rather than
 // hidden in a shape the store does not have.
+// When the store can answer the whole map in one query, this asks it once
+// instead of once per work.
 // workBookIDs answers "which book on this server is this work", and
 // answers it only with a book this server can actually serve. A work
 // whose only book is missing is treated as having no book here, so it
@@ -372,13 +380,34 @@ func (s *Server) workBookIDs(
 ) bookLinks {
 	candidates := make(map[string][]string, len(works))
 	var all []string
-	for _, ws := range works {
-		ids, err := s.St.WorkBookIDs(ctx, userID, ws.Work.ID)
-		if err != nil || len(ids) == 0 {
-			continue
+	// The store answers this one work at a time. This page asks about every
+	// work the reader owns, so a large library issues one query per work and
+	// the request runs out of time. If the store can answer the whole
+	// mapping at once, ask it once.
+	batched := false
+	if batch, ok := s.St.(workBookIDsBatch); ok {
+		mapped, err := batch.WorkBookIDsAll(ctx, userID)
+		if err == nil {
+			batched = true
+			for _, ws := range works {
+				ids := mapped[ws.Work.ID]
+				if len(ids) == 0 {
+					continue
+				}
+				candidates[ws.Work.ID] = ids
+				all = append(all, ids...)
+			}
 		}
-		candidates[ws.Work.ID] = ids
-		all = append(all, ids...)
+	}
+	if !batched {
+		for _, ws := range works {
+			ids, err := s.St.WorkBookIDs(ctx, userID, ws.Work.ID)
+			if err != nil || len(ids) == 0 {
+				continue
+			}
+			candidates[ws.Work.ID] = ids
+			all = append(all, ids...)
+		}
 	}
 	books := s.booksByID(ctx, userID, all)
 	links := bookLinks{
