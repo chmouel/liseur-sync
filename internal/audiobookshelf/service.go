@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/config"
@@ -156,6 +157,121 @@ func (s *Service) MatchView(ctx context.Context, userID, itemID string, suggesti
 		}
 	}
 	return rows, nil
+}
+
+// BookView returns the Audiobookshelf recording linked to one catalog book,
+// or nil when no recording is linked. It fetches only the linked item instead
+// of enumerating the entire remote library.
+func (s *Service) BookView(ctx context.Context, userID, bookID string) (*ItemView, error) {
+	if _, err := s.account(ctx, userID); err != nil {
+		return nil, err
+	}
+	me, err := s.Client.Me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
+	links, err := s.Store.AudiobookLinks(ctx, userID, peer)
+	if err != nil {
+		return nil, err
+	}
+	var found *store.AudiobookLink
+	for i := range links {
+		if links[i].BookID == bookID {
+			l := links[i]
+			found = &l
+			break
+		}
+	}
+	if found == nil {
+		return nil, nil
+	}
+	row := ItemView{Link: found}
+	if len(found.Mapping) > 0 {
+		_ = json.Unmarshal(found.Mapping, &row.Mapping)
+	}
+	now := time.Now().UTC()
+	for _, p := range me.MediaProgress {
+		if p.LibraryItemID == found.ItemID && p.Validate(now) == nil {
+			pCopy := p
+			row.RemoteProgress = &pCopy
+			break
+		}
+	}
+	item, err := s.Client.Item(ctx, found.ItemID)
+	if errors.Is(err, ErrNotFound) {
+		row.AudioMissing = true
+		row.Item = Item{ID: found.ItemID, Title: "Unavailable audiobook"}
+		return &row, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	row.Item = item
+	if found.State == store.AudiobookLinkNeedsMapping {
+		if book, e := s.Store.CatalogBookByID(ctx, userID, bookID); e == nil {
+			m, linearAllowed, e := s.mapping(ctx, book, item, found.ConfirmedLinear)
+			row.LinearAllowed = linearAllowed
+			if e == nil || errors.Is(e, ErrNoAlignment) {
+				row.Mapping = m
+			}
+		}
+	}
+	return &row, nil
+}
+
+// SearchItems searches unlinked Audiobookshelf recordings matching query.
+// Items already linked to another book are excluded; the item currently
+// linked to bookID (if any) is also excluded.
+func (s *Service) SearchItems(ctx context.Context, userID, bookID, query string) ([]Item, error) {
+	if _, err := s.account(ctx, userID); err != nil {
+		return nil, err
+	}
+	me, err := s.Client.Me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
+	links, err := s.links(ctx, userID, peer)
+	if err != nil {
+		return nil, err
+	}
+	items, err := s.Client.Items(ctx)
+	if err != nil {
+		return nil, err
+	}
+	terms := store.SearchTerms(query)
+	var out []Item
+	for _, item := range items {
+		if _, taken := links[item.ID]; taken {
+			continue
+		}
+		if len(terms) > 0 {
+			title, authors := item.Credits()
+			haystack := store.FoldForSearch(strings.Join([]string{
+				title, item.Title, item.Subtitle,
+				strings.Join(authors, " "),
+				strings.Join(item.Authors, " "),
+				strings.Join(item.Narrators, " "),
+				item.Language,
+			}, " "))
+			matched := true
+			for _, term := range terms {
+				if !strings.Contains(haystack, term) {
+					matched = false
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+		}
+		out = append(out, item)
+		if len(out) >= 25 {
+			break
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) itemViews(ctx context.Context, userID, peer string, me Me) ([]ItemView, error) {

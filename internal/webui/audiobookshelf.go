@@ -18,6 +18,8 @@ import (
 type Audiobookshelf interface {
 	View(context.Context, string) ([]audiobookshelf.ItemView, error)
 	MatchView(context.Context, string, string, bool) ([]audiobookshelf.ItemView, error)
+	BookView(context.Context, string, string) (*audiobookshelf.ItemView, error)
+	SearchItems(context.Context, string, string, string) ([]audiobookshelf.Item, error)
 	Link(context.Context, string, string, string) error
 	Mutate(context.Context, string, string, string, string) error
 }

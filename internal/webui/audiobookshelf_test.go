@@ -137,6 +137,46 @@ func (f *fakeAudiobookshelf) MatchView(ctx context.Context, userID, itemID strin
 	return nil, store.ErrNotFound
 }
 
+func (f *fakeAudiobookshelf) BookView(ctx context.Context, userID, bookID string) (*audiobookshelf.ItemView, error) {
+	rows, err := f.View(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		if rows[i].Link != nil && rows[i].Link.BookID == bookID {
+			row := rows[i]
+			return &row, nil
+		}
+	}
+	return nil, nil
+}
+
+func (f *fakeAudiobookshelf) SearchItems(ctx context.Context, userID, _ string, query string) ([]audiobookshelf.Item, error) {
+	rows, err := f.View(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	terms := store.SearchTerms(query)
+	var out []audiobookshelf.Item
+	for _, row := range rows {
+		if row.Link != nil {
+			continue
+		}
+		hay := store.FoldForSearch(row.Item.Title + " " + strings.Join(row.Item.Authors, " "))
+		ok := true
+		for _, term := range terms {
+			if !strings.Contains(hay, term) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			out = append(out, row.Item)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeAudiobookshelf) Link(context.Context, string, string, string) error {
 	f.calls++
 	return nil

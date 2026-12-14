@@ -1,0 +1,323 @@
+package webui
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/chmouel/liseur-sync/internal/alignment"
+	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
+	"github.com/chmouel/liseur-sync/internal/auth"
+	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/store"
+)
+
+type bookPageABSFake struct {
+	linked      *audiobookshelf.ItemView
+	searchItems []audiobookshelf.Item
+	linkCalls   []string
+	mutateCalls []string
+}
+
+func (f *bookPageABSFake) View(context.Context, string) ([]audiobookshelf.ItemView, error) {
+	return nil, nil
+}
+func (f *bookPageABSFake) MatchView(context.Context, string, string, bool) ([]audiobookshelf.ItemView, error) {
+	return nil, store.ErrNotFound
+}
+func (f *bookPageABSFake) BookView(_ context.Context, _, bookID string) (*audiobookshelf.ItemView, error) {
+	if f.linked != nil && f.linked.Link != nil && f.linked.Link.BookID == bookID {
+		cp := *f.linked
+		return &cp, nil
+	}
+	return nil, nil
+}
+func (f *bookPageABSFake) SearchItems(_ context.Context, _, _, query string) ([]audiobookshelf.Item, error) {
+	terms := store.SearchTerms(query)
+	var out []audiobookshelf.Item
+	for _, it := range f.searchItems {
+		hay := store.FoldForSearch(it.Title + " " + strings.Join(it.Narrators, " ") + " " + strings.Join(it.Authors, " "))
+		ok := true
+		for _, term := range terms {
+			if !strings.Contains(hay, term) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			out = append(out, it)
+		}
+	}
+	return out, nil
+}
+func (f *bookPageABSFake) Link(_ context.Context, _, itemID, bookID string) error {
+	f.linkCalls = append(f.linkCalls, itemID+":"+bookID)
+	for _, it := range f.searchItems {
+		if it.ID == itemID {
+			f.linked = &audiobookshelf.ItemView{
+				Item: it,
+				Link: &store.AudiobookLink{
+					BookID:     bookID,
+					ItemID:     itemID,
+					Generation: "g-new",
+					State:      store.AudiobookLinkActive,
+				},
+			}
+			break
+		}
+	}
+	return nil
+}
+func (f *bookPageABSFake) Mutate(_ context.Context, _, itemID, gen, action string) error {
+	f.mutateCalls = append(f.mutateCalls, action+":"+itemID+":"+gen)
+	if action == "unlink" && f.linked != nil && f.linked.Link != nil && f.linked.Link.ItemID == itemID {
+		f.linked = nil
+	}
+	return nil
+}
+
+func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
+	absFake := &bookPageABSFake{
+		searchItems: []audiobookshelf.Item{
+			{
+				ID:        "abs-2",
+				Title:     "The Three-Body Problem",
+				Narrators: []string{"Luke Daniels"},
+				Language:  "en",
+				Duration:  13*3600 + 20*60,
+			},
+		},
+	}
+
+	ts, st := testServerCfg(t,
+		func(c *config.Config) {
+			c.Audiobookshelf.Enabled = true
+			c.Audiobookshelf.Account = "alice"
+		},
+		func(s *Server) {
+			s.Audiobookshelf = absFake
+			s.Alignment = &alignment.Service{St: s.St}
+		},
+	)
+
+	ctx := t.Context()
+	now := time.Now().UTC()
+	alice, err := st.UserByName(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobHash, err := auth.HashPassword("bob-secret-pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob := store.User{ID: "u-bob", Name: "bob", Argon2Hash: bobHash, CreatedAt: now}
+	if err := st.CreateUser(ctx, bob); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateFolder(ctx, store.Folder{
+		ID: "f1", Name: "Books", RootPath: t.TempDir(), Kind: store.FolderPlain, CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AssignUserFolder(ctx, alice.ID, "f1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AssignUserFolder(ctx, bob.ID, "f1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ReconcileFolder(ctx, "f1", []store.ObservedBook{{
+		RelativePath:  "three-body.epub",
+		SizeBytes:     1234,
+		MTime:         now,
+		ContentSHA256: "sha-three-body",
+		MediaType:     "application/epub+zip",
+		Title:         "Le Problème à trois corps",
+		Description:   "A first-contact novel.",
+		Contributors:  []store.ObservedContributor{{Name: "Liu Cixin", Role: "author"}},
+	}}, true, now); err != nil {
+		t.Fatal(err)
+	}
+	books, err := st.ListCatalogBooks(ctx, alice.ID, "f1", nil, 10)
+	if err != nil || len(books) != 1 {
+		t.Fatalf("ListCatalogBooks: %v %+v", err, books)
+	}
+	bookID := books[0].ID
+
+	absFake.linked = &audiobookshelf.ItemView{
+		Item: audiobookshelf.Item{
+			ID:        "abs-1",
+			Title:     "Le Problème à trois corps",
+			Narrators: []string{"Vincent Schmitt"},
+			Language:  "fr",
+			Duration:  16*3600 + 42*60,
+		},
+		Link: &store.AudiobookLink{
+			BookID:     bookID,
+			ItemID:     "abs-1",
+			Generation: "g1",
+			State:      store.AudiobookLinkActive,
+		},
+	}
+
+	aliceCookie := loginCookie(t, ts)
+	bobCookie := loginCookieAs(t, ts, "bob", "bob-secret-pw")
+
+	// 1. Book page renders Description before Audiobook, auto-selects linked
+	// Audiobookshelf tab, shows narrator/language/duration and Follow along trigger.
+	code, body := page(t, ts, aliceCookie, "/ui/books/"+bookID)
+	if code != http.StatusOK {
+		t.Fatalf("GET book: %d", code)
+	}
+	aboutIdx := strings.Index(body, "<h2>About</h2>")
+	audioIdx := strings.Index(body, `<section id="audiobook"`)
+	if aboutIdx == -1 || audioIdx == -1 || aboutIdx > audioIdx {
+		t.Fatalf("expected About before Audiobook section (about=%d audio=%d)", aboutIdx, audioIdx)
+	}
+	for _, want := range []string{
+		`id="audiobook-tab-audiobookshelf"`,
+		`aria-selected="true"`,
+		`tab-indicator-linked`,
+		"Vincent Schmitt · French · 16h 42m",
+		"Change recording",
+		"books/" + bookID + "/alignment?source=audiobookshelf",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("book page missing %q", want)
+		}
+	}
+
+	csrf := extractCSRF(t, body)
+
+	// 2. Non-Audiobookshelf user gets 404 on book Audiobookshelf endpoints.
+	for _, ep := range []string{"search", "link", "action"} {
+		code, _ = postForm(t, ts, bobCookie, "/ui/books/"+bookID+"/audiobookshelf/"+ep, url.Values{"csrf": {csrf}})
+		if code != http.StatusNotFound {
+			t.Fatalf("bob POST %s: got %d, want 404", ep, code)
+		}
+	}
+
+	// 3. Missing CSRF is forbidden.
+	code, _ = postForm(t, ts, aliceCookie, "/ui/books/"+bookID+"/audiobookshelf/search", url.Values{"q": {"Three-Body"}})
+	if code != http.StatusForbidden {
+		t.Fatalf("missing CSRF search: got %d, want 403", code)
+	}
+
+	postHTMX := func(path, target string, vals url.Values) (int, string) {
+		t.Helper()
+		req, err := http.NewRequest("POST", ts.URL+path, strings.NewReader(vals.Encode()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("HX-Request", "true")
+		if target != "" {
+			req.Header.Set("HX-Target", target)
+		}
+		req.AddCookie(aliceCookie)
+		resp, err := noRedirect().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+
+	// 4. HTMX search returns matching recordings inline.
+	code, searchBody := postHTMX("/ui/books/"+bookID+"/audiobookshelf/search", "abs-search-results", url.Values{"csrf": {csrf}, "q": {"Three-Body"}})
+	if code != http.StatusOK {
+		t.Fatalf("search: got %d", code)
+	}
+	if !strings.Contains(searchBody, "Luke Daniels · English · 13h 20m") {
+		t.Fatalf("search results missing item: %s", searchBody)
+	}
+
+	// 5. Replacing recording unlinks the previous one and links the new one.
+	code, replaceBody := postHTMX("/ui/books/"+bookID+"/audiobookshelf/link", "audiobookshelf-panel", url.Values{
+		"csrf":               {csrf},
+		"item_id":            {"abs-2"},
+		"replace_item_id":    {"abs-1"},
+		"replace_generation": {"g1"},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("replace link: got %d", code)
+	}
+	if !strings.Contains(replaceBody, "Luke Daniels · English · 13h 20m") || !strings.Contains(replaceBody, "Recording linked.") {
+		t.Fatalf("replace link response unexpected: %s", replaceBody)
+	}
+	if len(absFake.mutateCalls) != 1 || absFake.mutateCalls[0] != "unlink:abs-1:g1" {
+		t.Fatalf("expected unlink of previous recording, got %v", absFake.mutateCalls)
+	}
+
+	// 6. Unlinking returns the search UI.
+	code, unlinkBody := postHTMX("/ui/books/"+bookID+"/audiobookshelf/action", "audiobookshelf-panel", url.Values{
+		"csrf":       {csrf},
+		"item_id":    {"abs-2"},
+		"generation": {"g-new"},
+		"action":     {"unlink"},
+	})
+	if code != http.StatusOK {
+		t.Fatalf("unlink: got %d", code)
+	}
+	if !strings.Contains(unlinkBody, "Recording unlinked.") || !strings.Contains(unlinkBody, "Search Audiobookshelf") {
+		t.Fatalf("unlink response unexpected: %s", unlinkBody)
+	}
+}
+
+func TestSelectAudiobookTabPrefersLinkedProvider(t *testing.T) {
+	linkedABS := &BookAudiobookshelfView{Item: &audiobookshelf.ItemView{Link: &store.AudiobookLink{ItemID: "a1"}}}
+	unlinkedABS := &BookAudiobookshelfView{}
+	local := &BookAudioView{Title: "Local"}
+	linkedSpotify := &BookSpotifyView{Link: &store.SpotifyBookLink{SpotifyAudiobookID: "sp1"}}
+	unlinkedSpotify := &BookSpotifyView{}
+
+	cases := []struct {
+		name string
+		req  string
+		view BookView
+		want string
+	}{
+		{
+			name: "prefers linked spotify over unlinked abs and uploadable local",
+			view: BookView{Audiobookshelf: unlinkedABS, CanAddAudio: true, Spotify: linkedSpotify},
+			want: "spotify",
+		},
+		{
+			name: "prefers attached local over unlinked abs and unlinked spotify",
+			view: BookView{Audiobookshelf: unlinkedABS, Audio: local, Spotify: unlinkedSpotify},
+			want: "local",
+		},
+		{
+			name: "prefers linked abs when linked",
+			view: BookView{Audiobookshelf: linkedABS, Audio: local, Spotify: linkedSpotify},
+			want: "audiobookshelf",
+		},
+		{
+			name: "respects explicit tab query when available",
+			req:  "spotify",
+			view: BookView{Audiobookshelf: linkedABS, Audio: local, Spotify: unlinkedSpotify},
+			want: "spotify",
+		},
+		{
+			name: "falls back to first available when none linked",
+			view: BookView{CanAddAudio: true, Spotify: unlinkedSpotify},
+			want: "local",
+		},
+	}
+	for _, tc := range cases {
+		if got := selectAudiobookTab(tc.req, tc.view); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestSpotifySearchTriggerIsSubmitOnly(t *testing.T) {
+	got := spotifySearchTrigger(BookSpotifyView{SearchQuery: "Dune Frank Herbert"})
+	if got != "submit" {
+		t.Fatalf("spotifySearchTrigger = %q, want submit", got)
+	}
+}

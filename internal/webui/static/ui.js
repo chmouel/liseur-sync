@@ -508,4 +508,73 @@
     });
   })();
 
+  // Book page: unified Audiobook tabs and inline panel toggles.
+  (function () {
+    function selectAudiobookTab(section, name, moveFocus) {
+      if (!section || !name) return;
+      const tabs = section.querySelectorAll('[data-audiobook-tab]');
+      const panels = section.querySelectorAll('[data-audiobook-panel]');
+      let activeTab = null;
+      tabs.forEach(function (tab) {
+        const match = tab.dataset.audiobookTab === name;
+        tab.classList.toggle('is-active', match);
+        tab.setAttribute('aria-selected', match ? 'true' : 'false');
+        tab.setAttribute('tabindex', match ? '0' : '-1');
+        if (match) activeTab = tab;
+      });
+      panels.forEach(function (panel) {
+        panel.hidden = panel.dataset.audiobookPanel !== name;
+      });
+      if (moveFocus && activeTab) activeTab.focus();
+    }
+
+    document.addEventListener('click', function (e) {
+      const tab = e.target.closest && e.target.closest('[data-audiobook-tab]');
+      if (tab) {
+        const section = tab.closest('.book-audiobook');
+        selectAudiobookTab(section, tab.dataset.audiobookTab, false);
+        return;
+      }
+
+      const jump = e.target.closest && e.target.closest('[data-audiobook-select]');
+      if (jump) {
+        const section = document.getElementById('audiobook');
+        selectAudiobookTab(section, jump.dataset.audiobookSelect, false);
+        return;
+      }
+
+      const toggle = e.target.closest && e.target.closest('[data-toggle-target]');
+      if (toggle) {
+        const panel = document.getElementById(toggle.dataset.toggleTarget);
+        if (!panel) return;
+        const willOpen = panel.hidden;
+        panel.hidden = !willOpen;
+        toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        if (willOpen) {
+          const input = panel.querySelector('input[type="search"], input[type="text"]');
+          if (input) input.focus();
+        }
+      }
+    });
+
+    document.addEventListener('keydown', function (e) {
+      const tab = e.target.closest && e.target.closest('[data-audiobook-tab]');
+      if (!tab) return;
+      const section = tab.closest('.book-audiobook');
+      if (!section) return;
+      const tabs = Array.prototype.slice.call(section.querySelectorAll('[data-audiobook-tab]'));
+      const idx = tabs.indexOf(tab);
+      if (idx === -1) return;
+      let next = -1;
+      if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next !== -1) {
+        e.preventDefault();
+        selectAudiobookTab(section, tabs[next].dataset.audiobookTab, true);
+      }
+    });
+  })();
+
 })();

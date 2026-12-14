@@ -1,8 +1,6 @@
 package webui
 
 import (
-	"strconv"
-
 	"github.com/chmouel/liseur-sync/internal/reading"
 )
 
@@ -106,8 +104,12 @@ type BookView struct {
 	// CanAddAudio offers the audiobook upload: the book's folder accepts
 	// uploads and no audiobook is linked to it yet (ADR-0058).
 	CanAddAudio bool
+	// Audiobookshelf is the Audiobookshelf tab state for eligible EPUBs.
+	Audiobookshelf *BookAudiobookshelfView
 	// Spotify is the per-user Spotify audiobook card for eligible EPUBs.
 	Spotify *BookSpotifyView
+	// ActiveAudioTab is the initially selected tab in the Audiobook section.
+	ActiveAudioTab string
 }
 
 // BookSeriesLine is one series the organization card names: the shelf it
@@ -175,13 +177,13 @@ templ bookBody(prefix, csrf string, b BookView) {
 					<a class="btn primary" href={ prefix + "books/" + b.ID + "/read" }>Read</a>
 				}
 				if b.Audio != nil && b.Audio.Playable {
-					<a class="btn listen-btn" href="#listen">
+					<a class="btn listen-btn" href="#listen" data-audiobook-select="local">
 						<span aria-hidden="true">@uiIcon("Audiobookshelf")</span>
 						Listen
 					</a>
 				}
 				if b.Spotify != nil && b.Spotify.Link != nil {
-					<a class="btn listen-btn" href="#spotify-card">
+					<a class="btn listen-btn" href="#spotify-card" data-audiobook-select="spotify">
 						@spotifyIcon()
 						Spotify
 					</a>
@@ -263,19 +265,6 @@ templ bookBody(prefix, csrf string, b BookView) {
 			</div>
 		</div>
 	</section>
-	if b.Spotify != nil {
-		<div class="book-companion-grid">
-			if b.Audio != nil || b.CanAddAudio {
-				@bookListen(prefix, csrf, b)
-			}
-			@bookSpotifyCard(prefix, csrf, *b.Spotify)
-		</div>
-	} else if b.Audio != nil || b.CanAddAudio {
-		@bookListen(prefix, csrf, b)
-	}
-	if b.Alignment {
-		<div id="alignment-panel" hx-get={ prefix + "books/" + b.ID + "/alignment" } hx-trigger="load" hx-swap="outerHTML"></div>
-	}
 	if b.Description != "" {
 		<section class="card">
 			<h2>About</h2>
@@ -283,6 +272,9 @@ templ bookBody(prefix, csrf string, b BookView) {
 				@descriptionHTML(b.Description)
 			</div>
 		</section>
+	}
+	if b.hasAudiobookSection() {
+		@bookAudiobookSection(prefix, csrf, b)
 	}
 	<details class="card bookorganization">
 		<summary>Library organization</summary>
@@ -394,88 +386,6 @@ templ bookBody(prefix, csrf string, b BookView) {
 		}
 		</div>
 	</details>
-}
-
-// bookListen is the audiobook card: a player when the audiobook lines
-// up with the text, a sentence when it does not, and the upload form
-// when there is none yet. The player is the browser's own <audio>;
-// book-audio.js resumes it from the reading position and files where
-// the listener got to.
-//
-// data-reading-choice says the newest act on this work is an explicit
-// unread (ADR-0066): listening again withdraws that choice, and the
-// player can only withdraw a choice it was told about when the page was
-// served.
-templ bookListen(prefix, csrf string, b BookView) {
-	<section
-		id="listen"
-		class="card book-listen"
-		tabindex="-1"
-		aria-labelledby="listen-title"
-		if b.Audio != nil && b.Audio.Playable {
-			data-book-audio={ b.ID }
-			data-api-base={ prefix + "../" }
-			data-token-url={ prefix + "reader/token" }
-			data-csrf={ csrf }
-			data-edition={ b.SHA256 }
-			if b.Status == reading.StatusUnread {
-				data-reading-choice="unread"
-			}
-			data-duration={ strconv.FormatFloat(b.Audio.Seconds, 'f', -1, 64) }
-			data-title={ orPlaceholder(b.Title) }
-			data-artist={ b.Byline }
-			data-cover={ prefix + "books/" + b.ID + "/cover?size=full" }
-		}
-	>
-		<h2 id="listen-title">
-			<span class="listen-glyph" aria-hidden="true">@uiIcon("Audiobookshelf")</span>
-			Audiobook
-		</h2>
-		if b.Audio != nil {
-			<p class="muted listen-meta">
-				if b.Audio.Narrators != "" {
-					{ "Narrated by " + b.Audio.Narrators }
-					if b.Audio.Duration != "" {
-						{ " · " }
-					}
-				}
-				{ b.Audio.Duration }
-				if len(b.Audio.Chapters) > 0 {
-					{ " · " + plural(len(b.Audio.Chapters), "chapter") }
-				}
-			</p>
-			if b.Audio.Playable {
-				@audioPlayer(audioPlayerView{Inline: true, Src: prefix + "books/" + b.ID + "/audio", Seconds: b.Audio.Seconds, Chapters: b.Audio.Chapters})
-				<script type="module" src={ prefix + "static/book-audio.js" }></script>
-			} else {
-				<p class="muted">
-					This audiobook is attached, but its chapters could not be
-					lined up with the book's text, so it cannot follow your
-					reading position. Check that the chapter titles match this edition.
-				</p>
-			}
-		} else {
-			<details class="audio-add">
-				<summary>Add .m4b file</summary>
-				<p class="muted">
-					The file is saved in this book’s folder. Listen here or in the reader.
-				</p>
-				<form
-					class="upload audiobook-upload"
-					method="post"
-					enctype="multipart/form-data"
-					action={ prefix + "books/" + b.ID + "/audiobook?csrf=" + csrf }
-					data-audiobook-upload
-				>
-					<input type="file" aria-label="Audiobook file" name="file" accept=".m4b,audio/mp4,audio/x-m4b" required/>
-					<button class="btn" type="submit">Upload audiobook</button>
-					<progress max="100" value="0" hidden data-upload-progress></progress>
-					<span class="uploadstatus muted" role="status"></span>
-				</form>
-			</details>
-			<script type="module" src={ prefix + "static/book-audio.js" }></script>
-		}
-	</section>
 }
 
 templ markBookForm(prefix, csrf, bookID string, finished bool) {

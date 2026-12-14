@@ -15,6 +15,7 @@ import (
 func TestPreparationPanelRequiresSessionGrantAndCSRF(t *testing.T) {
 	f := newBooksFixture(t)
 	id := f.addBook(t, "novel", browserTestEPUB(t))
+	seedAudiobook(t, f, id, true)
 	path := "/ui/books/" + id
 	_, page := f.get(t, path, f.cookie)
 	if strings.Contains(page, "alignment-panel") {
@@ -22,7 +23,7 @@ func TestPreparationPanelRequiresSessionGrantAndCSRF(t *testing.T) {
 	}
 	f.ui.Alignment = &alignment.Service{St: f.st, Files: content.NewFiles(f.st)}
 	_, page = f.get(t, path, f.cookie)
-	if !strings.Contains(page, id+"/alignment") {
+	if !strings.Contains(page, id+"/alignment?source=native") {
 		t.Fatal("missing panel")
 	}
 	if resp := f.postForm(t, path+"/alignment", f.cookie, url.Values{}); resp.StatusCode != http.StatusForbidden {

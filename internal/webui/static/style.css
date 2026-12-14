@@ -3105,3 +3105,255 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	.spotify-book { grid-template-columns: auto minmax(0, 1fr); }
 	.spotify-book-progress { grid-column: 1 / -1; }
 }
+
+/* Unified Audiobook section on book detail page */
+.book-audiobook {
+	scroll-margin-top: calc(var(--topbar) + 1rem + env(safe-area-inset-top, 0px));
+}
+.book-audiobook > h2 {
+	margin: 0 0 .75rem;
+}
+.audiobook-tabs {
+	display: flex;
+	gap: 1.25rem;
+	border-bottom: 1px solid var(--line);
+	margin: 0 0 1.25rem;
+	overflow-x: auto;
+}
+.audiobook-tab {
+	display: inline-flex;
+	align-items: center;
+	gap: .4rem;
+	padding: .55rem 0;
+	margin-bottom: -1px;
+	font: inherit;
+	font-size: .9rem;
+	font-weight: 500;
+	color: var(--muted);
+	background: transparent;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	border-radius: 0;
+	cursor: pointer;
+	white-space: nowrap;
+	transition: color .15s ease, border-color .15s ease;
+}
+.audiobook-tab:hover {
+	color: var(--ink);
+}
+.audiobook-tab.is-active {
+	color: var(--ink);
+	font-weight: 600;
+	border-bottom-color: var(--primary);
+}
+.audiobook-tab:focus-visible {
+	outline: 2px solid var(--primary);
+	outline-offset: 2px;
+	border-radius: var(--radius-sm);
+}
+.tab-indicator-linked {
+	display: inline-flex;
+	align-items: center;
+	color: var(--ok);
+}
+.audiobook-check-icon {
+	flex: none;
+}
+.audiobook-tabpanel[hidden] {
+	display: none;
+}
+.audiobook-provider-body > :first-child {
+	margin-top: 0;
+}
+.audiobook-recording-head {
+	margin-bottom: .75rem;
+}
+.audiobook-recording-title {
+	margin: 0;
+	font-size: 1rem;
+	line-height: 1.4;
+}
+.audiobook-recording-meta {
+	margin: .2rem 0 0;
+	font-size: .875rem;
+}
+.audiobook-status-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: .5rem 1rem;
+	margin: .5rem 0 0;
+}
+.audiobook-linked-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: .35rem;
+	font-size: .875rem;
+	font-weight: 500;
+	color: var(--ok);
+}
+.audiobook-status-actions {
+	display: flex;
+	align-items: center;
+	gap: .75rem;
+}
+.audiobook-change-btn {
+	font-size: .875rem;
+	color: var(--muted);
+	text-decoration: none;
+}
+.audiobook-change-btn:hover {
+	color: var(--ink);
+	text-decoration: underline;
+}
+.audiobook-confirm-bar {
+	margin-top: 1rem;
+	padding-top: 1rem;
+	border-top: 1px solid var(--line-soft);
+}
+.audiobook-confirm-bar p {
+	margin: 0 0 .5rem;
+	font-size: .875rem;
+}
+.audiobook-inline-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: .5rem;
+}
+.audiobook-change-panel {
+	margin-top: 1rem;
+	padding-top: 1rem;
+	border-top: 1px solid var(--line-soft);
+}
+.audiobook-unlink-row {
+	margin-top: .85rem;
+	padding-top: .85rem;
+	border-top: 1px solid var(--line-soft);
+}
+.audiobook-search-form {
+	display: flex;
+	align-items: center;
+	gap: .5rem;
+	margin: .5rem 0 0;
+}
+.audiobook-search-form input[type="search"] {
+	flex: 1 1 auto;
+	min-width: 0;
+	margin: 0;
+}
+.audiobook-search-form .btn {
+	flex: none;
+}
+.audiobook-secondary-toggle {
+	margin-top: .75rem;
+}
+.audiobook-secondary-toggle summary {
+	cursor: pointer;
+	color: var(--muted);
+	font-size: .875rem;
+	font-weight: 500;
+	padding-block: .35rem;
+}
+.audiobook-secondary-toggle summary:hover {
+	color: var(--ink);
+}
+
+/* Follow along (Whisper sentence alignment) */
+.follow-along {
+	margin-top: 1.25rem;
+	padding-top: 1rem;
+	border-top: 1px solid var(--line-soft);
+}
+.follow-along-head {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: .5rem;
+	margin-bottom: .5rem;
+}
+.follow-along h3 {
+	margin: 0;
+	font-size: .95rem;
+	font-weight: 600;
+}
+.follow-along-desc,
+.follow-along-status,
+.follow-along-note {
+	margin: 0 0 .75rem;
+	font-size: .875rem;
+}
+.follow-along-progress-row {
+	display: flex;
+	align-items: center;
+	gap: .75rem;
+	margin: .5rem 0 .75rem;
+}
+.follow-along-bar {
+	flex: 1 1 auto;
+	width: 100%;
+	height: .5rem;
+	appearance: none;
+	border: none;
+	border-radius: var(--radius-sm);
+	background: var(--surface-3);
+	overflow: hidden;
+}
+.follow-along-bar::-webkit-progress-bar {
+	background: var(--surface-3);
+	border-radius: var(--radius-sm);
+}
+.follow-along-bar::-webkit-progress-value {
+	background: var(--primary);
+	border-radius: var(--radius-sm);
+}
+.follow-along-bar::-moz-progress-bar {
+	background: var(--primary);
+	border-radius: var(--radius-sm);
+}
+.follow-along-pct {
+	font-size: .85rem;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+.follow-along-form {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	gap: .75rem;
+}
+.follow-along-cancel-form {
+	justify-content: flex-end;
+}
+.follow-along-lang {
+	display: flex;
+	flex-direction: column;
+	gap: .25rem;
+	margin: 0;
+	font-size: .82rem;
+	color: var(--muted);
+}
+.follow-along-lang select {
+	margin: 0;
+}
+
+@media (pointer: coarse) {
+	.audiobook-tab,
+	.audiobook-change-btn,
+	.audiobook-search-form .btn,
+	.follow-along-form .btn,
+	.follow-along-lang select {
+		min-height: 44px;
+	}
+}
+@media (max-width: 36em) {
+	.audiobook-search-form {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.follow-along-progress-row {
+		flex-direction: column;
+		align-items: stretch;
+		gap: .35rem;
+	}
+}

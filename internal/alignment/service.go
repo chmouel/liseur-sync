@@ -224,7 +224,7 @@ func (s *Service) List(ctx context.Context, user, book, only string) []Source {
 				v.Prepared = &ready
 			}
 		}
-		if v.Language == "" && only == "" {
+		if v.Language == "" {
 			f, size, err := s.Files.OpenBook(ctx, v.book)
 			if err == nil {
 				p, err := epub.OpenPublication(ctx, f, size, epub.DefaultLimits())

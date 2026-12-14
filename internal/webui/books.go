@@ -181,7 +181,9 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	}
 	v.Alignment = s.Alignment != nil
 	v.Audio = s.bookAudio(r.Context(), u.ID, book)
+	v.Audiobookshelf = s.bookAudiobookshelfView(r.Context(), u, book)
 	v.Spotify = s.bookSpotifyView(r.Context(), u, book, v.Progression)
+	v.ActiveAudioTab = selectAudiobookTab(r.URL.Query().Get("tab"), v)
 	if rel, err := s.St.CatalogBookRelationsForBooks(
 		r.Context(), readerID(u), []string{book.ID},
 	); err == nil {
@@ -305,4 +307,48 @@ func bookReadable(b store.CatalogBook) bool {
 // knows how to unpack.
 func isEPUB(mediaType string) bool {
 	return strings.HasPrefix(mediaType, "application/epub")
+}
+
+func (b BookView) hasAudiobookSection() bool {
+	return b.Audiobookshelf != nil || b.Audio != nil || b.CanAddAudio || b.Spotify != nil
+}
+
+// selectAudiobookTab picks the active tab in the Audiobook section:
+// explicit query override first, then the first linked provider, then
+// the first available provider.
+func selectAudiobookTab(requested string, b BookView) string {
+	hasLocal := b.Audio != nil || b.CanAddAudio
+	switch requested {
+	case "audiobookshelf":
+		if b.Audiobookshelf != nil {
+			return "audiobookshelf"
+		}
+	case "local":
+		if hasLocal {
+			return "local"
+		}
+	case "spotify":
+		if b.Spotify != nil {
+			return "spotify"
+		}
+	}
+	if b.Audiobookshelf != nil && b.Audiobookshelf.Linked() {
+		return "audiobookshelf"
+	}
+	if b.Audio != nil {
+		return "local"
+	}
+	if b.Spotify != nil && b.Spotify.Link != nil {
+		return "spotify"
+	}
+	if b.Audiobookshelf != nil {
+		return "audiobookshelf"
+	}
+	if hasLocal {
+		return "local"
+	}
+	if b.Spotify != nil {
+		return "spotify"
+	}
+	return ""
 }

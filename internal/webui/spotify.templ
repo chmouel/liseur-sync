@@ -66,12 +66,11 @@ templ settingsSpotifyCard(prefix string, csrf string, callback, lastSync string,
 	</section>
 }
 
-// bookSpotifyCard renders the inline Spotify audiobook card on a book's
-// details page.
+// bookSpotifyCard renders the inline Spotify audiobook panel inside the
+// book page's Audiobook section.
 templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
-	<section class="card book-listen" tabindex="-1" id="spotify-card">
+	<div class="audiobook-provider-body" tabindex="-1" id="spotify-card">
 		<span class="spotify-busy muted" role="status">Updating Spotify…</span>
-		<h2>@spotifyIcon() Spotify</h2>
 		if v.Notice != "" {
 			<p class="ok" role="status">{ v.Notice }</p>
 		}
@@ -97,7 +96,7 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 			</form>
 		} else if v.Link == nil {
 			<p class="muted">
-				Choose the audiobook edition you listen to.
+				Search Spotify to link the audiobook edition you listen to.
 			</p>
 			<form
 				method="post"
@@ -108,19 +107,19 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 				hx-sync="this:replace"
 				hx-trigger={ spotifySearchTrigger(v) }
 				hx-indicator="#spotify-searching"
-				class="spotify-search-form"
+				class="audiobook-search-form spotify-search-form"
 				role="search"
 				aria-label="Spotify audiobooks"
 			>
 				<input type="hidden" name="csrf" value={ csrf }/>
 				<input type="search" name="q" aria-label="Search Spotify" placeholder="Title or author" maxlength="256" value={ v.SearchQuery }/>
-				<noscript><button type="submit" class="btn primary">Find on Spotify</button></noscript>
+				<button type="submit" class="btn primary">Search</button>
 			</form>
 			<p id="spotify-searching" class="match-search-status htmx-indicator muted" role="status">Searching Spotify…</p>
 			<div id="spotify-search-results" aria-live="polite">
 				@spotifySearchResults(prefix, csrf, v)
 			</div>
-			<details open?={ v.ErrMsg != "" || v.Searched && len(v.SearchResults)==0 }>
+			<details class="audiobook-secondary-toggle" open?={ v.ErrMsg != "" || v.Searched && len(v.SearchResults)==0 }>
 				<summary>Paste a Spotify link</summary>
 				<form
 					method="post"
@@ -146,19 +145,27 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 				</form>
 			</details>
 		} else {
-			<p class="spotify-title">
-				<strong>{ v.Link.Title }</strong>
-				if v.Link.Authors != "" {
-					<span class="muted">{ v.Link.Authors }</span>
-				}
-			</p>
+			<div class="audiobook-recording-head">
+				<div class="audiobook-recording-info">
+					<p class="audiobook-recording-title"><strong>{ v.Link.Title }</strong></p>
+					if v.Link.Authors != "" {
+						<p class="muted audiobook-recording-meta">{ v.Link.Authors }</p>
+					}
+				</div>
+			</div>
+			<div class="audiobook-status-row">
+				<span class="audiobook-linked-badge">
+					@checkIcon()
+					Linked · Chapter sync
+				</span>
+			</div>
 			if v.Preview == nil {
 				@spotifyControls(prefix, csrf, v)
 			} else {
 				@bookSpotifyPreviewBody(prefix, csrf, v)
 			}
 		}
-	</section>
+	</div>
 }
 
 templ spotifySearchResults(prefix, csrf string, v BookSpotifyView) {
@@ -209,7 +216,7 @@ templ spotifySearchResults(prefix, csrf string, v BookSpotifyView) {
 				}
 			</ul>
 		}
-	} else if utf8.RuneCountInString(v.SearchQuery) < 2 {
+	} else if v.SearchQuery != "" && utf8.RuneCountInString(v.SearchQuery) < 2 {
 		<p class="muted">Enter at least two characters to search Spotify.</p>
 	}
 }

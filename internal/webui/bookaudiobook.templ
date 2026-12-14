@@ -1,0 +1,390 @@
+package webui
+
+import (
+	"strconv"
+
+	"github.com/chmouel/liseur-sync/internal/reading"
+	"github.com/chmouel/liseur-sync/internal/store"
+)
+
+templ checkIcon() {
+	<svg class="audiobook-check-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+		<polyline points="3.5 8.5 6.5 11.5 12.5 4.5"></polyline>
+	</svg>
+}
+
+// bookAudiobookSection renders the single unified Audiobook card on the book
+// details page with tabs for Audiobookshelf, Local M4B, and Spotify.
+templ bookAudiobookSection(prefix, csrf string, b BookView) {
+	<section id="audiobook" class="card book-audiobook" aria-labelledby="audiobook-heading">
+		<h2 id="audiobook-heading">Audiobook</h2>
+		<div class="audiobook-tabs" role="tablist" aria-label="Audiobook providers">
+			if b.Audiobookshelf != nil {
+				{{ active := b.ActiveAudioTab == "audiobookshelf" }}
+				<button
+					type="button"
+					role="tab"
+					id="audiobook-tab-audiobookshelf"
+					class={ "audiobook-tab", templ.KV("is-active", active) }
+					aria-selected={ strconv.FormatBool(active) }
+					aria-controls="audiobook-panel-audiobookshelf"
+					tabindex={ tabIndex(active) }
+					data-audiobook-tab="audiobookshelf"
+				>
+					<span>Audiobookshelf</span>
+					if b.Audiobookshelf.Linked() {
+						<span class="tab-indicator tab-indicator-linked" title="Linked">
+							@checkIcon()
+							<span class="visually-hidden">(linked)</span>
+						</span>
+					}
+				</button>
+			}
+			if b.Audio != nil || b.CanAddAudio {
+				{{ active := b.ActiveAudioTab == "local" }}
+				<button
+					type="button"
+					role="tab"
+					id="audiobook-tab-local"
+					class={ "audiobook-tab", templ.KV("is-active", active) }
+					aria-selected={ strconv.FormatBool(active) }
+					aria-controls="audiobook-panel-local"
+					tabindex={ tabIndex(active) }
+					data-audiobook-tab="local"
+				>
+					<span>Local M4B</span>
+					if b.Audio != nil {
+						<span class="tab-indicator tab-indicator-linked" title="Attached">
+							@checkIcon()
+							<span class="visually-hidden">(attached)</span>
+						</span>
+					}
+				</button>
+			}
+			if b.Spotify != nil {
+				{{ active := b.ActiveAudioTab == "spotify" }}
+				<button
+					type="button"
+					role="tab"
+					id="audiobook-tab-spotify"
+					class={ "audiobook-tab", templ.KV("is-active", active) }
+					aria-selected={ strconv.FormatBool(active) }
+					aria-controls="audiobook-panel-spotify"
+					tabindex={ tabIndex(active) }
+					data-audiobook-tab="spotify"
+				>
+					<span>Spotify</span>
+					if b.Spotify.Link != nil {
+						<span class="tab-indicator tab-indicator-linked" title="Linked">
+							@checkIcon()
+							<span class="visually-hidden">(linked)</span>
+						</span>
+					}
+				</button>
+			}
+		</div>
+		if b.Audiobookshelf != nil {
+			<div
+				id="audiobook-panel-audiobookshelf"
+				class="audiobook-tabpanel"
+				role="tabpanel"
+				aria-labelledby="audiobook-tab-audiobookshelf"
+				hidden?={ b.ActiveAudioTab != "audiobookshelf" }
+				data-audiobook-panel="audiobookshelf"
+			>
+				@bookAudiobookshelfPanel(prefix, csrf, *b.Audiobookshelf)
+			</div>
+		}
+		if b.Audio != nil || b.CanAddAudio {
+			<div
+				id="audiobook-panel-local"
+				class="audiobook-tabpanel"
+				role="tabpanel"
+				aria-labelledby="audiobook-tab-local"
+				hidden?={ b.ActiveAudioTab != "local" }
+				data-audiobook-panel="local"
+			>
+				@bookLocalAudioPanel(prefix, csrf, b)
+			</div>
+		}
+		if b.Spotify != nil {
+			<div
+				id="audiobook-panel-spotify"
+				class="audiobook-tabpanel"
+				role="tabpanel"
+				aria-labelledby="audiobook-tab-spotify"
+				hidden?={ b.ActiveAudioTab != "spotify" }
+				data-audiobook-panel="spotify"
+			>
+				@bookSpotifyCard(prefix, csrf, *b.Spotify)
+			</div>
+		}
+	</section>
+}
+
+templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
+	<div id="audiobookshelf-panel" class="audiobook-provider-body" tabindex="-1">
+		if v.Notice != "" {
+			<p class="ok" role="status">{ v.Notice }</p>
+		}
+		if v.ErrMsg != "" && !v.Searched {
+			<p class="error" role="alert">{ v.ErrMsg }</p>
+		}
+		if v.Linked() {
+			{{ item := v.Item }}
+			{{ link := item.Link }}
+			<div class="audiobook-recording-head">
+				<div class="audiobook-recording-info">
+					<p class="audiobook-recording-title"><strong>{ v.RecordingTitle() }</strong></p>
+					if meta := v.RecordingMeta(); meta != "" {
+						<p class="muted audiobook-recording-meta">{ meta }</p>
+					}
+				</div>
+			</div>
+			<div class="audiobook-status-row">
+				if item.AudioMissing {
+					<span class="tag abs-warning">Recording unavailable</span>
+				} else if link.State == store.AudiobookLinkNeedsMapping {
+					<span class="tag abs-warning">Needs chapter confirmation</span>
+				} else if link.State == store.AudiobookLinkSuspended {
+					<span class="tag abs-warning">Sync paused</span>
+				} else {
+					<span class="audiobook-linked-badge">
+						@checkIcon()
+						Linked
+					</span>
+				}
+				<div class="audiobook-status-actions">
+					<button type="button" class="linkish audiobook-change-btn" data-toggle-target="abs-change-panel" aria-expanded="false" aria-controls="abs-change-panel">
+						Change recording
+					</button>
+				</div>
+			</div>
+			if link.State == store.AudiobookLinkNeedsMapping && !item.AudioMissing {
+				<div class="audiobook-confirm-bar">
+					<p class="muted">
+						Chapters could not be aligned automatically. Confirm chapter sync or use percentage sync.
+					</p>
+					<div class="audiobook-inline-actions">
+						if len(item.Mapping.Segments) > 0 {
+							<form
+								method="post"
+								action={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
+								hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
+								hx-target="#audiobookshelf-panel"
+								hx-swap="outerHTML"
+							>
+								<input type="hidden" name="csrf" value={ csrf }/>
+								<input type="hidden" name="item_id" value={ link.ItemID }/>
+								<input type="hidden" name="generation" value={ link.Generation }/>
+								<input type="hidden" name="action" value="confirm"/>
+								<button type="submit" class="btn primary">Confirm chapter sync</button>
+							</form>
+						}
+						if item.LinearAllowed {
+							<form
+								method="post"
+								action={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
+								hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
+								hx-target="#audiobookshelf-panel"
+								hx-swap="outerHTML"
+							>
+								<input type="hidden" name="csrf" value={ csrf }/>
+								<input type="hidden" name="item_id" value={ link.ItemID }/>
+								<input type="hidden" name="generation" value={ link.Generation }/>
+								<input type="hidden" name="action" value="linear"/>
+								<button type="submit" class="btn">Sync by percentage</button>
+							</form>
+						}
+					</div>
+				</div>
+			}
+			<div id="abs-change-panel" class="audiobook-change-panel" hidden?={ !v.Searched }>
+				@bookAudiobookshelfSearchForm(prefix, csrf, v)
+				<div class="audiobook-unlink-row">
+					<form
+						method="post"
+						action={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
+						hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
+						hx-target="#audiobookshelf-panel"
+						hx-swap="outerHTML"
+						hx-confirm="Unlink this Audiobookshelf recording?"
+					>
+						<input type="hidden" name="csrf" value={ csrf }/>
+						<input type="hidden" name="item_id" value={ link.ItemID }/>
+						<input type="hidden" name="generation" value={ link.Generation }/>
+						<input type="hidden" name="action" value="unlink"/>
+						<button type="submit" class="btn danger">Unlink recording</button>
+					</form>
+				</div>
+			</div>
+			if v.Alignment && link.State == store.AudiobookLinkActive && !item.AudioMissing {
+				<div
+					id="alignment-panel-audiobookshelf"
+					hx-get={ prefix + "books/" + v.BookID + "/alignment?source=audiobookshelf" }
+					hx-trigger="load"
+					hx-swap="outerHTML"
+				></div>
+			}
+		} else {
+			<p class="muted">
+				Search your Audiobookshelf library to link a recording to this book.
+			</p>
+			@bookAudiobookshelfSearchForm(prefix, csrf, v)
+		}
+	</div>
+}
+
+templ bookAudiobookshelfSearchForm(prefix, csrf string, v BookAudiobookshelfView) {
+	<form
+		method="post"
+		action={ prefix + "books/" + v.BookID + "/audiobookshelf/search" }
+		hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/search" }
+		hx-target="#abs-search-results"
+		hx-swap="innerHTML"
+		hx-sync="this:replace"
+		hx-indicator="#abs-searching"
+		class="audiobook-search-form"
+		role="search"
+		aria-label="Audiobookshelf recordings"
+	>
+		<input type="hidden" name="csrf" value={ csrf }/>
+		<input type="search" name="q" aria-label="Search Audiobookshelf" placeholder="Title, author, or narrator" maxlength="256" value={ v.SearchQuery }/>
+		<button type="submit" class="btn primary">Search</button>
+	</form>
+	<p id="abs-searching" class="match-search-status htmx-indicator muted" role="status">Searching Audiobookshelf…</p>
+	<div id="abs-search-results" aria-live="polite">
+		@bookAudiobookshelfSearchResults(prefix, csrf, v)
+	</div>
+}
+
+templ bookAudiobookshelfSearchResults(prefix, csrf string, v BookAudiobookshelfView) {
+	if v.ErrMsg != "" && v.Searched {
+		<p class="error" role="alert">{ v.ErrMsg }</p>
+	} else if v.Searched {
+		if len(v.SearchResults) == 0 {
+			<p class="muted">No unlinked Audiobookshelf recordings matched "{ v.SearchQuery }".</p>
+		} else {
+			<ul class="spotify-results">
+				for _, item := range v.SearchResults {
+					{{ title, _ := item.Credits() }}
+					<li class="spotify-result-row">
+						<div>
+							<strong>{ orPlaceholder(title) }</strong>
+							if meta := absItemMeta(item); meta != "" {
+								<div class="muted spotify-sub">{ meta }</div>
+							}
+						</div>
+						<form
+							method="post"
+							action={ prefix + "books/" + v.BookID + "/audiobookshelf/link" }
+							hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/link" }
+							hx-target="#audiobookshelf-panel"
+							hx-swap="outerHTML"
+						>
+							<input type="hidden" name="csrf" value={ csrf }/>
+							<input type="hidden" name="item_id" value={ item.ID }/>
+							if v.Linked() {
+								<input type="hidden" name="replace_item_id" value={ v.Item.Link.ItemID }/>
+								<input type="hidden" name="replace_generation" value={ v.Item.Link.Generation }/>
+							}
+							<button type="submit" class="btn" aria-label={ "Link " + orPlaceholder(title) }>Link</button>
+						</form>
+					</li>
+				}
+			</ul>
+		}
+	}
+}
+
+// bookLocalAudioPanel renders the Local M4B tab body: an inline player when
+// the audiobook lines up with the text, an unmapped notice when it does not,
+// or the upload form when no local M4B is attached yet.
+templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
+	<div
+		id="listen"
+		class="audiobook-provider-body"
+		tabindex="-1"
+		if b.Audio != nil && b.Audio.Playable {
+			data-book-audio={ b.ID }
+			data-api-base={ prefix + "../" }
+			data-token-url={ prefix + "reader/token" }
+			data-csrf={ csrf }
+			data-edition={ b.SHA256 }
+			if b.Status == reading.StatusUnread {
+				data-reading-choice="unread"
+			}
+			data-duration={ strconv.FormatFloat(b.Audio.Seconds, 'f', -1, 64) }
+			data-title={ orPlaceholder(b.Title) }
+			data-artist={ b.Byline }
+			data-cover={ prefix + "books/" + b.ID + "/cover?size=full" }
+		}
+	>
+		if b.Audio != nil {
+			<div class="audiobook-recording-head">
+				<div class="audiobook-recording-info">
+					if b.Audio.Title != "" {
+						<p class="audiobook-recording-title"><strong>{ b.Audio.Title }</strong></p>
+					}
+					<p class="muted audiobook-recording-meta">
+						if b.Audio.Narrators != "" {
+							{ b.Audio.Narrators }
+							if b.Audio.Duration != "" || len(b.Audio.Chapters) > 0 {
+								{ " · " }
+							}
+						}
+						{ b.Audio.Duration }
+						if len(b.Audio.Chapters) > 0 {
+							if b.Audio.Duration != "" {
+								{ " · " }
+							}
+							{ plural(len(b.Audio.Chapters), "chapter") }
+						}
+					</p>
+				</div>
+			</div>
+			if b.Audio.Playable {
+				@audioPlayer(audioPlayerView{Inline: true, Src: prefix + "books/" + b.ID + "/audio", Seconds: b.Audio.Seconds, Chapters: b.Audio.Chapters})
+				<script type="module" src={ prefix + "static/book-audio.js" }></script>
+			} else {
+				<p class="muted">
+					This audiobook is attached, but its chapters could not be
+					lined up with the book's text, so it cannot follow your
+					reading position. Check that the chapter titles match this edition.
+				</p>
+			}
+			if b.Alignment {
+				<div
+					id="alignment-panel-native"
+					hx-get={ prefix + "books/" + b.ID + "/alignment?source=native" }
+					hx-trigger="load"
+					hx-swap="outerHTML"
+				></div>
+			}
+		} else {
+			<p class="muted">
+				Upload an <code>.m4b</code> file into this book’s folder to listen here or in the reader.
+			</p>
+			<form
+				class="upload audiobook-upload"
+				method="post"
+				enctype="multipart/form-data"
+				action={ prefix + "books/" + b.ID + "/audiobook?csrf=" + csrf }
+				data-audiobook-upload
+			>
+				<input type="file" aria-label="Audiobook file" name="file" accept=".m4b,audio/mp4,audio/x-m4b" required/>
+				<button class="btn primary" type="submit">Upload .m4b</button>
+				<progress max="100" value="0" hidden data-upload-progress></progress>
+				<span class="uploadstatus muted" role="status"></span>
+			</form>
+			<script type="module" src={ prefix + "static/book-audio.js" }></script>
+		}
+	</div>
+}
+
+func tabIndex(active bool) string {
+	if active {
+		return "0"
+	}
+	return "-1"
+}

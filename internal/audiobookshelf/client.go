@@ -161,6 +161,8 @@ type Item struct {
 	Title           string
 	Subtitle        string
 	Authors         []string
+	Narrators       []string
+	Language        string
 	Duration        float64
 	Chapters        []Chapter
 	AudioFiles      []AudioFile
@@ -187,10 +189,13 @@ type itemWire struct {
 			} `json:"metadata"`
 		} `json:"audioFiles"`
 		Metadata struct {
-			Title      string `json:"title"`
-			Subtitle   string `json:"subtitle"`
-			AuthorName string `json:"authorName"`
-			Authors    []struct {
+			Title        string   `json:"title"`
+			Subtitle     string   `json:"subtitle"`
+			AuthorName   string   `json:"authorName"`
+			NarratorName string   `json:"narratorName"`
+			Narrators    []string `json:"narrators"`
+			Language     string   `json:"language"`
+			Authors      []struct {
 				Name string `json:"name"`
 			} `json:"authors"`
 		} `json:"metadata"`
@@ -201,6 +206,7 @@ func (w itemWire) item() Item {
 	it := Item{
 		ID: w.ID, MediaType: w.MediaType, UpdatedAt: w.UpdatedAt,
 		Title: w.Media.Metadata.Title, Subtitle: w.Media.Metadata.Subtitle,
+		Language: strings.TrimSpace(w.Media.Metadata.Language),
 		Duration: w.Media.Duration, Chapters: w.Media.Chapters,
 	}
 	for _, af := range w.Media.AudioFiles {
@@ -227,6 +233,18 @@ func (w itemWire) item() Item {
 		for _, a := range strings.Split(w.Media.Metadata.AuthorName, ",") {
 			if a = strings.TrimSpace(a); a != "" {
 				it.Authors = append(it.Authors, a)
+			}
+		}
+	}
+	for _, n := range w.Media.Metadata.Narrators {
+		if n = strings.TrimSpace(n); n != "" {
+			it.Narrators = append(it.Narrators, n)
+		}
+	}
+	if len(it.Narrators) == 0 && w.Media.Metadata.NarratorName != "" {
+		for _, n := range strings.Split(w.Media.Metadata.NarratorName, ",") {
+			if n = strings.TrimSpace(n); n != "" {
+				it.Narrators = append(it.Narrators, n)
 			}
 		}
 	}

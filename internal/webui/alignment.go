@@ -20,6 +20,13 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request, a store
 		http.NotFound(w, r)
 		return
 	}
+	sourceFilter := r.URL.Query().Get("source")
+	if sourceFilter == "" && r.Method == "POST" {
+		sourceFilter = r.PostFormValue("filter_source")
+	}
+	if sourceFilter != "native" && sourceFilter != "audiobookshelf" {
+		sourceFilter = ""
+	}
 	problem := ""
 	if r.Method == "POST" {
 		r.Body = http.MaxBytesReader(w, r.Body, 8192)
@@ -41,7 +48,7 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request, a store
 			problem = "Could not start preparation. Choose a narration language and try again."
 		}
 	}
-	sources := s.Alignment.List(ctx, u.ID, id, "")
+	sources := s.Alignment.List(ctx, u.ID, id, sourceFilter)
 	polling := false
 	for _, v := range sources {
 		if v.Job != nil && (v.Job.State == "queued" || v.Job.State == "running") {
@@ -49,7 +56,21 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request, a store
 		}
 	}
 	fragmentHTML(w)
-	alignmentPanel(id, csrfFor(a), sources, s.Alignment.Online(), polling, problem).Render(ctx, w)
+	alignmentPanel(id, csrfFor(a), sourceFilter, sources, s.Alignment.Online(), polling, problem).Render(ctx, w)
+}
+
+func alignmentPanelID(sourceFilter string) string {
+	if sourceFilter != "" {
+		return "alignment-panel-" + sourceFilter
+	}
+	return "alignment-panel"
+}
+
+func alignmentActionURL(id, sourceFilter string) string {
+	if sourceFilter != "" {
+		return id + "/alignment?source=" + sourceFilter
+	}
+	return id + "/alignment"
 }
 
 func preparationStage(stage string) string {

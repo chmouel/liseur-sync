@@ -260,11 +260,7 @@ func (s *Server) bookSpotifyView(ctx context.Context, u *store.User, book store.
 }
 
 func spotifySearchTrigger(v BookSpotifyView) string {
-	triggers := "submit, input changed delay:650ms from:find input[type=search]"
-	if !v.Searched && v.ErrMsg == "" && v.SearchQuery != "" {
-		return triggers + ", intersect once"
-	}
-	return triggers
+	return "submit"
 }
 
 func (s *Server) handleSpotifyConnect(
@@ -736,6 +732,7 @@ func (s *Server) renderBookSpotifyCard(
 		return
 	}
 	page.Spotify = &v
+	page.ActiveAudioTab = "spotify"
 	bookPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), page).Render(r.Context(), w)
 }
 
