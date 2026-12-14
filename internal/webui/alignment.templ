@@ -6,6 +6,31 @@ import (
 	"github.com/chmouel/liseur-sync/internal/alignment"
 )
 
+templ alignmentForm(id, csrf string, v alignment.Source, submitLabel string, primary bool) {
+	<form
+		class="inline"
+		method="post"
+		action={ templ.SafeURL(id + "/alignment") }
+		hx-post={ id + "/alignment" }
+		hx-target="#alignment-panel"
+		hx-swap="outerHTML"
+	>
+		<input type="hidden" name="csrf" value={ csrf }/>
+		<input type="hidden" name="source" value={ v.Name }/>
+		<input type="hidden" name="recording" value={ v.ID }/>
+		<input type="hidden" name="revision" value={ v.Revision }/>
+		<label>
+			Narration language
+			<select name="language" required>
+				<option value="">Choose language</option>
+				<option value="en" selected?={ v.Language == "en" }>English</option>
+				<option value="fr" selected?={ v.Language == "fr" }>French</option>
+			</select>
+		</label>
+		<button class={ templ.KV("btn primary", primary), templ.KV("btn", !primary) } type="submit">{ submitLabel }</button>
+	</form>
+}
+
 templ alignmentPanel(id, csrf string, sources []alignment.Source, online, polling bool, problem string) {
 	<div
 		id="alignment-panel"
@@ -16,79 +41,73 @@ templ alignmentPanel(id, csrf string, sources []alignment.Source, online, pollin
 		}
 	>
 		if problem != "" {
-			<p role="alert">{ problem }</p>
+			<p class="error" role="alert">{ problem }</p>
 		}
 		for _, v := range sources {
-			<section class="card">
+			<section class="card alignment-card">
 				if v.Name == "native" {
-					<h2>Follow along · M4B</h2>
+					<h2>Follow along</h2>
 				} else {
 					<h2>Follow along · Audiobookshelf</h2>
 				}
 				if v.Problem != "" && v.Job == nil {
-					<p>{ v.Problem }</p>
+					<p class="muted">{ v.Problem }</p>
 				} else {
 					if v.Name == "native" {
-						<p>Highlight sentences and turn pages in the web reader.</p>
+						<p class="muted">Highlight each sentence and turn pages in sync with the audiobook.</p>
 					} else {
-						<p>Prepare timings for compatible audiobook apps. The web reader plays M4B files from this library.</p>
+						<p class="muted">Match sentences for compatible audiobook apps. The web reader plays audiobooks stored in this library.</p>
 					}
 					if v.Job != nil {
 						switch v.Job.State {
-							case "ready","partial":
-								<p>{ strconv.Itoa(v.Job.Coverage) + "% of sentences matched. Gaps play without highlighting." }</p>
-							case "running":
-								<p role="status">{ preparationStage(v.Job.Stage) + " · " + strconv.Itoa(v.Job.Percent) + "%" }</p>
-								<progress aria-label="Audiobook preparation" max="100" value={ strconv.Itoa(v.Job.Percent) }></progress>
-							case "queued":
-								<p role="status">{ "Queue position "+strconv.Itoa(v.Job.Place) }</p>
-							case "failed":
-								<p role="alert">{ preparationError(v.Job.Stage) }</p>
-							case "cancelled":
-								<p>Preparation cancelled.</p>
-						}
-					}
-					if !online && (v.Job == nil || v.Job.Percent < 100) {
-						<p class="muted">Worker offline. Queued jobs will start when it reconnects.</p>
-					}
-					<form
-						class="inline"
-						method="post"
-						action={ templ.SafeURL(id + "/alignment") }
-						hx-post={ id + "/alignment" }
-						hx-target="#alignment-panel"
-						hx-swap="outerHTML"
-						if v.Job == nil || (v.Job.State != "queued" && v.Job.State != "running") {
-							hx-confirm="Send this book’s text and recording to the library’s private worker? You can close the page while it prepares the timings."
-						}
-					>
-						<input type="hidden" name="csrf" value={ csrf }/>
-						if v.Job != nil && (v.Job.State == "queued" || v.Job.State == "running") {
-							<input type="hidden" name="cancel" value={ v.Job.ID }/>
-							<button type="submit">Cancel</button>
-						} else {
-							<input type="hidden" name="source" value={ v.Name }/>
-							<input type="hidden" name="recording" value={ v.ID }/>
-							<input type="hidden" name="revision" value={ v.Revision }/>
-							<label>
-								Narration language
-								<select name="language" required>
-									<option value="">Choose language</option>
-									<option value="en" selected?={ v.Language == "en" }>English</option>
-									<option value="fr" selected?={ v.Language == "fr" }>French</option>
-								</select>
-							</label>
-							<button type="submit">
-								if v.Job != nil && v.Job.State == "failed" {
-									Retry
-								} else if v.Job != nil && v.Job.Percent == 100 {
-									Use this language
-								} else {
-									Prepare audiobook
+							case "ready", "partial":
+								<p class="ok">{ "Ready · " + strconv.Itoa(v.Job.Coverage) + "% of sentences matched." }</p>
+								if v.Job.Coverage < 100 {
+									<p class="muted">Unmatched passages still play normally without highlighting.</p>
 								}
-							</button>
+							case "running":
+								<div class="alignment-progress">
+									<p role="status">{ preparationStage(v.Job.Stage) + " · " + strconv.Itoa(v.Job.Percent) + "%" }</p>
+									<div class="bar" role="progressbar" aria-label="Audiobook preparation" aria-valuemin="0" aria-valuemax="100" aria-valuenow={ strconv.Itoa(v.Job.Percent) }>
+										<span class={ pctClass(float64(v.Job.Percent) / 100) }></span>
+									</div>
+									<p class="muted">You can leave this page while it prepares.</p>
+								</div>
+							case "queued":
+								<p role="status">{ "Waiting in line (position " + strconv.Itoa(v.Job.Place) + ")." }</p>
+								<p class="muted">You can leave this page while it prepares.</p>
+							case "failed":
+								<p class="error" role="alert">{ preparationError(v.Job.Stage) }</p>
+							case "cancelled":
+								<p class="muted">Preparation cancelled.</p>
 						}
-					</form>
+					}
+					if !online && (v.Job == nil || (v.Job.State != "ready" && v.Job.State != "partial")) {
+						<p class="muted">Preparation is paused right now — it will start automatically once the service is back online.</p>
+					}
+					if v.Job != nil && (v.Job.State == "queued" || v.Job.State == "running") {
+						<form
+							class="inline"
+							method="post"
+							action={ templ.SafeURL(id + "/alignment") }
+							hx-post={ id + "/alignment" }
+							hx-target="#alignment-panel"
+							hx-swap="outerHTML"
+						>
+							<input type="hidden" name="csrf" value={ csrf }/>
+							<input type="hidden" name="cancel" value={ v.Job.ID }/>
+							<button class="btn" type="submit">Cancel</button>
+						</form>
+					} else if v.Job != nil && (v.Job.State == "ready" || v.Job.State == "partial") {
+						<details class="alignment-redo">
+							<summary>Change language</summary>
+							@alignmentForm(id, csrf, v, "Re-prepare", false)
+						</details>
+					} else if v.Job != nil && v.Job.State == "failed" {
+						@alignmentForm(id, csrf, v, "Try again", true)
+					} else {
+						@alignmentForm(id, csrf, v, "Prepare follow-along", true)
+					}
 				}
 			</section>
 		}

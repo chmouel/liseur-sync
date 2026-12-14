@@ -36,9 +36,9 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request, a store
 			_, e = s.Alignment.Submit(ctx, u.ID, id, alignment.Request{Source: r.PostFormValue("source"), Recording: r.PostFormValue("recording"), Revision: r.PostFormValue("revision"), Language: r.PostFormValue("language")})
 		}
 		if errors.Is(e, store.ErrQueueFull) {
-			problem = "Preparation is busy. Wait for the current job to finish."
+			problem = "Another audiobook is being prepared right now. Try again in a moment."
 		} else if e != nil {
-			problem = "Could not prepare this edition. Check the recording and try again."
+			problem = "Could not start preparation. Choose a narration language and try again."
 		}
 	}
 	sources := s.Alignment.List(ctx, u.ID, id, "")
@@ -55,27 +55,27 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request, a store
 func preparationStage(stage string) string {
 	switch stage {
 	case "download":
-		return "Receiving audio"
+		return "Loading audiobook"
 	case "speech":
-		return "Transcribing narration"
+		return "Listening to narration"
 	case "matching":
-		return "Matching sentences"
+		return "Matching sentences to text"
 	default:
-		return "Starting worker"
+		return "Starting"
 	}
 }
 
 func preparationError(stage string) string {
 	switch stage {
 	case "duration":
-		return "The recording length changed. Rescan the audiobook before retrying."
+		return "The audiobook length changed. Rescan the library and try again."
 	case "no_matches":
-		return "No sentences matched. Check the narration language and book edition."
+		return "Could not match the narration to this edition. Check the narration language and try again."
 	case "download":
-		return "The worker could not read the recording. Check the file or Audiobookshelf connection."
+		return "Could not read the audiobook right now. Check the file or connection and try again."
 	case "timeout":
-		return "The worker stopped responding. Check that it is online before retrying."
+		return "Preparation timed out before finishing. Try again in a moment."
 	default:
-		return "The worker could not process this recording. Check its storage and the audio format."
+		return "Could not prepare this audiobook. Check the audio file and try again."
 	}
 }

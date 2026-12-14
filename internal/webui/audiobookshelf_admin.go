@@ -100,7 +100,11 @@ func (s *Server) audiobookshelfView(users []store.User) audiobookshelfAdminView 
 			queued := 0
 			for _, j := range jobs {
 				if j.State == "running" {
-					v.Preparation += fmt.Sprintf(" · %s %s %d%%", j.Spec.Source, j.Stage, j.Percent)
+					source := "Audiobookshelf"
+					if j.Spec.Source == "native" {
+						source = "Library"
+					}
+					v.Preparation += fmt.Sprintf(" · %s: %s (%d%%)", source, preparationStage(j.Stage), j.Percent)
 				} else {
 					queued++
 				}

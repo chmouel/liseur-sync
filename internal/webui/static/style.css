@@ -3067,6 +3067,12 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 }
 #spotify-card .spotify-choice input { width: auto; margin-top: .2rem; }
 .spotify-choice-sub { font-size: .9em; }
+
+.alignment-progress { margin: .6rem 0; font-variant-numeric: tabular-nums; }
+.alignment-progress .bar { display: block; width: 100%; max-width: 24rem; margin: .45rem 0; height: .35rem; border-radius: var(--radius-sm); }
+.alignment-redo { margin-top: .75rem; }
+.alignment-redo > summary { cursor: pointer; color: var(--ink-dim); font-size: .9rem; }
+.alignment-redo > summary:hover { color: var(--ink); }
 .spotify-form-note { font-size: .85rem; margin: -.25rem 0 .75rem 0; max-width: 40rem; line-height: 1.5; }
 #spotify-card .spotify-actions + .spotify-actions { margin-top: .65rem; }
 #spotify-card select, #spotify-card input { max-width: 100%; min-width: 0; }
