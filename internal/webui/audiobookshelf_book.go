@@ -188,19 +188,10 @@ func (s *Server) handleBookAudiobookshelfLink(
 	replaceItem := strings.TrimSpace(r.FormValue("replace_item_id"))
 	replaceGen := strings.TrimSpace(r.FormValue("replace_generation"))
 	if replaceItem != "" && replaceItem != itemID {
-		if err := s.Audiobookshelf.Mutate(ctx, u.ID, replaceItem, replaceGen, "unlink"); err != nil {
-			v := s.bookAudiobookshelfView(r.Context(), u, book)
-			if v == nil {
-				http.NotFound(w, r)
-				return
-			}
-			v.ErrMsg = absMutationError(err)
-			s.renderBookAudiobookshelfPanel(w, r, a, u, *v)
-			return
-		}
+		err = s.Audiobookshelf.ReplaceLink(ctx, u.ID, replaceItem, replaceGen, itemID, bookID)
+	} else {
+		err = s.Audiobookshelf.Link(ctx, u.ID, itemID, bookID)
 	}
-
-	err = s.Audiobookshelf.Link(ctx, u.ID, itemID, bookID)
 	v := s.bookAudiobookshelfView(r.Context(), u, book)
 	if v == nil {
 		http.NotFound(w, r)

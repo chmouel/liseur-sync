@@ -21,15 +21,26 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request, a store
 		return
 	}
 	sourceFilter := r.URL.Query().Get("source")
-	if sourceFilter == "" && r.Method == "POST" {
-		sourceFilter = r.PostFormValue("filter_source")
+	if r.Method == "POST" {
+		r.Body = http.MaxBytesReader(w, r.Body, 8192)
+		if err := r.ParseForm(); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			http.Error(w, "malformed form", http.StatusBadRequest)
+			return
+		}
+		if sourceFilter == "" {
+			sourceFilter = r.PostFormValue("filter_source")
+		}
 	}
 	if sourceFilter != "native" && sourceFilter != "audiobookshelf" {
 		sourceFilter = ""
 	}
 	problem := ""
 	if r.Method == "POST" {
-		r.Body = http.MaxBytesReader(w, r.Body, 8192)
 		if !s.checkCSRF(r, a) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return

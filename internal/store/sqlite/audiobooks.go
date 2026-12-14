@@ -59,6 +59,13 @@ func (s *Store) CreateAudiobookLink(ctx context.Context, userID string, l store.
 		return err
 	}
 	defer tx.Rollback()
+	if err := insertAudiobookLinkTx(ctx, tx, userID, l); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func insertAudiobookLinkTx(ctx context.Context, tx *sql.Tx, userID string, l store.AudiobookLink) error {
 	exists, err := workExistsTx(ctx, tx, userID, l.WorkID)
 	if err != nil {
 		return err
@@ -83,10 +90,41 @@ func (s *Store) CreateAudiobookLink(ctx context.Context, userID string, l store.
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx,
+	_, err = tx.ExecContext(ctx,
 		`DELETE FROM audiobook_link_rejections
 		  WHERE user_id = ? AND peer_identity = ? AND work_id = ? AND abs_item_id = ?`,
-		userID, l.PeerIdentity, l.WorkID, l.ItemID); err != nil {
+		userID, l.PeerIdentity, l.WorkID, l.ItemID)
+	return err
+}
+
+func (s *Store) ReplaceAudiobookLink(ctx context.Context, userID, peer, oldItemID, oldGeneration string, l store.AudiobookLink, rejectOld bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fenceAlignmentsTx(ctx, tx,
+		`source='audiobookshelf' AND user_id = ? AND book_id IN (SELECT book_id FROM audiobook_links WHERE user_id = ? AND peer_identity = ? AND abs_item_id = ? AND generation = ?)`,
+		userID, userID, peer, oldItemID, oldGeneration); err != nil {
+		return err
+	}
+	var workID string
+	err = tx.QueryRowContext(ctx, `DELETE FROM audiobook_links WHERE user_id = ? AND peer_identity = ? AND abs_item_id = ? AND generation = ? RETURNING work_id`, userID, peer, oldItemID, oldGeneration).Scan(&workID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return store.ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	if rejectOld {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO audiobook_link_rejections (user_id, peer_identity, work_id, abs_item_id, created_at)
+			 VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+			userID, peer, workID, oldItemID, formatTime(time.Now())); err != nil {
+			return err
+		}
+	}
+	if err := insertAudiobookLinkTx(ctx, tx, userID, l); err != nil {
 		return err
 	}
 	return tx.Commit()

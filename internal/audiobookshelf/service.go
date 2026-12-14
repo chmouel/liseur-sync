@@ -414,6 +414,48 @@ func (s *Service) Link(ctx context.Context, userID, itemID, bookID string) error
 	return s.Store.CreateAudiobookLink(ctx, userID, l)
 }
 
+// ReplaceLink swaps one recording for another in one store transaction.
+// Everything the new link needs — the server, the item, the book and its
+// alignment — is resolved before anything touches the old link, so a
+// failure here leaves the reader's working link in place.
+func (s *Service) ReplaceLink(ctx context.Context, userID, oldItemID, oldGeneration, newItemID, bookID string) error {
+	if err := s.lock(ctx); err != nil {
+		return err
+	}
+	defer s.unlock()
+	if _, err := s.account(ctx, userID); err != nil {
+		return err
+	}
+	me, err := s.Client.Me(ctx)
+	if err != nil {
+		return err
+	}
+	item, err := s.Client.Item(ctx, newItemID)
+	if err != nil {
+		return err
+	}
+	if item.ID != newItemID || !storable(item.ID) || item.MediaType != "book" || !finite(item.Duration) || item.Duration <= 0 {
+		return store.ErrInvalidInput
+	}
+	book, err := s.Store.CatalogBookByID(ctx, userID, bookID)
+	if err != nil {
+		return err
+	}
+	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
+	l, err := s.newLink(ctx, userID, peer, book, item, "manual")
+	if err != nil {
+		return err
+	}
+	// Recheck the grant after opening the publication and resolving its work
+	if _, err := s.Store.CatalogBookByID(ctx, userID, book.ID); err != nil {
+		return err
+	}
+	if _, err := s.account(ctx, userID); err != nil {
+		return err
+	}
+	return s.Store.ReplaceAudiobookLink(ctx, userID, peer, oldItemID, oldGeneration, l, true)
+}
+
 func (s *Service) newLink(ctx context.Context, userID, peer string, book store.CatalogBook, item Item, source string) (store.AudiobookLink, error) {
 	if book.Status != store.BookActive || book.MediaType != "application/epub+zip" {
 		return store.AudiobookLink{}, store.ErrNotFound

@@ -181,6 +181,10 @@ func (f *fakeAudiobookshelf) Link(context.Context, string, string, string) error
 	f.calls++
 	return nil
 }
+func (f *fakeAudiobookshelf) ReplaceLink(context.Context, string, string, string, string, string) error {
+	f.calls++
+	return store.ErrConflict
+}
 func (f *fakeAudiobookshelf) Mutate(context.Context, string, string, string, string) error {
 	f.calls++
 	return store.ErrConflict

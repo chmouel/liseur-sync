@@ -21,6 +21,7 @@ type Audiobookshelf interface {
 	BookView(context.Context, string, string) (*audiobookshelf.ItemView, error)
 	SearchItems(context.Context, string, string, string) ([]audiobookshelf.Item, error)
 	Link(context.Context, string, string, string) error
+	ReplaceLink(context.Context, string, string, string, string, string) error
 	Mutate(context.Context, string, string, string, string) error
 }
 

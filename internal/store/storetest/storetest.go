@@ -72,6 +72,7 @@ func Run(t *testing.T, open OpenFunc) {
 	})
 	t.Run("AudiobookLinks", func(t *testing.T) { testAudiobookLinks(t, open) })
 	t.Run("AudiobookLinksFollowWorks", func(t *testing.T) { testAudiobookLinksFollowWorks(t, open) })
+	t.Run("ReplaceAudiobookLink", func(t *testing.T) { testReplaceAudiobookLink(t, open) })
 	t.Run("AudiobookLinkDoesNotKeepAWork", func(t *testing.T) { testAudiobookLinkDoesNotKeepAWork(t, open) })
 	t.Run("AudiobookSessionRevisions", func(t *testing.T) { testAudiobookSessionRevisions(t, open) })
 	t.Run("CatalogAudiobooksReconcileAndGrants", func(t *testing.T) {

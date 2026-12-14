@@ -17,10 +17,12 @@ import (
 )
 
 type bookPageABSFake struct {
-	linked      *audiobookshelf.ItemView
-	searchItems []audiobookshelf.Item
-	linkCalls   []string
-	mutateCalls []string
+	linked       *audiobookshelf.ItemView
+	searchItems  []audiobookshelf.Item
+	linkCalls    []string
+	replaceCalls []string
+	replaceErr   error
+	mutateCalls  []string
 }
 
 func (f *bookPageABSFake) View(context.Context, string) ([]audiobookshelf.ItemView, error) {
@@ -71,6 +73,27 @@ func (f *bookPageABSFake) Link(_ context.Context, _, itemID, bookID string) erro
 		}
 	}
 	return nil
+}
+func (f *bookPageABSFake) ReplaceLink(_ context.Context, _, oldItemID, oldGeneration, newItemID, bookID string) error {
+	f.replaceCalls = append(f.replaceCalls, oldItemID+":"+oldGeneration+":"+newItemID)
+	if f.replaceErr != nil {
+		return f.replaceErr
+	}
+	for _, it := range f.searchItems {
+		if it.ID == newItemID {
+			f.linked = &audiobookshelf.ItemView{
+				Item: it,
+				Link: &store.AudiobookLink{
+					BookID:     bookID,
+					ItemID:     newItemID,
+					Generation: "g-new",
+					State:      store.AudiobookLinkActive,
+				},
+			}
+			return nil
+		}
+	}
+	return store.ErrNotFound
 }
 func (f *bookPageABSFake) Mutate(_ context.Context, _, itemID, gen, action string) error {
 	f.mutateCalls = append(f.mutateCalls, action+":"+itemID+":"+gen)
@@ -236,7 +259,8 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		t.Fatalf("search results missing item: %s", searchBody)
 	}
 
-	// 5. Replacing recording unlinks the previous one and links the new one.
+	// 5. Replacing recording swaps it in one call, before the old link is
+	// touched.
 	code, replaceBody := postHTMX("/ui/books/"+bookID+"/audiobookshelf/link", "audiobookshelf-panel", url.Values{
 		"csrf":               {csrf},
 		"item_id":            {"abs-2"},
@@ -249,8 +273,11 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 	if !strings.Contains(replaceBody, "Luke Daniels · English · 13h 20m") || !strings.Contains(replaceBody, "Recording linked.") {
 		t.Fatalf("replace link response unexpected: %s", replaceBody)
 	}
-	if len(absFake.mutateCalls) != 1 || absFake.mutateCalls[0] != "unlink:abs-1:g1" {
-		t.Fatalf("expected unlink of previous recording, got %v", absFake.mutateCalls)
+	if len(absFake.replaceCalls) != 1 || absFake.replaceCalls[0] != "abs-1:g1:abs-2" {
+		t.Fatalf("expected one atomic replacement of the previous recording, got %v", absFake.replaceCalls)
+	}
+	if len(absFake.mutateCalls) != 0 || len(absFake.linkCalls) != 0 {
+		t.Fatalf("replacement must not unlink or link on its own: %v %v", absFake.mutateCalls, absFake.linkCalls)
 	}
 
 	// 6. Unlinking returns the search UI.
@@ -265,6 +292,111 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 	}
 	if !strings.Contains(unlinkBody, "Recording unlinked.") || !strings.Contains(unlinkBody, "Search Audiobookshelf") {
 		t.Fatalf("unlink response unexpected: %s", unlinkBody)
+	}
+}
+
+func TestBookPageFailedRecordingReplacementKeepsTheExistingLink(t *testing.T) {
+	absFake := &bookPageABSFake{replaceErr: audiobookshelf.ErrNotFound}
+	ts, st := testServerCfg(t,
+		func(c *config.Config) {
+			c.Audiobookshelf.Enabled = true
+			c.Audiobookshelf.Account = "alice"
+		},
+		func(s *Server) { s.Audiobookshelf = absFake },
+	)
+
+	ctx := t.Context()
+	now := time.Now().UTC()
+	alice, err := st.UserByName(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateFolder(ctx, store.Folder{
+		ID: "f1", Name: "Books", RootPath: t.TempDir(), Kind: store.FolderPlain, CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AssignUserFolder(ctx, alice.ID, "f1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ReconcileFolder(ctx, "f1", []store.ObservedBook{{
+		RelativePath:  "three-body.epub",
+		SizeBytes:     1234,
+		MTime:         now,
+		ContentSHA256: "sha-three-body",
+		MediaType:     "application/epub+zip",
+		Title:         "Le Problème à trois corps",
+	}}, true, now); err != nil {
+		t.Fatal(err)
+	}
+	books, err := st.ListCatalogBooks(ctx, alice.ID, "f1", nil, 10)
+	if err != nil || len(books) != 1 {
+		t.Fatalf("ListCatalogBooks: %v %+v", err, books)
+	}
+	bookID := books[0].ID
+
+	absFake.linked = &audiobookshelf.ItemView{
+		Item: audiobookshelf.Item{
+			ID:        "abs-1",
+			Title:     "Le Problème à trois corps",
+			Narrators: []string{"Vincent Schmitt"},
+			Language:  "fr",
+			Duration:  16*3600 + 42*60,
+		},
+		Link: &store.AudiobookLink{
+			BookID:     bookID,
+			ItemID:     "abs-1",
+			Generation: "g1",
+			State:      store.AudiobookLinkActive,
+		},
+	}
+
+	aliceCookie := loginCookie(t, ts)
+	code, body := page(t, ts, aliceCookie, "/ui/books/"+bookID)
+	if code != http.StatusOK {
+		t.Fatalf("GET book: %d", code)
+	}
+	csrf := extractCSRF(t, body)
+
+	// The replacement item cannot be fetched, so nothing must happen to
+	// the recording that already works.
+	req, err := http.NewRequest("POST", ts.URL+"/ui/books/"+bookID+"/audiobookshelf/link",
+		strings.NewReader(url.Values{
+			"csrf":               {csrf},
+			"item_id":            {"abs-2"},
+			"replace_item_id":    {"abs-1"},
+			"replace_generation": {"g1"},
+		}.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Target", "audiobookshelf-panel")
+	req.AddCookie(aliceCookie)
+	resp, err := noRedirect().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	panel, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("replace link: %d", resp.StatusCode)
+	}
+	if !strings.Contains(string(panel), "The ebook or recording is no longer available.") {
+		t.Fatalf("replacement failure not reported: %s", panel)
+	}
+	if len(absFake.replaceCalls) != 1 || absFake.replaceCalls[0] != "abs-1:g1:abs-2" {
+		t.Fatalf("expected one replacement attempt, got %v", absFake.replaceCalls)
+	}
+	if len(absFake.mutateCalls) != 0 || len(absFake.linkCalls) != 0 {
+		t.Fatalf("a failed replacement must not unlink or relink: %v %v", absFake.mutateCalls, absFake.linkCalls)
+	}
+	if absFake.linked == nil || absFake.linked.Link == nil || absFake.linked.Link.ItemID != "abs-1" {
+		t.Fatalf("the existing link was dropped: %+v", absFake.linked)
+	}
+	if !strings.Contains(string(panel), "Vincent Schmitt · French · 16h 42m") {
+		t.Fatalf("the panel no longer shows the linked recording: %s", panel)
 	}
 }
 

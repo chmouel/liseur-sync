@@ -2921,6 +2921,12 @@ type Store interface {
 	// records the pair as one automatic matching must never propose
 	// again, in the same transaction.
 	DeleteAudiobookLink(ctx context.Context, userID, peer, itemID, generation string, reject bool) error
+	// ReplaceAudiobookLink deletes one link by generation and inserts its
+	// replacement in the same transaction, so a replacement that fails
+	// leaves the old link, its alignments and its rejections untouched.
+	// ErrConflict when the observed link is gone or the replacement
+	// collides; ErrNotFound when the replacement's work is gone.
+	ReplaceAudiobookLink(ctx context.Context, userID, peer, oldItemID, oldGeneration string, l AudiobookLink, rejectOld bool) error
 	// AudiobookRejections lists the pairs automatic matching skips.
 	AudiobookRejections(ctx context.Context, userID, peer string) ([]AudiobookRejection, error)
 	// AppendAudiobookSession records one revision of one listening

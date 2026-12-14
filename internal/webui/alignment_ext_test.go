@@ -39,3 +39,31 @@ func TestPreparationPanelRequiresSessionGrantAndCSRF(t *testing.T) {
 		t.Fatal(resp.Status)
 	}
 }
+
+// An oversized POST is refused before the form is parsed, so no
+// unauthenticated handler path can be made to read an unbounded body.
+func TestPreparationRejectsOversizedPOST(t *testing.T) {
+	f := newBooksFixture(t)
+	id := f.addBook(t, "novel", browserTestEPUB(t))
+	seedAudiobook(t, f, id, true)
+	f.ui.Alignment = &alignment.Service{St: f.st, Files: content.NewFiles(f.st)}
+
+	body := url.Values{
+		"source":    {"native"},
+		"recording": {strings.Repeat("x", 9000)},
+	}.Encode()
+	req, err := http.NewRequest(http.MethodPost, f.ts.URL+"/ui/books/"+id+"/alignment", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(f.cookie)
+	resp, err := noRedirectClient().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized POST: got %d, want 413", resp.StatusCode)
+	}
+}
