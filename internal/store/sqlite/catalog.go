@@ -87,6 +87,67 @@ func (s *Store) CatalogBookByID(ctx context.Context, viewerID, bookID string) (s
 	return book, err
 }
 
+// CatalogBooksByIDs answers CatalogBookByID for many books at once.
+//
+// The per-book answer is a round trip each. A shelf with tens of thousands
+// of books cannot be drawn that way, so the ids go out in chunks: one query
+// per chunk, never more bound variables than SQLite allows.
+func (s *Store) CatalogBooksByIDs(
+	ctx context.Context, viewerID string, ids []string,
+) (map[string]store.CatalogBook, error) {
+	const chunk = 4096
+	out := make(map[string]store.CatalogBook, len(ids))
+	seen := make(map[string]bool, len(ids))
+	batch := make([]string, 0, chunk)
+	flush := func() error {
+		if len(batch) == 0 {
+			return nil
+		}
+		placeholders, args := inArgs(batch)
+		query := `SELECT ` + bookColumns + ` FROM books b WHERE b.id IN (` + placeholders + `)`
+		if viewerID != "" {
+			query += ` AND EXISTS (SELECT 1 FROM user_folders uf
+				WHERE uf.folder_id = b.folder_id AND uf.user_id = ?)`
+			args = append(args, viewerID)
+		}
+		rows, err := s.db.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			book, err := scanCatalogBook(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			out[book.ID] = book
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+		batch = batch[:0]
+		return nil
+	}
+	for _, id := range ids {
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		batch = append(batch, id)
+		if len(batch) >= chunk {
+			if err := flush(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := flush(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CatalogBookByDigest finds an active book by content digest. Two
 // folders may hold the same bytes; the oldest row wins, so the answer
 // does not change as the catalog grows.
@@ -778,6 +839,31 @@ func (s *Store) WorkBookIDs(ctx context.Context, userID, workID string) ([]strin
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+// WorkBookIDsAll answers WorkBookIDs for every work the caller can see, in
+// one query. The per-work answer is a round trip each, and a library of tens
+// of thousands of works cannot be drawn that way.
+func (s *Store) WorkBookIDsAll(ctx context.Context, userID string) (map[string][]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT ubw.work_id, ubw.book_id FROM user_book_works ubw
+		 WHERE ubw.user_id = ?
+		 AND EXISTS (SELECT 1 FROM user_folders uf
+			WHERE uf.folder_id = ubw.folder_id AND uf.user_id = ?)
+		 ORDER BY ubw.work_id, ubw.book_id`, userID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	mapped := map[string][]string{}
+	for rows.Next() {
+		var workID, bookID string
+		if err := rows.Scan(&workID, &bookID); err != nil {
+			return nil, err
+		}
+		mapped[workID] = append(mapped[workID], bookID)
+	}
+	return mapped, rows.Err()
 }
 
 // inArgs builds an IN list. Ids are always bound, never interpolated.
