@@ -37,6 +37,7 @@ type ChipLink struct {
 }
 
 type BookView struct {
+	Alignment   bool
 	ID          string
 	Title       string
 	Subtitle    string
@@ -271,6 +272,9 @@ templ bookBody(prefix, csrf string, b BookView) {
 		</div>
 	} else if b.Audio != nil || b.CanAddAudio {
 		@bookListen(prefix, csrf, b)
+	}
+	if b.Alignment {
+		<div id="alignment-panel" hx-get={ prefix + "books/" + b.ID + "/alignment" } hx-trigger="load" hx-swap="outerHTML"></div>
 	}
 	if b.Description != "" {
 		<section class="card">

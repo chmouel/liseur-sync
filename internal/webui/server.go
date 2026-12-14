@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/alignment"
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/auth"
 	"github.com/chmouel/liseur-sync/internal/config"
@@ -36,6 +37,7 @@ func staticContent() fs.FS {
 
 // Server is the web UI handler set.
 type Server struct {
+	Alignment       *alignment.Service
 	Audiobookshelf  Audiobookshelf
 	AudiobookRunner *audiobookshelf.Runner
 	St              store.Store
@@ -326,6 +328,8 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("GET /ui/works/{id}", sec(s.requireAuth(s.handleWork)))
 	mux.Handle("GET /ui/books/{id}", sec(s.requireAuth(s.handleBook)))
 	mux.Handle("GET /ui/books/{id}/download", sec(s.requireAuth(s.handleBookDownload)))
+	mux.Handle("GET /ui/books/{id}/alignment", sec(s.requireAuth(s.handleAlignment)))
+	mux.Handle("POST /ui/books/{id}/alignment", sec(s.requireAuth(s.handleAlignment)))
 	mux.Handle("GET /ui/books/{id}/audio", sec(s.requireAuth(s.handleBookAudio)))
 	mux.Handle("HEAD /ui/books/{id}/audio", sec(s.requireAuth(s.handleBookAudio)))
 	mux.Handle("GET /ui/books/{id}/cover", sec(s.requireAuth(s.handleBookCover)))

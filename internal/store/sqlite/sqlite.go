@@ -320,3 +320,7 @@ func (s *Store) withTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 // The compiler, not a reviewer, is what keeps the two backends in step
 // with the interface.
 var _ store.Store = (*Store)(nil)
+
+func (s *Store) AlignmentQueue() *store.AlignmentQueue {
+	return &store.AlignmentQueue{DB: s.db, Postgres: false}
+}

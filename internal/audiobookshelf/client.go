@@ -143,6 +143,9 @@ type Chapter = m4b.Chapter
 
 // AudioFile is one underlying audio file of an audiobook item.
 type AudioFile struct {
+	Index    int
+	MTime    float64
+	Excluded bool
 	Ino      string
 	Duration float64
 	MimeType string
@@ -152,15 +155,16 @@ type AudioFile struct {
 
 // Item is one library item with what mapping and matching need.
 type Item struct {
-	ID         string
-	MediaType  string
-	Title      string
-	Subtitle   string
-	Authors    []string
-	Duration   float64
-	Chapters   []Chapter
-	AudioFiles []AudioFile
-	UpdatedAt  int64
+	IncompleteAudio bool
+	ID              string
+	MediaType       string
+	Title           string
+	Subtitle        string
+	Authors         []string
+	Duration        float64
+	Chapters        []Chapter
+	AudioFiles      []AudioFile
+	UpdatedAt       int64
 }
 
 type itemWire struct {
@@ -171,12 +175,15 @@ type itemWire struct {
 		Duration   float64   `json:"duration"`
 		Chapters   []Chapter `json:"chapters"`
 		AudioFiles []struct {
+			Index    int     `json:"index"`
+			Excluded bool    `json:"exclude"`
 			Ino      string  `json:"ino"`
 			Duration float64 `json:"duration"`
 			MimeType string  `json:"mimeType"`
 			Metadata struct {
-				Size int64  `json:"size"`
-				Ext  string `json:"ext"`
+				MTime float64 `json:"mtimeMs"`
+				Size  int64   `json:"size"`
+				Ext   string  `json:"ext"`
 			} `json:"metadata"`
 		} `json:"audioFiles"`
 		Metadata struct {
@@ -197,9 +204,12 @@ func (w itemWire) item() Item {
 		Duration: w.Media.Duration, Chapters: w.Media.Chapters,
 	}
 	for _, af := range w.Media.AudioFiles {
+		if af.Ino == "" && !af.Excluded {
+			it.IncompleteAudio = true
+		}
 		if af.Ino != "" {
 			it.AudioFiles = append(it.AudioFiles, AudioFile{
-				Ino:      af.Ino,
+				Index: af.Index, MTime: af.Metadata.MTime, Excluded: af.Excluded, Ino: af.Ino,
 				Duration: af.Duration,
 				MimeType: af.MimeType,
 				Size:     af.Metadata.Size,
@@ -556,4 +566,47 @@ func firstLine(s string) string {
 		return "(empty body)"
 	}
 	return s
+}
+
+// StreamTrack bounds inactivity independently from the duration of a full track transfer.
+func (c *Client) StreamTrack(ctx context.Context, id, ino string, size int64, out io.Writer) error {
+	if _, err := strconv.ParseUint(ino, 10, 64); err != nil || size <= 0 || size > 32<<30 || id == "" || id == "." || id == ".." || strings.ContainsAny(id, "/\\") {
+		return errors.New("invalid track")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	req, e := http.NewRequestWithContext(ctx, "GET", c.baseURL+"/api/items/"+url.PathEscape(id)+"/file/"+ino, nil)
+	if e != nil {
+		return e
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Accept-Encoding", "identity")
+	client := *c.http
+	client.Timeout = 0
+	timer := time.AfterFunc(60*time.Second, cancel)
+	defer timer.Stop()
+	resp, e := client.Do(req)
+	if e != nil {
+		return errors.New("track unavailable")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 || resp.ContentLength >= 0 && resp.ContentLength != size {
+		return errors.New("track changed")
+	}
+	buf := make([]byte, 128<<10)
+	for size > 0 {
+		n, err := io.ReadFull(resp.Body, buf[:min(int64(len(buf)), size)])
+		if err != nil {
+			return err
+		}
+		timer.Reset(60 * time.Second)
+		if _, err = out.Write(buf[:n]); err != nil {
+			return err
+		}
+		size -= int64(n)
+	}
+	if n, err := resp.Body.Read(buf[:1]); n != 0 || err != io.EOF {
+		return errors.New("unexpected track size")
+	}
+	return nil
 }

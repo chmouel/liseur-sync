@@ -124,3 +124,20 @@ test("the narration clock runs at the pace it has seen, within bounds", () => {
   clock.reset();
   assert.equal(clock.offsetAt("a", 90, 5, 10), 5);
 });
+
+import { cueAt, verifiedSpan } from "../static/reader-alignment.js";
+
+test("prepared intervals have exclusive ends and never bridge gaps", () => {
+  const cue = { start_ms: 100, end_ms: 500, confidence: 90 };
+  const cues = [cue, { start_ms: 700, end_ms: 1000, confidence: 70 }];
+  assert.equal(cueAt(cues, 99), null);
+  assert.equal(cueAt(cues, 100), cue);
+  for (const time of [500, 699, 700, 1000]) assert.equal(cueAt(cues, time), null);
+});
+
+test("a shifted quote must have unique matching context", () => {
+  const cue = { start_offset: 1, before: "a ", text: "word", after: "." };
+  assert.deepEqual(verifiedSpan("😀 a word.", cue), { start: 5, end: 9 });
+  assert.equal(verifiedSpan("a word. a word.", cue), null);
+  assert.equal(verifiedSpan("a word?", cue), null);
+});

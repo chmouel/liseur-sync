@@ -63,6 +63,7 @@ func Run(t *testing.T, open OpenFunc) {
 	t.Run("MirrorCursorsFollowTheWorkOut", func(t *testing.T) {
 		testMirrorCursorsFollowTheWorkOut(t, open)
 	})
+	t.Run("AlignmentQueue", func(t *testing.T) { testAlignmentQueue(t, open) })
 	t.Run("AudiobookLinks", func(t *testing.T) { testAudiobookLinks(t, open) })
 	t.Run("AudiobookLinksFollowWorks", func(t *testing.T) { testAudiobookLinksFollowWorks(t, open) })
 	t.Run("AudiobookLinkDoesNotKeepAWork", func(t *testing.T) { testAudiobookLinkDoesNotKeepAWork(t, open) })

@@ -966,6 +966,73 @@ rejections and imported listening history keyed as they already were.
 Changing the server URL or remote account starts a separate set of
 links; already imported history stays.
 
+## Prepare audiobook sentence timings
+
+Run this optional worker alongside liseur-sync to match English or French
+narration to the sentences in an EPUB. The web reader uses the timings for
+a linked M4B. For Audiobookshelf, the server prepares a timing map for
+clients that play the recording directly. The existing Audiobookshelf
+integration still handles progress and listening statistics.
+
+From the liseur-sync source checkout on the Docker host, create the shared
+secret once. Both containers run as a non-root user. The private directory
+keeps other host users out while Docker mounts the file into each container.
+
+```sh
+mkdir -m 700 .alignment &&
+  openssl rand -hex 32 > .alignment/secret &&
+  chmod 444 .alignment/secret
+```
+
+Use your existing Compose project, library mounts and database profile.
+For a SQLite installation run
+
+```sh
+docker compose -f compose.yaml -f compose.alignment.yaml \
+  --profile sqlite --profile alignment up -d --build
+```
+
+Replace `sqlite` with `postgres` or `external` for those installations.
+The override builds the local server and worker. Keep using both Compose
+files and profiles for updates. The database migration adds two tables
+on both backends. As with other upgrades, back up the database first.
+
+1. Check **Admin → Audiobookshelf → Audiobook preparation**. The first
+   start downloads Whisper small from Hugging Face into the model volume.
+   Wait for the worker to come online. For a local M4B you can leave the
+   Audiobookshelf integration disabled.
+2. Open the book page. The EPUB needs an active M4B pairing or a confirmed
+   [Audiobookshelf link](#following-an-audiobook-on-audiobookshelf).
+   Select the narration language under the recording you want and choose
+   **Prepare audiobook**. Confirm that the worker can receive the book
+   text and that recording.
+3. You can close the page. Return to check progress, cancel or retry.
+   A partial result reports the percentage of sentences matched. Open or
+   reload the web reader and play the M4B. During credits and other gaps
+   the highlight clears and the page stays put.
+
+The CPU worker runs one book at a time. Preparation can take hours.
+One job per reader and eight jobs in total can be pending or running.
+The server accepts at most 32 GiB of audio, 100 hours, 4,096 tracks,
+16 MiB of normalized EPUB text and 250,000 sentences. The worker holds
+one compressed track at a time in a temporary filesystem, 4 GiB by
+default. Set `ALIGNMENT_SCRATCH_SIZE` to fit the largest track and allow
+enough host memory for that track, the model and the transcript. A
+duration error means the decoded audio differs from the declared track
+length by more than two seconds. If no sentences match, check that the
+language and edition agree with the recording.
+
+The worker needs no library mount, database password or Audiobookshelf
+key. Keep port 8789 private and out of the reverse proxy. The override
+uses HTTP on a trusted container network and publishes no worker port.
+For separate hosts, set `LISEUR_ALIGNMENT_LISTEN`,
+`LISEUR_ALIGNMENT_CERT`, `LISEUR_ALIGNMENT_KEY` and
+`LISEUR_ALIGNMENT_SECRET_FILE` on the server. Use a trusted HTTPS
+`ALIGNMENT_SERVER` URL and the matching `ALIGNMENT_SECRET_FILE` on the
+worker. Leave both private HTTP overrides off. Removing the Compose
+override and worker disables preparation. Existing timing records stay
+in the database.
+
 ## Speech-to-text for audiobooks
 
 When an audiobook position is turned into a reading position, the server

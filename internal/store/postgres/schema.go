@@ -1,5 +1,7 @@
 package postgres
 
+import "github.com/chmouel/liseur-sync/internal/store"
+
 // schema is the whole database, in one migration.
 //
 // It is a baseline rather than a history, for the reason the SQLite copy
@@ -1190,6 +1192,7 @@ var migrations = []string{
 	annotationWorkSeqIndex,
 	spotifyAudiobooks,
 	spotifySync,
+	store.AlignmentSchema,
 }
 
 // migrationsThrough returns the migrations up to but not including the

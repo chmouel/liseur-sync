@@ -673,6 +673,16 @@ It is configured in the `[audiobookshelf]` section or, for the settings
 that are not operational detail, from the administration page; a saved
 change needs a restart ([ADR-0062](adr/0062-configuring-audiobookshelf-from-the-admin-page.md)).
 
+### 7.5 Prepared sentence timings
+
+[ADR-0071](adr/0071-audiobook-sentence-alignment.md) adds an optional
+private preparation service for active M4B and Audiobookshelf links.
+The server rechecks folder grants and recording identity for each map
+request. Only the leased worker receives recording bytes from the
+Audiobookshelf bridge. It sends back ordered intervals and sentence
+indexes. The server regenerates quotes from the current EPUB.
+Preparation leaves both progress authorities and session history untouched.
+
 ## 8. Security and auth
 
 Designed as the direct negation of the KoInsight findings.

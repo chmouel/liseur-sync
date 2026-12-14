@@ -16,7 +16,14 @@ export async function installAudioFixture(S) {
     window.fetch = async function(input, init) {
       const url = typeof input === 'string' ? input : input.url;
       const mapping = JSON.parse(sessionStorage.getItem('liseur-test-audio-mapping') || '{"segments":[],"resources":[]}');
-      if (url.endsWith('/audio/info')) return json({audiobook: {id: 'browser-audio', title: 'Moby-Dick', duration_seconds: 120, chapters: [{title: 'Title Page', start: 0, end: 120}]}, audio_time: 0, mapping});
+      if (mapping.prepared && url.includes('/audio/alignments')) {
+        const source = {source:'native',recording_id:'browser-audio',source_revision:'abc',job:{state:'partial',id:'prepared',coverage:3}};
+        if (!url.includes('/result')) return json({sources:[source]});
+        const cue = (sentence,text,start_ms,end_ms) => ({sentence,text,start_ms,end_ms,confidence:98,href:mapping.resources[0].href,start_offset:0,before:'',after:''});
+        return json({...source,version:1,next:0,epub:document.querySelector('readium-view').editionSHA,
+          cues:[cue(0,'First sentence.',10000,15000),cue(61,'Last sentence.',20000,25000)]});
+      }
+      if (url.endsWith('/audio/info')) return json({audiobook: {id: 'browser-audio', content_sha256:'abc', title: 'Moby-Dick', duration_seconds: 120, chapters: [{title: 'Title Page', start: 0, end: 120}]}, audio_time: 0, mapping});
       if (url.endsWith('/audio/ticket')) return json({stream_url: stream, expires_at: new Date(Date.now() + 3600000).toISOString()});
       if (url.endsWith('/audio/locate')) return json({audio_time: 0});
       const response = await original.call(this, input, init);
@@ -33,7 +40,7 @@ export async function checkNarrationFollowing({ S, evalIn, waitFor, check, url, 
     sessionStorage.setItem('liseur-test-audio-mapping', JSON.stringify({
       segments: [{ a0: 0, a1: 120, b0: 0, b1: 1, href }],
       resources: [{ href, start: 0, end: 1 }],
-      full_narrative: true,
+      full_narrative: true, prepared: ${mode === "prepared"},
     }));
   })()`);
   await S('Page.navigate', { url });
@@ -41,6 +48,23 @@ export async function checkNarrationFollowing({ S, evalIn, waitFor, check, url, 
   await waitFor("!document.getElementById('reader-audio-toggle').hidden", 'available audiobook');
   await evalIn("document.getElementById('reader-audio-toggle').click()");
   await waitFor("!document.getElementById('reader-audio-bar').hidden && document.getElementById('reader-audio-el').readyState >= 1", 'audio metadata');
+  if (mode === "prepared") {
+    await evalIn(`window.highlights = () => [...document.querySelector("readium-view").contents()[0].doc.defaultView.CSS.highlights.values()].flatMap(h => [...h].map(r => r.toString()));
+      window.seek = t => document.getElementById("reader-audio-el").currentTime = t; seek(12)`);
+    await waitFor('highlights().includes("First sentence.")', 'prepared highlight');
+    await evalIn("seek(17)");
+    await waitFor('highlights().length === 0', 'unmatched passage');
+    await evalIn("seek(22)");
+    await waitFor('highlights().includes("Last sentence.") && document.querySelector("readium-view").contents()[0].doc.defaultView.scrollX > 0', 'prepared turn');
+    await evalIn("seek(17.25)");
+    await waitFor('highlights().length === 0 && !document.getElementById("reader-audio-el").seeking', 'paused during gap');
+    await S('Page.navigate', {url});
+    await waitFor("!window.highlights && document.getElementById('reader-audio-toggle')?.hidden === false", 'reopened audiobook');
+    await evalIn("document.getElementById('reader-audio-toggle').click()");
+    await waitFor('document.getElementById("reader-audio-el").currentTime === 17.25', 'resume inside the gap');
+    check('prepared cues follow seeks and resume in gaps', true);
+    return;
+  }
   await evalIn(`(async () => {
     const { chapterIndex, offsetOfFraction, sentenceAt, rangeOf } = await import('/ui/static/reader-narration.js');
     window.__narrationProbe = time => {

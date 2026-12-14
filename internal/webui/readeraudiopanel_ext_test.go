@@ -63,6 +63,7 @@ func TestReaderNarrationFollowsInARealBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		name, direction, lang, body string
 	}{
+		{"prepared", "ltr", "en", "<p>First sentence.</p>" + strings.Repeat("<p>Some more text fills the pages here.</p>", 60) + "<p>Last sentence.</p>"},
 		{"rtl", "rtl", "ar", strings.Repeat("<p>هذا نص عربي طويل للقراءة مع الكتاب الصوتي.</p>", 40)},
 		{"unspaced", "ltr", "zh", "<p>" + unspaced.String() + "。</p>"},
 	} {

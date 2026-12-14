@@ -1,0 +1,44 @@
+x-alignment: &alignment
+  pull_policy: build
+  environment:
+    LISEUR_ALIGNMENT_LISTEN: ":8789"
+    LISEUR_ALIGNMENT_PRIVATE_NETWORK: "true"
+    LISEUR_ALIGNMENT_SECRET_FILE: /run/secrets/alignment
+  secrets: [alignment]
+  networks:
+    default: {}
+    preparation:
+      aliases: [alignment-api]
+
+services:
+  app-sqlite: *alignment
+  app-pg: *alignment
+  app-external: *alignment
+  alignment-worker:
+    profiles: [alignment]
+    build: ./alignment-worker
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [preparation, model-download]
+    secrets: [alignment]
+    environment:
+      ALIGNMENT_SERVER: http://alignment-api:8789
+      ALIGNMENT_SECRET_FILE: /run/secrets/alignment
+      ALLOW_PRIVATE_HTTP: "true"
+    volumes:
+      - alignment-models:/models
+    tmpfs:
+      - /tmp:mode=1777,size=${ALIGNMENT_SCRATCH_SIZE:-4g}
+
+networks:
+  preparation:
+    internal: true
+  model-download: {}
+volumes:
+  alignment-models: {}
+secrets:
+  alignment:
+    file: ${ALIGNMENT_SECRET_FILE:-./.alignment/secret}

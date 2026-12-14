@@ -1,5 +1,7 @@
 package sqlite
 
+import "github.com/chmouel/liseur-sync/internal/store"
+
 // schema is the whole database, in one migration.
 //
 // It is a baseline rather than a history. The project has never shipped,
@@ -1692,6 +1694,7 @@ var migrations = []string{
 	annotationWorkSeqIndex,
 	spotifyAudiobooks,
 	spotifySync,
+	store.AlignmentSchema,
 }
 
 // migrationsThrough returns the migrations up to but not including the

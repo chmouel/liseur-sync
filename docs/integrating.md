@@ -2256,6 +2256,47 @@ Use `GET /v1/metadata` to check personal metadata before fetching individual wor
 
 Before a catalog walk, request `GET /v1/catalog/changes` with the last saved `cursor`. If `full` is true, walk the visible folders before saving the returned cursor. Otherwise apply the changed book cards and explicit removed IDs, then save the cursor with those updates.
 
+## Prepared audiobook timings
+
+All paths below start at `/v1/books/{id}/audio/alignments`. Use a device
+token with `library-read`. Starting or cancelling also requires
+`library-manage`. A disabled service or inaccessible book returns 404.
+Keep timing data private to the signed-in reader.
+
+1. GET the collection, optionally with `?source=native` or
+   `?source=audiobookshelf`. Ignore entries with `unavailable`. Check
+   `job` for the latest preparation and `prepared` for an earlier usable
+   result while another attempt is in progress. A working map is usable
+   even when `online` is false.
+2. After confirmation, POST the selected `source`, `recording_id`,
+   `source_revision` and `language` (`en` or `fr`) as JSON to the collection.
+   An identical job returns its existing ID. A full queue returns 429.
+3. Poll GET `/{job}` every ten seconds while queued or running. DELETE
+   `/{job}` cancels active work. A failed or cancelled job can be retried
+   by submitting the recording again.
+4. For `ready` and `partial`, GET `/{job}/result?offset=0`. Use the
+   returned `next` as the next offset until zero. Each page contains up
+   to 500 cues from one spine resource. Job coverage is an integer percent.
+   Result coverage is a fraction. Neither measures timing accuracy.
+
+Check version 1, the EPUB SHA-256, source, recording ID and revision on
+every page. For native audio the revision is the M4B SHA-256. For
+Audiobookshelf hash the UTF-8 lines joined with LF, without a trailing
+LF, using SHA-256. The first line is the decimal item `updatedAt`.
+Each subsequent line is `ino:size:mtimeMs:durationMs` for an included
+file in playback index order, truncating milliseconds to integers.
+Discard stale pages on 409. Rediscover before retrying.
+
+Times are absolute milliseconds on the concatenated recording. Intervals
+include their start and exclude their end. Match a cue only while inside
+its interval and verify the quote in the named resource. Offsets count
+UTF-16 code units in NFC text, with whitespace collapsed within blocks
+and LF between blocks. See `internal/webui/static/reader-alignment.js`
+for the DOM rules. If the offset fails, require one unique match of
+`before + text + after`. Clear the highlight in gaps and on ambiguity.
+Keep the audio playhead independently. Preparing or downloading cues
+never starts playback or creates a listening session.
+
 ## Spotify audiobook switching
 
 Both methods on `/v1/books/{id}/spotify` require `library-read` and

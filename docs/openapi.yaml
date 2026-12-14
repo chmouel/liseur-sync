@@ -3617,6 +3617,118 @@ paths:
         '409': { description: Stale positions }
         '429': { description: Spotify rate limit }
         '502': { description: Spotify unavailable }
+  /v1/books/{id}/audio/alignments:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [library]
+      operationId: listAudioAlignments
+      summary: Discover available recording revisions and preparation status
+      security: [{ deviceToken: [] }]
+      description: Requires library-read. Available when audiobook preparation is configured.
+      parameters:
+        - { name: source, in: query, schema: { type: string, enum: [native, audiobookshelf] } }
+      responses:
+        "200":
+          description: Discover available recording revisions and preparation status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlignmentDiscovery" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [library]
+      operationId: prepareAudioAlignment
+      summary: Prepare sentence timings or reuse an identical job
+      security: [{ deviceToken: [] }]
+      description: Requires library-read and library-manage. Available when audiobook preparation is configured.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source, recording_id, source_revision, language]
+              properties:
+                source: { type: string, enum: [native, audiobookshelf] }
+                recording_id: { type: string }
+                source_revision: { type: string }
+                language: { type: string, enum: [en, fr] }
+      responses:
+        "200":
+          description: Prepare sentence timings or reuse an identical job
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlignmentJob" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/books/{id}/audio/alignments/{job}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: job, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [library]
+      operationId: getAudioAlignment
+      summary: Check preparation progress
+      security: [{ deviceToken: [] }]
+      description: Requires library-read. Available when audiobook preparation is configured.
+      responses:
+        "200":
+          description: Check preparation progress
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlignmentJob" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [library]
+      operationId: cancelAudioAlignment
+      summary: Cancel a queued or running preparation
+      security: [{ deviceToken: [] }]
+      description: Requires library-read and library-manage. Available when audiobook preparation is configured.
+      responses:
+        "204": { description: No active job remains }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /v1/books/{id}/audio/alignments/{job}/result:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: job, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [library]
+      operationId: readAudioAlignment
+      summary: Read a page of verified sentence timings
+      security: [{ deviceToken: [] }]
+      description: Requires library-read. Available when audiobook preparation is configured.
+      parameters:
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Read a page of verified sentence timings
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AlignmentPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /v1/books/{id}/audio/info:
     get:
       tags: [library]
@@ -4394,6 +4506,71 @@ components:
             properties: { status: { type: string } }
 
   schemas:
+    AlignmentJob:
+      type: object
+      required: [id, state, stage, percent, attempt, coverage, created_ms, updated_ms]
+      properties:
+        id: { type: string, format: uuid }
+        state: { type: string, enum: [queued, running, ready, partial, failed, cancelled] }
+        stage: { type: string }
+        percent: { type: integer, minimum: 0, maximum: 100 }
+        attempt: { type: integer }
+        queue_position: { type: integer }
+        coverage: { type: integer, description: Percentage of sentences matched }
+        created_ms: { type: integer, format: int64 }
+        updated_ms: { type: integer, format: int64 }
+    AlignmentDiscovery:
+      type: object
+      required: [version, online, languages, sources]
+      properties:
+        version: { type: integer, const: 1 }
+        online: { type: boolean }
+        languages: { type: array, items: { type: string } }
+        sources:
+          type: array
+          items:
+            type: object
+            required: [source, recording_id, source_revision, duration_ms, language]
+            properties:
+              source: { type: string, enum: [native, audiobookshelf] }
+              recording_id: { type: string }
+              source_revision: { type: string }
+              duration_ms: { type: integer, format: int64 }
+              language: { type: string }
+              unavailable: { type: string }
+              job: { $ref: "#/components/schemas/AlignmentJob" }
+              prepared: { $ref: "#/components/schemas/AlignmentJob" }
+    AlignmentPage:
+      type: object
+      required: [version, algorithm, manifest, epub, source, recording_id, source_revision, duration_ms, coverage, cues, next]
+      properties:
+        version: { type: integer, const: 1 }
+        algorithm: { type: string }
+        manifest: { type: string, description: Sentence manifest SHA-256 }
+        epub: { type: string, description: EPUB SHA-256 }
+        source: { type: string, enum: [native, audiobookshelf] }
+        recording_id: { type: string }
+        source_revision: { type: string }
+        duration_ms: { type: integer, format: int64 }
+        coverage: { type: number, minimum: 0, maximum: 1 }
+        next: { type: integer, description: Next cue offset or zero at the end }
+        cues:
+          type: array
+          maxItems: 500
+          items:
+            type: object
+            required: [sentence, href, start_offset, end_offset, text, before, after, start_ms, end_ms, confidence]
+            properties:
+              sentence: { type: integer }
+              href: { type: string }
+              start_offset: { type: integer, description: UTF-16 offset in normalized resource text }
+              end_offset: { type: integer, description: Exclusive UTF-16 end }
+              text: { type: string }
+              before: { type: string }
+              after: { type: string }
+              start_ms: { type: integer, format: int64 }
+              end_ms: { type: integer, format: int64 }
+              confidence: { type: integer, minimum: 80, maximum: 100 }
     OAuthError:
       type: object
       required: [error]

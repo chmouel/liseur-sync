@@ -1,0 +1,96 @@
+package webui
+
+import (
+	"strconv"
+
+	"github.com/chmouel/liseur-sync/internal/alignment"
+)
+
+templ alignmentPanel(id, csrf string, sources []alignment.Source, online, polling bool, problem string) {
+	<div
+		id="alignment-panel"
+		if polling {
+			hx-get={ id + "/alignment" }
+			hx-trigger="every 10s"
+			hx-swap="outerHTML"
+		}
+	>
+		if problem != "" {
+			<p role="alert">{ problem }</p>
+		}
+		for _, v := range sources {
+			<section class="card">
+				if v.Name == "native" {
+					<h2>Follow along · M4B</h2>
+				} else {
+					<h2>Follow along · Audiobookshelf</h2>
+				}
+				if v.Problem != "" && v.Job == nil {
+					<p>{ v.Problem }</p>
+				} else {
+					if v.Name == "native" {
+						<p>Highlight sentences and turn pages in the web reader.</p>
+					} else {
+						<p>Prepare timings for compatible audiobook apps. The web reader plays M4B files from this library.</p>
+					}
+					if v.Job != nil {
+						switch v.Job.State {
+							case "ready","partial":
+								<p>{ strconv.Itoa(v.Job.Coverage) + "% of sentences matched. Gaps play without highlighting." }</p>
+							case "running":
+								<p role="status">{ preparationStage(v.Job.Stage) + " · " + strconv.Itoa(v.Job.Percent) + "%" }</p>
+								<progress aria-label="Audiobook preparation" max="100" value={ strconv.Itoa(v.Job.Percent) }></progress>
+							case "queued":
+								<p role="status">{ "Queue position "+strconv.Itoa(v.Job.Place) }</p>
+							case "failed":
+								<p role="alert">{ preparationError(v.Job.Stage) }</p>
+							case "cancelled":
+								<p>Preparation cancelled.</p>
+						}
+					}
+					if !online && (v.Job == nil || v.Job.Percent < 100) {
+						<p class="muted">Worker offline. Queued jobs will start when it reconnects.</p>
+					}
+					<form
+						class="inline"
+						method="post"
+						action={ templ.SafeURL(id + "/alignment") }
+						hx-post={ id + "/alignment" }
+						hx-target="#alignment-panel"
+						hx-swap="outerHTML"
+						if v.Job == nil || (v.Job.State != "queued" && v.Job.State != "running") {
+							hx-confirm="Send this book’s text and recording to the library’s private worker? You can close the page while it prepares the timings."
+						}
+					>
+						<input type="hidden" name="csrf" value={ csrf }/>
+						if v.Job != nil && (v.Job.State == "queued" || v.Job.State == "running") {
+							<input type="hidden" name="cancel" value={ v.Job.ID }/>
+							<button type="submit">Cancel</button>
+						} else {
+							<input type="hidden" name="source" value={ v.Name }/>
+							<input type="hidden" name="recording" value={ v.ID }/>
+							<input type="hidden" name="revision" value={ v.Revision }/>
+							<label>
+								Narration language
+								<select name="language" required>
+									<option value="">Choose language</option>
+									<option value="en" selected?={ v.Language == "en" }>English</option>
+									<option value="fr" selected?={ v.Language == "fr" }>French</option>
+								</select>
+							</label>
+							<button type="submit">
+								if v.Job != nil && v.Job.State == "failed" {
+									Retry
+								} else if v.Job != nil && v.Job.Percent == 100 {
+									Use this language
+								} else {
+									Prepare audiobook
+								}
+							</button>
+						}
+					</form>
+				}
+			</section>
+		}
+	</div>
+}

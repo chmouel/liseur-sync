@@ -2177,6 +2177,7 @@ func SplitWorkTranslationCursor(c string) (at time.Time, key string, ok bool) {
 // All methods take a userID; cross-user access is impossible by
 // construction.
 type Store interface {
+	AlignmentQueue() *AlignmentQueue
 	// Evaluation values are canonical JSON. Null is a permanent deletion marker.
 	// Reusing a write ID with different content is ErrIDMismatch; replay never
 	// changes a newer field. Fields are independent and ordered by server receipt.
