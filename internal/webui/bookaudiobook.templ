@@ -158,6 +158,21 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 					<button type="button" class="linkish audiobook-change-btn" data-toggle-target="abs-change-panel" aria-expanded="false" aria-controls="abs-change-panel">
 						Change recording
 					</button>
+					<form
+						class="audiobook-inline-form"
+						method="post"
+						action={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
+						hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
+						hx-target="#audiobookshelf-panel"
+						hx-swap="outerHTML"
+						hx-confirm="Unlink this Audiobookshelf recording?"
+					>
+						<input type="hidden" name="csrf" value={ csrf }/>
+						<input type="hidden" name="item_id" value={ link.ItemID }/>
+						<input type="hidden" name="generation" value={ link.Generation }/>
+						<input type="hidden" name="action" value="unlink"/>
+						<button type="submit" class="linkish audiobook-unlink-btn">Unlink</button>
+					</form>
 				</div>
 			</div>
 			if link.State == store.AudiobookLinkNeedsMapping && !item.AudioMissing {
@@ -201,22 +216,6 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 			}
 			<div id="abs-change-panel" class="audiobook-change-panel" hidden?={ !v.Searched }>
 				@bookAudiobookshelfSearchForm(prefix, csrf, v)
-				<div class="audiobook-unlink-row">
-					<form
-						method="post"
-						action={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
-						hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
-						hx-target="#audiobookshelf-panel"
-						hx-swap="outerHTML"
-						hx-confirm="Unlink this Audiobookshelf recording?"
-					>
-						<input type="hidden" name="csrf" value={ csrf }/>
-						<input type="hidden" name="item_id" value={ link.ItemID }/>
-						<input type="hidden" name="generation" value={ link.Generation }/>
-						<input type="hidden" name="action" value="unlink"/>
-						<button type="submit" class="btn danger">Unlink recording</button>
-					</form>
-				</div>
 			</div>
 			if v.Alignment && link.State == store.AudiobookLinkActive && !item.AudioMissing {
 				<div
@@ -363,7 +362,7 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 			}
 		} else {
 			<p class="muted">
-				Upload an <code>.m4b</code> file into this book’s folder to listen here or in the reader.
+				Upload an M4B audiobook to listen here or in the reader.
 			</p>
 			<form
 				class="upload audiobook-upload"
@@ -373,7 +372,7 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 				data-audiobook-upload
 			>
 				<input type="file" aria-label="Audiobook file" name="file" accept=".m4b,audio/mp4,audio/x-m4b" required/>
-				<button class="btn primary" type="submit">Upload .m4b</button>
+				<button class="btn primary" type="submit">Upload audiobook</button>
 				<progress max="100" value="0" hidden data-upload-progress></progress>
 				<span class="uploadstatus muted" role="status"></span>
 			</form>

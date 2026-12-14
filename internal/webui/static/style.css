@@ -3196,15 +3196,23 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .audiobook-status-actions {
 	display: flex;
 	align-items: center;
-	gap: .75rem;
+	gap: 1rem;
 }
-.audiobook-change-btn {
+.audiobook-inline-form {
+	margin: 0;
+}
+.audiobook-change-btn,
+.audiobook-unlink-btn {
 	font-size: .875rem;
 	color: var(--muted);
 	text-decoration: none;
 }
 .audiobook-change-btn:hover {
 	color: var(--ink);
+	text-decoration: underline;
+}
+.audiobook-unlink-btn:hover {
+	color: var(--danger);
 	text-decoration: underline;
 }
 .audiobook-confirm-bar {
@@ -3224,11 +3232,6 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .audiobook-change-panel {
 	margin-top: 1rem;
 	padding-top: 1rem;
-	border-top: 1px solid var(--line-soft);
-}
-.audiobook-unlink-row {
-	margin-top: .85rem;
-	padding-top: .85rem;
 	border-top: 1px solid var(--line-soft);
 }
 .audiobook-search-form {
@@ -3340,6 +3343,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 @media (pointer: coarse) {
 	.audiobook-tab,
 	.audiobook-change-btn,
+	.audiobook-unlink-btn,
 	.audiobook-search-form .btn,
 	.follow-along-form .btn,
 	.follow-along-lang select {

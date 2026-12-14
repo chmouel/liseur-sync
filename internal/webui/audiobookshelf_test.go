@@ -298,9 +298,9 @@ func TestAudiobookshelfPickerSearchAndAlignment(t *testing.T) {
 	check("state=unmatched&audio=le+guin&item_id=partial", "Outside this filter",
 		"50.0%–70.0%", "Chapitre 37", "partial recording", `value="confirm"`, `value="g"`)
 	check("item_id=linear", "entire ebook", `value="linear"`)
-	check("state=paused", "Ebook unavailable", "Unlink…", "item_id=paused&amp;state=paused#item-paused")
-	check("state=paused&item_id=paused", "Restore access", "Your reading history stays intact", `name="generation" value="g3"`, `value="unlink">Confirm unlink`)
-	body = check("state=active&item_id=following", "Ebook unavailable", "Confirm unlink")
+	check("state=paused", "Ebook unavailable", `hx-confirm="Unlink this ebook?`, `name="generation" value="g3"`, `name="action" value="unlink"`)
+	check("state=paused&item_id=paused", "Restore access", "Your reading history stays intact", `name="generation" value="g3"`, `name="action" value="unlink"`, "Unlink ebook")
+	body = check("state=active&item_id=following", "Ebook unavailable", "Unlink ebook")
 	if strings.Contains(body, "Chapter alignment") || strings.Contains(body, "Sync by chapter") {
 		t.Fatal("unavailable ebook still offers sync controls")
 	}
@@ -357,6 +357,39 @@ func TestAudiobookshelfLinkRedirectKeepsSearchAndTarget(t *testing.T) {
 	defer resp.Body.Close()
 	if loc := resp.Header.Get("Location"); resp.StatusCode != 303 || loc != "audiobookshelf?audio=Le+Guin&item_id=audio&notice=Ebook+linked.&state=unmatched#item-audio" {
 		t.Fatalf("link redirect: %d %q", resp.StatusCode, loc)
+	}
+}
+
+func TestAudiobookshelfHTMXUnlinkSwapsInPlace(t *testing.T) {
+	fake := &bookPageABSFake{}
+	ts, _ := testServerCfg(t, func(c *config.Config) {
+		c.Audiobookshelf.Enabled, c.Audiobookshelf.Account = true, "alice"
+	}, func(s *Server) { s.Audiobookshelf = fake })
+	cookie := loginCookie(t, ts)
+	_, body := page(t, ts, cookie, "/ui/audiobookshelf")
+	form := url.Values{
+		"csrf":       {extractCSRF(t, body)},
+		"action":     {"unlink"},
+		"item_id":    {"paused"},
+		"generation": {"g3"},
+		"state":      {"paused"},
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/ui/audiobookshelf", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("HX-Request", "true")
+	req.AddCookie(cookie)
+	resp, err := noRedirect().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	frag := string(raw)
+	if resp.StatusCode != http.StatusOK || strings.Contains(frag, "<html") || !strings.Contains(frag, `id="abs-body"`) || !strings.Contains(frag, "Ebook unlinked.") {
+		t.Fatalf("unexpected HTMX unlink response: %d %s", resp.StatusCode, frag)
 	}
 }
 

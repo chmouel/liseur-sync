@@ -56,11 +56,11 @@ templ alignmentPanel(id, csrf, sourceFilter string, sources []alignment.Source, 
 						}
 					} else {
 						<p class="muted follow-along-desc">
-							Prepare sentence timings with Whisper for follow-along reading.
+							Highlight sentences as you listen.
 						</p>
 					}
 					if !online && (v.Job == nil || v.Job.Percent < 100) {
-						<p class="muted follow-along-note">Worker offline. Queued jobs start when it reconnects.</p>
+						<p class="muted follow-along-note">Follow-along preparation is currently unavailable. Queued requests start automatically once it’s back.</p>
 					}
 					<form
 						class={ "follow-along-form", templ.KV("follow-along-cancel-form", v.Job != nil && (v.Job.State == "queued" || v.Job.State == "running")) }
@@ -70,7 +70,7 @@ templ alignmentPanel(id, csrf, sourceFilter string, sources []alignment.Source, 
 						hx-target={ "#" + panelID }
 						hx-swap="outerHTML"
 						if v.Job == nil || (v.Job.State != "queued" && v.Job.State != "running") {
-							hx-confirm="Send this book’s text and recording to the library’s private worker? You can close the page while it prepares the timings."
+							hx-confirm="Prepare follow-along for this recording? You can close this page while it runs."
 						}
 					>
 						<input type="hidden" name="csrf" value={ csrf }/>

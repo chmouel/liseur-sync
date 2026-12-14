@@ -12,63 +12,68 @@ templ audiobookPage(prefix string, u userCtx, csrf string, v audiobookPageView) 
 }
 
 templ audiobookBody(prefix string, csrf string, v audiobookPageView) {
-	<header class="abs-head">
-		<div>
-			<h1>Audiobookshelf</h1>
-			<p>Link audiobooks to ebooks to sync your place as you read and listen.</p>
-		</div>
-		if v.Total > 0 {
-			<form class="abs-search" method="get" action={ prefix + "audiobookshelf" } role="search" aria-label="Audiobooks">
-				<input type="hidden" name="state" value={ v.Filter }/>
-				<input type="search" name="audio" aria-label="Search audiobooks by title or author" placeholder="Find audiobooks" maxlength="256" value={ v.Search }/>
-				<button type="submit">Search</button>
-			</form>
-		}
-	</header>
-	if v.Problem != "" {
-		<p class="error" role="alert" tabindex="-1" autofocus>{ v.Problem } <a href={ prefix + v.url(v.ItemID, v.Query) }>Refresh</a></p>
-	}
-	if v.Total == 0 && v.Problem == "" {
-		<section class="empty-state">
-			@uiIcon("Audiobookshelf")
-			<h2>No audiobooks found</h2>
-			<p>Check that your Audiobookshelf account has access to a library of recordings.</p>
-		</section>
-	} else if v.Total > 0 {
-		<nav class="tabs abs-tabs" aria-label="Filter audiobooks">
-			for _, tab := range v.Tabs {
-				<a
-					href={ prefix + tab.URL }
-					if tab.Active {
-						class="on"
-						aria-current="page"
-					}
-				>
-					{ tab.Label } <span>{ i2s(tab.Count) }</span>
-				</a>
+	<div id="abs-body">
+		<header class="abs-head">
+			<div>
+				<h1>Audiobookshelf</h1>
+				<p>Link audiobooks to ebooks to sync your place as you read and listen.</p>
+			</div>
+			if v.Total > 0 {
+				<form class="abs-search" method="get" action={ prefix + "audiobookshelf" } role="search" aria-label="Audiobooks">
+					<input type="hidden" name="state" value={ v.Filter }/>
+					<input type="search" name="audio" aria-label="Search audiobooks by title or author" placeholder="Find audiobooks" maxlength="256" value={ v.Search }/>
+					<button type="submit">Search</button>
+				</form>
 			}
-		</nav>
-		if v.Search != "" {
-			<p>Results for “{ v.Search }” <a href={ prefix + "audiobookshelf?state=" + v.Filter }>Clear search</a></p>
+		</header>
+		if v.Notice != "" && v.ItemID == "" {
+			<p class="ok" role="status">{ v.Notice }</p>
 		}
-		if v.Outside != nil {
-			<section class="abs-group">
-				<h2>Outside this filter</h2>
-				@audiobookItem(prefix, csrf, v, *v.Outside)
+		if v.Problem != "" {
+			<p class="error" role="alert" tabindex="-1" autofocus>{ v.Problem } <a href={ prefix + v.url(v.ItemID, v.Query) }>Refresh</a></p>
+		}
+		if v.Total == 0 && v.Problem == "" {
+			<section class="empty-state">
+				@uiIcon("Audiobookshelf")
+				<h2>No audiobooks found</h2>
+				<p>Check that your Audiobookshelf account has access to a library of recordings.</p>
 			</section>
-		}
-		if len(v.Groups) == 0 {
-			<p>No audiobooks match these filters. <a href={ prefix + "audiobookshelf" }>Show all audiobooks</a></p>
-		}
-		for _, g := range v.Groups {
-			<section class="abs-group" aria-labelledby={ "abs-group-" + g.Key }>
-				<h2 id={ "abs-group-" + g.Key }>{ g.Title }</h2>
-				for _, row := range g.Items {
-					@audiobookItem(prefix, csrf, v, row)
+		} else if v.Total > 0 {
+			<nav class="tabs abs-tabs" aria-label="Filter audiobooks">
+				for _, tab := range v.Tabs {
+					<a
+						href={ prefix + tab.URL }
+						if tab.Active {
+							class="on"
+							aria-current="page"
+						}
+					>
+						{ tab.Label } <span>{ i2s(tab.Count) }</span>
+					</a>
 				}
-			</section>
+			</nav>
+			if v.Search != "" {
+				<p>Results for “{ v.Search }” <a href={ prefix + "audiobookshelf?state=" + v.Filter }>Clear search</a></p>
+			}
+			if v.Outside != nil {
+				<section class="abs-group">
+					<h2>Outside this filter</h2>
+					@audiobookItem(prefix, csrf, v, *v.Outside)
+				</section>
+			}
+			if len(v.Groups) == 0 {
+				<p>No audiobooks match these filters. <a href={ prefix + "audiobookshelf" }>Show all audiobooks</a></p>
+			}
+			for _, g := range v.Groups {
+				<section class="abs-group" aria-labelledby={ "abs-group-" + g.Key }>
+					<h2 id={ "abs-group-" + g.Key }>{ g.Title }</h2>
+					for _, row := range g.Items {
+						@audiobookItem(prefix, csrf, v, row)
+					}
+				</section>
+			}
 		}
-	}
+	</div>
 }
 
 templ audiobookItem(prefix, csrf string, v audiobookPageView, row audiobookRow) {
@@ -154,7 +159,21 @@ templ audiobookItem(prefix, csrf string, v audiobookPageView, row audiobookRow) 
 			if v.ItemID == row.Item.ID {
 				<a class="btn abs-action" href={ prefix + v.url("", "") + "#item-" + url.PathEscape(row.Item.ID) }>Close</a>
 			} else if row.Link != nil && !row.BookPresent {
-				<a class="btn abs-action abs-discard" href={ prefix + v.url(row.Item.ID, "") } aria-label={ "Unlink unavailable ebook from " + row.Title }>Unlink…</a>
+				<form
+					class="abs-action"
+					method="post"
+					action={ prefix + "audiobookshelf" }
+					hx-post={ prefix + "audiobookshelf" }
+					hx-target="#abs-body"
+					hx-swap="outerHTML"
+					hx-confirm="Unlink this ebook? Syncing will stop and your reading history stays intact."
+				>
+					@audiobookFields(v, row)
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<input type="hidden" name="generation" value={ row.Link.Generation }/>
+					<input type="hidden" name="action" value="unlink"/>
+					<button class="btn danger abs-discard" type="submit" aria-label={ "Unlink unavailable ebook from " + row.Title }>Unlink</button>
+				</form>
 			} else if row.State == "needs_mapping" {
 				<a class="btn primary abs-action" href={ prefix + v.url(row.Item.ID, "") } aria-label={ "Review sync for " + row.Title }>Review sync</a>
 			} else if row.State == "suggested" {
@@ -283,7 +302,13 @@ templ audiobookChoices(prefix, csrf string, v audiobookPageView, row audiobookRo
 }
 
 templ audiobookLinkDetails(prefix, csrf string, v audiobookPageView, row audiobookRow) {
-	<form method="post" action={ prefix + "audiobookshelf" }>
+	<form
+		method="post"
+		action={ prefix + "audiobookshelf" }
+		hx-post={ prefix + "audiobookshelf" }
+		hx-target="#abs-body"
+		hx-swap="outerHTML"
+	>
 		@audiobookFields(v, row)
 		<input type="hidden" name="csrf" value={ csrf }/>
 		<input type="hidden" name="generation" value={ row.Link.Generation }/>
@@ -342,18 +367,20 @@ templ audiobookLinkDetails(prefix, csrf string, v audiobookPageView, row audiobo
 		} else {
 			<p>Chapter alignment unavailable. Check that both editions are accessible, then try again.</p>
 		}
-		if !row.BookPresent {
-			<button class="btn danger" type="submit" name="action" value="unlink">Confirm unlink</button>
-		} else {
-			<details class="abs-unlink">
-				<summary>Unlink ebook</summary>
-				<p>This stops syncing and prevents automatic rematching. Your reading history stays intact.</p>
-				if row.AudioMissing {
-					<button type="submit" name="action" value="unlink">Confirm unlink</button>
-				} else {
-					<button type="submit" name="action" value="unlink">Unlink and choose another ebook</button>
-				}
-			</details>
-		}
+	</form>
+	<form
+		class="abs-unlink"
+		method="post"
+		action={ prefix + "audiobookshelf" }
+		hx-post={ prefix + "audiobookshelf" }
+		hx-target="#abs-body"
+		hx-swap="outerHTML"
+		hx-confirm="Unlink this ebook? Syncing will stop and prevent automatic rematching. Your reading history stays intact."
+	>
+		@audiobookFields(v, row)
+		<input type="hidden" name="csrf" value={ csrf }/>
+		<input type="hidden" name="generation" value={ row.Link.Generation }/>
+		<input type="hidden" name="action" value="unlink"/>
+		<button class="btn danger" type="submit">Unlink ebook</button>
 	</form>
 }

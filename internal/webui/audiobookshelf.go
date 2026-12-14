@@ -145,6 +145,11 @@ func (s *Server) renderAudiobookMatches(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
+	if isHTMX(r) {
+		fragmentHTML(w)
+		audiobookBody(relPrefix(r.URL.Path), csrfFor(a), v).Render(r.Context(), w)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	audiobookPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), v).Render(r.Context(), w)
@@ -321,10 +326,19 @@ func (s *Server) handleAudiobookMutation(w http.ResponseWriter, r *http.Request,
 	var status int
 	switch {
 	case err == nil:
+		action := r.FormValue("action")
 		notice := map[string]string{
 			"link": "Ebook linked.", "confirm": "Chapter sync confirmed.",
 			"linear": "Percentage sync enabled.", "unlink": "Ebook unlinked.",
-		}[r.FormValue("action")]
+		}[action]
+		if isHTMX(r) {
+			v.Notice = notice
+			if action == "unlink" {
+				v.ItemID = ""
+			}
+			s.renderAudiobookMatches(w, r, a, u, v, http.StatusOK)
+			return
+		}
 		s.redirectWithFlash(w, r, v.url(v.ItemID, ""), notice, "")
 		return
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, audiobookshelf.ErrNotFound):
