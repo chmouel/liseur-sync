@@ -665,7 +665,7 @@ derived from the capability credential and one in the payload is ignored.
 Not an adapter: an egress integration, like the mirror, that follows an
 audiobook on one Audiobookshelf server. Audiobooks are synced, never
 served. A link joins an Audiobookshelf item to a work; positions cross
-by percentage within matched chapters. Only a confirmed whole-book
+by percentage within matched chapters or imported passages. Only a confirmed whole-book
 link uses a single percentage across the entire recording. The bridge
 never fetches audio or runs sentence preparation. Sessions are imported with origin `audiobookshelf`. They count
 in statistics but not in reading pace
@@ -673,6 +673,23 @@ in statistics but not in reading pace
 It is configured in the `[audiobookshelf]` section or, for the settings
 that are not operational detail, from the administration page; a saved
 change needs a restart ([ADR-0062](adr/0062-configuring-audiobookshelf-from-the-admin-page.md)).
+
+### 7.5 Audiobook transcripts
+
+After pairing a local M4B or linking an Audiobookshelf item, a reader can
+upload a liseur-transcribe v1 file from the book page. The importer checks
+the EPUB digest and each quote at its normalized UTF-16 offsets. It maps
+those offsets onto the resource’s share of total progression and stores
+ordered segments in the existing mapping. The server discards the raw upload.
+
+Local timings are shared and bound to both file digests. Audiobookshelf
+timings belong to the account and link generation. The bridge checks the
+item, duration and chapter revision. It has no remote file digest.
+
+Positions interpolate within a verified passage in either direction.
+Gaps carry no position. A transcript alone cannot establish completion.
+The reader highlights the mapped quote while the local recording plays
+continuously. Audiobookshelf clients keep playing the remote audio.
 
 ## 8. Security and auth
 

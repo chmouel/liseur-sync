@@ -152,10 +152,10 @@ func TestMatchInvertedCatalogAuthorStillRequiresUniqueBook(t *testing.T) {
 func TestSuggestionsRespectUnlinkAndReservedWork(t *testing.T) {
 	f := newABSFixture(t, []string{"Chapter 1"}, []string{"Chapter 1"})
 	l := f.link(t)
-	copy := f.observed["f-main"][0]
-	copy.RelativePath = "copy.epub"
-	copy.OriginalFilename = copy.RelativePath
-	f.observed["f-main"] = append(f.observed["f-main"], copy)
+	duplicate := f.observed["f-main"][0]
+	duplicate.RelativePath = "copy.epub"
+	duplicate.OriginalFilename = duplicate.RelativePath
+	f.observed["f-main"] = append(f.observed["f-main"], duplicate)
 	if _, err := f.st.ReconcileFolder(t.Context(), "f-main", f.observed["f-main"], true, f.now); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestSuggestionsRespectUnlinkAndReservedWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, book := range books {
-		if book.RelativePath == copy.RelativePath {
+		if book.RelativePath == duplicate.RelativePath {
 			if _, err := f.st.UserBookWork(t.Context(), f.user.ID, book.ID); !errors.Is(err, store.ErrNotFound) {
 				t.Fatalf("copy unexpectedly mapped: %v", err)
 			}

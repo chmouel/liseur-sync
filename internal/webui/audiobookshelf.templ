@@ -134,6 +134,8 @@ templ audiobookItem(prefix, csrf string, v audiobookPageView, row audiobookRow) 
 							<div class="tag abs-warning">Sync needs confirmation</div>
 						} else if row.State == "paused" {
 							<div class="tag abs-warning">Sync paused</div>
+						} else if row.Mapping.Transcribed {
+							<div class="tag">Sync by passage</div>
 						} else if row.Mapping.Linear {
 							<div class="tag">Sync by percentage</div>
 						} else if !row.Mapping.FullNarrative {
@@ -320,6 +322,8 @@ templ audiobookLinkDetails(prefix, csrf string, v audiobookPageView, row audiobo
 			} else {
 				<p>The server couldn’t align these editions. It will retry on the next sync.</p>
 			}
+		} else if row.Mapping.Transcribed {
+			<p>{ plural(len(row.Mapping.Segments), "synced passage") }</p>
 		} else if row.Mapping.Linear || row.LinearAllowed {
 			if row.State == "needs_mapping" {
 				<h4>Does this recording cover the entire ebook?</h4>

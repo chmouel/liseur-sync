@@ -266,11 +266,12 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 		},
 		"mapping": map[string]any{
 			"source":         link.Source,
+			"transcribed":    mapping.Transcribed,
 			"segments":       mapping.Segments,
 			"resources":      mapping.Resources,
 			"full_narrative": mapping.FullNarrative,
 		},
-		"stt_enabled": s.sttEnabled(),
+		"stt_enabled": s.sttEnabled() && !mapping.Transcribed,
 		"audio_time":  audioTime,
 		"progression": progression,
 	})
@@ -465,7 +466,7 @@ func (s *Server) HandleBookAudioLocate(w http.ResponseWriter, r *http.Request) {
 		sttMatched := false
 		transcript := ""
 		var before, highlight, after string
-		if !sttMatched && req.RefineSTT && s.sttEnabled() && href != "" {
+		if !mapping.Transcribed && req.RefineSTT && s.sttEnabled() && href != "" {
 			if _, refProg, tr, bef, hi, aft, ok := s.refineAudioTimeWithSTT(
 				r.Context(), tok.UserID, book, ab, mapping, seg, href, t,
 			); ok {

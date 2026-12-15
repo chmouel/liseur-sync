@@ -46,6 +46,7 @@ type Resource struct {
 
 // Segment pairs one stretch of audio with one stretch of the book.
 type Segment struct {
+	Quote string `json:"quote,omitempty"`
 	Label string `json:"label"`
 	// Title is the book's own name for the chapter this stretch was
 	// paired with, from its table of contents. A linear mapping pairs no
@@ -62,6 +63,7 @@ type Segment struct {
 
 // Mapping is an audiobook-to-book chapter alignment.
 type Mapping struct {
+	Transcribed   bool       `json:"transcribed,omitempty"`
 	Duration      float64    `json:"duration"`
 	Segments      []Segment  `json:"segments"`
 	Resources     []Resource `json:"resources"`
@@ -389,6 +391,23 @@ func (m Mapping) Coverage() (audioStart, audioEnd, bookStart, bookEnd float64) {
 }
 
 func (m Mapping) segmentAt(v float64, audio bool) (Segment, bool) {
+	// Transcript passages are ordered and disjoint on both axes.
+	if m.Transcribed {
+		i := sort.Search(len(m.Segments), func(i int) bool {
+			if audio {
+				return m.Segments[i].AudioEnd > v
+			}
+			return m.Segments[i].BookEnd > v
+		})
+		if i == len(m.Segments) {
+			return Segment{}, false
+		}
+		s := m.Segments[i]
+		if audio {
+			return s, s.AudioStart <= v
+		}
+		return s, s.BookStart <= v
+	}
 	for i, s := range m.Segments {
 		lo, hi := s.BookStart, s.BookEnd
 		if audio {
@@ -414,7 +433,7 @@ func (m Mapping) ToBook(t float64) (float64, Segment, bool) {
 	}
 	t = math.Min(t, s.AudioEnd)
 	p := lerp(t, s.AudioStart, s.AudioEnd, s.BookStart, s.BookEnd)
-	if !m.FullNarrative {
+	if !m.FullNarrative && !m.Transcribed {
 		p = math.Min(p, 0.998)
 	}
 	return p, s, true
@@ -497,6 +516,15 @@ func (m Mapping) ToAudioLocator(p float64, locatorJSON []byte, readResource func
 				if loc.Locations.Progression != nil && finite(*loc.Locations.Progression) && *loc.Locations.Progression >= 0 && *loc.Locations.Progression <= 1 {
 					chapterFrac = *loc.Locations.Progression
 				}
+				// A transcript locator already carries the position within the
+				// quoted passage. Searching for its start would rewind playback.
+				if m.Transcribed && chapterFrac >= 0 && loc.Text.Highlight != "" {
+					if at, ok := m.toAudioInHref(href, chapterFrac); ok {
+						if seg, found := m.segmentAt(at, true); found && seg.Quote == loc.Text.Highlight {
+							return at, true, true
+						}
+					}
+				}
 				if (loc.Text.Before != "" || loc.Text.Highlight != "" || loc.Text.After != "") && readResource != nil {
 					if doc, err := readResource(href); err == nil && len(doc) > 0 {
 						if textFrac, conf, ok := MatchLocatorTextInXHTML(doc, loc.Text.Before, loc.Text.Highlight, loc.Text.After); ok && conf >= 0.65 {
@@ -522,6 +550,20 @@ func (m Mapping) toAudioInHref(href string, chapterFrac float64) (float64, bool)
 	for _, r := range m.Resources {
 		if CleanLocatorHref(r.Href) == href && r.End > r.Start {
 			bookP := lerp(chapterFrac, 0, 1, r.Start, r.End)
+			if m.Transcribed {
+				// Converting a passage start to chapter progress and back can
+				// round one float below it. Never cross into the next resource.
+				if bookP >= r.End {
+					return 0, false
+				}
+				if at, ok := m.ToAudio(bookP); ok {
+					return at, true
+				}
+				bookP = math.Nextafter(bookP, r.End)
+				if bookP >= r.End {
+					return 0, false
+				}
+			}
 			return m.ToAudio(bookP)
 		}
 	}
@@ -580,7 +622,7 @@ type locatorText struct {
 
 // LocatorAt names the document holding totalProgression p and where in it.
 func (m Mapping) LocatorAt(p float64, seg Segment, atHead bool) ([]byte, error) {
-	return m.LocatorWithTextAt(p, seg, atHead, "", "", "")
+	return m.LocatorWithTextAt(p, seg, atHead, "", seg.Quote, "")
 }
 
 // LocatorWithTextAt builds a Readium locator at totalProgression p with optional text context.

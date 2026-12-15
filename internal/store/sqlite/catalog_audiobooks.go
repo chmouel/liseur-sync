@@ -689,3 +689,15 @@ func (s *Store) CatalogAudiobookByDigest(
 	}
 	return ab, err
 }
+
+func (s *Store) SetBookAudiobookTranscript(ctx context.Context, userID string, admin bool, link store.BookAudiobook, mapping []byte, at time.Time) error {
+	return audiobookUpdated(s.db.ExecContext(ctx, `UPDATE book_audiobooks SET mapping_json = ?, state = 'active', updated_at = ?
+WHERE book_id = ? AND audiobook_id = ? AND mapping_key = ? AND edition_sha = ? AND audiobook_sha = ? AND updated_at = ?
+AND EXISTS (SELECT 1 FROM books b JOIN folders f ON f.id = b.folder_id JOIN user_folders uf ON uf.folder_id = f.id
+            WHERE b.id = book_audiobooks.book_id AND b.status = 'active' AND b.content_sha256 = book_audiobooks.edition_sha
+            AND uf.user_id = ? AND (? OR f.accepts_uploads))
+AND EXISTS (SELECT 1 FROM catalog_audiobooks a JOIN folders f ON f.id = a.folder_id JOIN user_folders uf ON uf.folder_id = f.id
+            WHERE a.id = book_audiobooks.audiobook_id AND a.status = 'active' AND a.content_sha256 = book_audiobooks.audiobook_sha
+            AND uf.user_id = ? AND (? OR f.accepts_uploads))`,
+		string(mapping), formatTime(at), link.BookID, link.AudiobookID, link.MappingKey, link.EditionSHA, link.AudiobookSHA, formatTime(link.UpdatedAt), userID, admin, userID, admin))
+}

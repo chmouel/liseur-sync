@@ -179,7 +179,7 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 		}
 		v.CanAddAudio = s.canAddAudiobook(r.Context(), book, folder)
 	}
-	v.Audio = s.bookAudio(r.Context(), u.ID, book)
+	v.Audio = s.bookAudio(r.Context(), u.ID, book, isAdmin(r))
 	v.Audiobookshelf = s.bookAudiobookshelfView(r.Context(), u, book)
 	v.Spotify = s.bookSpotifyView(r.Context(), u, book, v.Progression)
 	v.ActiveAudioTab = selectAudiobookTab(r.URL.Query().Get("tab"), v)

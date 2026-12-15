@@ -53,7 +53,7 @@ func adjustmentView(row ItemView, head workHead, now time.Time) AdjustmentView {
 	op := head.position
 	m := row.Mapping
 	view := AdjustmentView{Holding: m.HoldUntil > now.UnixMilli()}
-	if op.Seq == 0 || op.EditionSHA != nil && *op.EditionSHA != row.Link.EditionSHA {
+	if m.Transcribed || op.Seq == 0 || op.EditionSHA != nil && *op.EditionSHA != row.Link.EditionSHA {
 		return view
 	}
 	// Always measure from the uncorrected reading point, even when recalibrating.
@@ -100,7 +100,7 @@ func (s *Service) Adjust(ctx context.Context, user string, r AdjustmentRequest) 
 		return store.ErrConflict
 	}
 	l, m, view := *row.Link, row.Mapping, row.Adjustment
-	if len(m.Segments) == 0 || row.Item.ID != l.ItemID || l.MappingKey != ChaptersKey(l.EditionSHA, row.Item.Chapters, row.Item.Duration, l.ConfirmedLinear) {
+	if m.Transcribed || len(m.Segments) == 0 || row.Item.ID != l.ItemID || l.MappingKey != ChaptersKey(l.EditionSHA, row.Item.Chapters, row.Item.Duration, l.ConfirmedLinear) {
 		return store.ErrConflict
 	}
 	expected := int64(-1)

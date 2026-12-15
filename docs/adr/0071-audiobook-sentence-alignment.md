@@ -1,6 +1,6 @@
 # 71. Prepare audiobook sentence timings on demand
 
-Accepted. Extends ADRs 55 and 57.
+Superseded by [Audiobook transcripts](../DESIGN.md#75-audiobook-transcripts).
 
 A reader chooses an active local M4B on the book page. Preparation never creates a playback session,
 advances a cursor or changes either file. The Go server owns authorization,

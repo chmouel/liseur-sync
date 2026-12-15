@@ -380,6 +380,7 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("POST /ui/books/{id}/spotify/preview", sec(s.requireAuth(s.handleBookSpotifyPreview)))
 	mux.Handle("POST /ui/books/{id}/spotify/apply", sec(s.requireAuth(s.handleBookSpotifyApply)))
 	mux.Handle("POST /ui/books/{id}/reading-status", sec(s.requireAuth(s.handleBookReadingStatus)))
+	mux.Handle("POST /ui/books/{id}/transcript", sec(s.requireAuth(s.handleTranscript)))
 	mux.Handle("POST /ui/books/{id}/audiobook", sec(s.requireAuth(s.handleBookAudiobookUpload)))
 	// Deleting (ADR-0024). A work is the reader's own, so it is
 	// requireAuth and the store checks whose it is; a catalog row is

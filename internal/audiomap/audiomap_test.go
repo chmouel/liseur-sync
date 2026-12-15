@@ -177,3 +177,38 @@ func TestExtractTextContextAtFractionAndLocatorRoundTrip(t *testing.T) {
 		t.Fatalf("round-trip fraction = %v, want near 0.55", frac)
 	}
 }
+
+func TestTranscriptFinalPassage(t *testing.T) {
+	m := Mapping{Transcribed: true, Resources: []Resource{{Href: "first", End: .999}, {Href: "last", Start: .999, End: 1}},
+		Segments: []Segment{{Href: "last", Quote: "The end.", BookStart: .999, BookEnd: 1, AudioStart: 90, AudioEnd: 100}}}
+	p, seg, ok := m.ToBook(95)
+	if !ok {
+		t.Fatal("unmapped passage")
+	}
+	loc, err := m.LocatorAt(p, seg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, ok, used := m.ToAudioLocator(p, loc, nil)
+	if !ok || !used || math.Abs(at-95) > .001 {
+		t.Fatalf("resumed at %v from %s", at, loc)
+	}
+}
+
+func TestTranscriptChapterRoundTripAtPassageStart(t *testing.T) {
+	m := Mapping{Transcribed: true, Resources: []Resource{{Href: "one", Start: .01, End: .06}, {Href: "two", Start: .06, End: 1}},
+		Segments: []Segment{{Href: "one", Quote: "First passage", BookStart: .04, BookEnd: .05, AudioStart: 10, AudioEnd: 20}, {Href: "two", BookStart: .06, BookEnd: .08, AudioStart: 30, AudioEnd: 40}}}
+	p, seg, _ := m.ToBook(10)
+	loc, err := m.LocatorAt(p, seg, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at, ok, _ := m.ToAudioLocator(p, loc, nil); !ok || at != 10 {
+		t.Fatalf("resumed at %v from %s", at, loc)
+	}
+	for _, frac := range []float64{.59, 1} {
+		if at, ok := m.toAudioInHref("one", frac); ok {
+			t.Fatalf("mapped a gap to %v", at)
+		}
+	}
+}

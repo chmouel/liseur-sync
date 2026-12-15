@@ -94,8 +94,8 @@ loose ends that must come before any of it, are in
 | [0068](0068-vocabulary-sync.md) | Vocabulary Builder words and their reviews sync | Now | Accepted; implemented | Words are compare-and-set documents with a generation that bumps on resurrection, reviews are immutable events bound to a word generation, one per-user feed carries both, and clients derive the schedule from the events |
 | [0069](0069-mcp-for-assistants.md) | A read-only MCP endpoint for assistants | Now | Accepted; implemented | Off by default; OAuth 2.1 with PKCE S256, allowlisted client metadata documents or admin-registered clients and no open registration, audience-bound rotating tokens that work nowhere else, consent in the web UI, read-only scoped tools over the reader's own data, and book text bounded per call and per hour |
 | [0070](0070-spotify-audiobooks.md) | Spotify bookmarks and explicit playback | Now | Implemented, live verification pending | Personal OAuth, hourly forward sync and edition-specific corrections with a chapter link when playback is unavailable |
-| [0071](0071-audiobook-sentence-alignment.md) | Audiobook sentence timings | Now | Accepted | On-demand preparation for active local M4B recordings, with a private worker and verified web reader highlights |
-| [0072](0072-progressive-audiobook-alignment.md) | Progressive audiobook alignment | Now | Accepted | Short searches around recent activity with a manual Sync now action |
+| [0071](0071-audiobook-sentence-alignment.md) | Audiobook sentence timings | Past | Superseded | On-demand preparation for active local M4B recordings, with a private worker and verified web reader highlights |
+| [0072](0072-progressive-audiobook-alignment.md) | Progressive audiobook alignment | Past | Superseded | Short searches around recent activity with a manual Sync now action |
 
 ## Convention
 

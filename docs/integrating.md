@@ -1425,7 +1425,7 @@ to the book (and the caller holds `user_folders` grants on both the
 book's folder and the audiobook's folder):
 
 - `GET /v1/books/{id}/audio/info` returns metadata and chapter marks under
-  `audiobook`, chapter-to-spine alignment under `mapping`, whether Whisper STT
+  `audiobook`, chapter or passage alignment under `mapping`, whether Whisper STT
   refinement is configured (`stt_enabled`), and the initial `audio_time`
   mapped from the caller's latest reading position.
 - `POST /v1/books/{id}/audio/ticket` mints an HMAC-signed stream
@@ -1461,6 +1461,11 @@ progressions (`b0`, `b1`). `mapping.resources` gives each XHTML resource's
 `href`, `start`, and `end` on that same book axis. A chapter can span
 several resources, and one resource can contain several chapters, so
 resource-relative locator progression must use the resource bounds.
+When `mapping.transcribed` is true, each segment includes a verified EPUB
+`quote`. Use half-open intervals and clear the highlight in gaps without
+skipping audio. Locate returns 404 for unmapped positions. Transcript
+timings disable live STT refinement.
+
 Changed EPUB bytes, audio bytes or chapter marks invalidate an alignment
 until a folder pass rebuilds it.
 

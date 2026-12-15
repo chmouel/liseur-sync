@@ -7,7 +7,11 @@ package webui_test
 // The transfer itself is the API's and is tested there.
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
+	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,8 +19,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/audiomap"
 	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/chmouel/liseur-sync/internal/webui"
 )
 
 // seedAudiobook pairs bookID with an audiobook in a second folder only
@@ -45,7 +51,7 @@ func seedAudiobook(t *testing.T, f *booksFixture, bookID string, mapped bool) {
 	})
 	if _, err := f.st.ReconcileFolderAudiobooks(ctx, "folder-audio", []store.ObservedAudiobook{{
 		RelativePath: "moby.m4b", SizeBytes: 10, MTime: now,
-		ContentSHA256: "m4b-moby", Title: "Moby Audio", DurationSeconds: 60,
+		ContentSHA256: strings.Repeat("a", 64), Title: "Moby Audio", DurationSeconds: 60,
 		NarratorsJSON: []byte(`["Nell Narrator"]`), ChaptersJSON: chapters,
 	}}, true, now); err != nil {
 		t.Fatal(err)
@@ -200,4 +206,127 @@ func TestAudiobooksShelfKeepsASeriesWithOnePlayableVolume(t *testing.T) {
 	if body := grid(page); strings.Count(body, `class="bookcard seriescard"`) != 1 {
 		t.Fatalf("the audiobooks shelf lost the series with a playable volume:\n%s", body)
 	}
+}
+
+func TestBookTranscriptUpload(t *testing.T) {
+	f := newBooksFixture(t)
+	id := f.addBook(t, "moby", browserTestEPUB(t))
+	seedAudiobook(t, f, id, false)
+	allowUploads(t, f)
+	ctx := t.Context()
+	link, _, err := f.st.BookAudiobookByBookID(ctx, "u1", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	csrf := csrfOnLibrary(t, f)
+	target := "local"
+	upload := func(hash, quote string, omit ...string) string {
+		t.Helper()
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		file, err := writer.CreateFormFile("file", "book.transcribe")
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := fmt.Sprintf(`{"format":"liseur-transcribe","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":60000,"alignment":{"passages":1}}
+{"start_ms":0,"end_ms":60000,"passages":[{"href":"OEBPS/pagetitre.xhtml","start_offset":0,"end_offset":12,"text":%q,"start_ms":10000,"end_ms":20000,"match":1}]}
+`, link.EditionSHA, hash, quote)
+		for _, field := range omit {
+			data = strings.Replace(data, field, "", 1)
+		}
+		if _, err := file.Write([]byte(data)); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest(http.MethodPost, f.ts.URL+"/ui/books/"+id+"/transcript?provider="+target+"&csrf="+csrf, &body)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		req.AddCookie(f.cookie)
+		resp, err := noRedirectClient().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.Header.Get("Location")
+	}
+	if loc := upload(link.AudiobookSHA, "A title page"); loc != "" {
+		t.Fatal("read-only audio folder accepted transcript", loc)
+	}
+	if err := f.st.SetFolderUploads(ctx, "folder-audio", true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if loc := upload(strings.Repeat("b", 64), "A title page"); !strings.Contains(loc, "problem=") {
+		t.Fatal(loc)
+	}
+	for _, field := range []string{`"start_ms":0,`, `"start_offset":0,`, `"start_ms":10000,`} {
+		if loc := upload(link.AudiobookSHA, "A title page", field); !strings.Contains(loc, "problem=") {
+			t.Fatalf("accepted transcript without %s: %s", field, loc)
+		}
+	}
+	if loc := upload(link.AudiobookSHA, "Wrong quote!"); !strings.Contains(loc, "problem=") {
+		t.Fatal(loc)
+	}
+	if loc := upload(link.AudiobookSHA, "A title page"); !strings.Contains(loc, "notice=") {
+		t.Fatal(loc)
+	}
+	link, _, err = f.st.BookAudiobookByBookID(ctx, "u1", id)
+	var m audiomap.Mapping
+	if err != nil || link.State != store.BookAudiobookActive || json.Unmarshal(link.MappingJSON, &m) != nil || !m.Transcribed {
+		t.Fatal(err, link.State)
+	}
+	p, seg, ok := m.ToBook(15)
+	at, back := m.ToAudio(p)
+	if !ok || !back || seg.Quote != "A title page" || at != 15 {
+		t.Fatal(p, seg, at)
+	}
+	if _, _, ok = m.ToBook(20); ok {
+		t.Fatal("mapped past end of passage")
+	}
+	_, page := f.get(t, "/ui/books/"+id, f.cookie)
+	if !strings.Contains(page, "Replace transcript") || !strings.Contains(page, `id="listen"`) {
+		t.Fatal("missing player or transcript form")
+	}
+
+	now := time.Now().UTC()
+	work, err := f.st.ResolveCatalogBookWork(ctx, "u1", id, store.Work{ID: "book-work", UserID: "u1", Title: "Book", CreatedAt: now}, nil, nil, true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs := store.AudiobookLink{PeerIdentity: "peer", ItemID: "recording", WorkID: work.WorkID, BookID: id, EditionSHA: link.EditionSHA, State: store.AudiobookLinkNeedsMapping, Source: "manual", MappingKey: audiobookshelf.ChaptersKey(link.EditionSHA, nil, 60, false)}
+	if err := f.st.CreateAudiobookLink(ctx, "u1", abs); err != nil {
+		t.Fatal(err)
+	}
+	links, err := f.st.AudiobookLinks(ctx, "u1", "peer")
+	if err != nil || len(links) != 1 {
+		t.Fatal(err)
+	}
+	f.ui.Cfg.Audiobookshelf.Enabled = true
+	f.ui.Cfg.Audiobookshelf.Account = "alice"
+	f.ui.Audiobookshelf = transcriptShelf{link: links[0]}
+	target = "audiobookshelf&generation=stale"
+	if loc := upload(link.AudiobookSHA, "A title page"); !strings.Contains(loc, "problem=") {
+		t.Fatal(loc)
+	}
+	target = "audiobookshelf&generation=" + links[0].Generation
+	if loc := upload(link.AudiobookSHA, "A title page"); !strings.Contains(loc, "notice=") {
+		t.Fatal(loc)
+	}
+	links, err = f.st.AudiobookLinks(ctx, "u1", "peer")
+	var remote audiobookshelf.Mapping
+	if err != nil || len(links) != 1 || links[0].State != store.AudiobookLinkActive || json.Unmarshal(links[0].Mapping, &remote) != nil || !remote.Transcribed {
+		t.Fatal("missing account mapping", err)
+	}
+	if got, ok := remote.ToAudio(p); !ok || got != 15 {
+		t.Fatal(got)
+	}
+}
+
+type transcriptShelf struct {
+	webui.Audiobookshelf
+	link store.AudiobookLink
+}
+
+func (s transcriptShelf) BookView(context.Context, string, string) (*audiobookshelf.ItemView, error) {
+	return &audiobookshelf.ItemView{Item: audiobookshelf.Item{ID: s.link.ItemID, Duration: 60}, Link: &s.link}, nil
 }

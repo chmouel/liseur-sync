@@ -16,6 +16,10 @@ export async function installAudioFixture(S) {
     window.fetch = async function(input, init) {
       const url = typeof input === 'string' ? input : input.url;
       const mapping = JSON.parse(sessionStorage.getItem('liseur-test-audio-mapping') || '{"segments":[],"resources":[]}');
+      if (url.endsWith('/v1/ops') && init?.body) {
+        const op = JSON.parse(init.body).ops?.find(o => o.locator);
+        if (op) window.savedAudio = op;
+      }
       if (url.endsWith('/audio/info')) return json({audiobook: {id: 'browser-audio', title: 'Moby-Dick', duration_seconds: 120, chapters: [{title: 'Title Page', start: 0, end: 120}]}, audio_time: 0, mapping});
       if (url.endsWith('/audio/ticket')) return json({stream_url: stream, expires_at: new Date(Date.now() + 3600000).toISOString()});
       if (url.endsWith('/audio/locate')) return json({audio_time: 0});
@@ -31,9 +35,13 @@ export async function checkNarrationFollowing({ S, evalIn, waitFor, check, url, 
   await evalIn(`(() => {
     const href = document.querySelector('readium-view').book.sections[0].id;
     sessionStorage.setItem('liseur-test-audio-mapping', JSON.stringify({
-      segments: [{ a0: 0, a1: 120, b0: 0, b1: 1, href }],
+      transcribed: ${mode === 'transcript'},
+      segments: ${mode === 'transcript'} ? [
+        { a0: 0, a1: 5, b0: 0, b1: .01, href, quote: 'Bonjour. Voici la suite.' },
+        { a0: 10, a1: 15, b0: .99, b1: 1, href, quote: 'Au revoir.' },
+      ] : [{ a0: 0, a1: 120, b0: 0, b1: 1, href }],
       resources: [{ href, start: 0, end: 1 }],
-      full_narrative: true, prepared: ${mode === "prepared"},
+      full_narrative: ${mode !== 'transcript'},
     }));
   })()`);
   await S('Page.navigate', { url });
@@ -41,6 +49,20 @@ export async function checkNarrationFollowing({ S, evalIn, waitFor, check, url, 
   await waitFor("!document.getElementById('reader-audio-toggle').hidden", 'available audiobook');
   await evalIn("document.getElementById('reader-audio-toggle').click()");
   await waitFor("!document.getElementById('reader-audio-bar').hidden && document.getElementById('reader-audio-el').readyState >= 1", 'audio metadata');
+  if (mode === 'transcript') {
+    await evalIn(`window.player = document.getElementById('reader-audio-el');
+      window.reader = document.querySelector('readium-view');
+      window.spoken = () => [...reader.contents()[0].doc.defaultView.CSS.highlights.values()].flatMap(h => [...h]).map(r => r.toString()).join('');
+      player.currentTime = 2`);
+    await waitFor('spoken() === "Bonjour. Voici la suite."', 'exact transcript passage');
+    await waitFor('window.savedAudio?.locator?.text?.highlight === "Bonjour. Voici la suite." && savedAudio.coverage === "partial"', 'save seek on the current page');
+    await evalIn('player.currentTime = 7');
+    await waitFor('!player.seeking && spoken() === ""', 'no highlight in a gap');
+    await evalIn('player.currentTime = 12');
+    await waitFor('spoken() === "Au revoir." && reader.lastLocation.sectionFraction > 0', 'follow next passage');
+    await waitFor('savedAudio.locator.text?.highlight === "Au revoir." && Math.abs(savedAudio.progression - .994) < .0001', 'save full passage after following');
+    return;
+  }
   await evalIn(`(async () => {
     const { chapterIndex, offsetOfFraction, sentenceAt, rangeOf } = await import('/ui/static/reader-narration.js');
     window.__narrationProbe = time => {

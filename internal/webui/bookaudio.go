@@ -35,7 +35,9 @@ type BookAudioView struct {
 	// Playable is a pairing the API would stream positions across: the
 	// same gate as audio/info, so the player never offers what the
 	// endpoints behind it would refuse.
-	Playable bool
+	Playable    bool
+	CanMap      bool
+	Transcribed bool
 }
 
 type BookAudioChapter struct {
@@ -53,12 +55,13 @@ func (s *Server) audiobookUploader() AudiobookUploader {
 // bookAudio reads the pairing for a book the viewer can already see.
 // Nil means there is nothing to say: no audiobook, or one whose folder
 // the viewer holds no grant on.
-func (s *Server) bookAudio(ctx context.Context, viewerID string, book store.CatalogBook) *BookAudioView {
+func (s *Server) bookAudio(ctx context.Context, viewerID string, book store.CatalogBook, admin bool) *BookAudioView {
 	link, ab, err := s.St.BookAudiobookByBookID(ctx, viewerID, book.ID)
 	if err != nil || ab.Status != store.BookActive {
 		return nil
 	}
 	v := &BookAudioView{
+		CanMap:   s.canMapLocal(ctx, viewerID, book, ab, admin),
 		Title:    ab.Title,
 		Duration: audioDuration(ab.DurationSeconds),
 		Seconds:  ab.DurationSeconds,
@@ -74,6 +77,7 @@ func (s *Server) bookAudio(ctx context.Context, viewerID string, book store.Cata
 		link.MappingKey == audiomap.CatalogMappingKey(book, ab) {
 		v.Playable = json.Unmarshal(link.MappingJSON, &mapping) == nil && len(mapping.Segments) > 0
 	}
+	v.Transcribed = mapping.Transcribed
 	var chapters []m4b.Chapter
 	_ = json.Unmarshal(ab.ChaptersJSON, &chapters)
 	for _, c := range chapters {

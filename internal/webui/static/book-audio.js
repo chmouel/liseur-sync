@@ -68,10 +68,10 @@ export function bookAt(mapping, t) {
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i];
     const last = i === segs.length - 1;
-    if (t >= s.a0 && (t < s.a1 || (last && t <= s.a1 + 1))) {
+    if (t >= s.a0 && (t < s.a1 || (!mapping.transcribed && last && t <= s.a1 + 1))) {
       const at = Math.min(t, s.a1);
       let p = s.a1 > s.a0 ? s.b0 + ((at - s.a0) / (s.a1 - s.a0)) * (s.b1 - s.b0) : s.b0;
-      if (!mapping.full_narrative) p = Math.min(p, 0.998);
+      if (!mapping.full_narrative && !mapping.transcribed) p = Math.min(p, 0.998);
       return p;
     }
   }

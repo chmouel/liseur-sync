@@ -661,3 +661,52 @@ func TestFinishedAtTheSharedThreshold(t *testing.T) {
 		t.Fatalf("the finished mark was not recognised as agreed: %+v patches=%d", rep, f.patches)
 	}
 }
+
+func TestTranscriptExchange(t *testing.T) {
+	titles := []string{"Chapter 1", "Chapter 2", "Chapter 3"}
+	f := newABSFixture(t, titles, titles)
+	l := f.link(t)
+	l.Mapping = []byte(`{"duration":300,"transcribed":true,"resources":[{"href":"one.xhtml","start":0,"end":1}],"segments":[{"href":"one.xhtml","quote":"A timed passage","a0":20,"a1":40,"b0":0.5,"b1":0.7}]}`)
+	if err := f.st.AdjustAudiobookMapping(t.Context(), f.user.ID, l); err != nil {
+		t.Fatal(err)
+	}
+	req := AdjustmentRequest{Book: l.BookID, Item: l.ItemID, Generation: f.linked(t).Generation, Action: "offset", Points: 2}
+	if err := f.service.Adjust(t.Context(), f.user.ID, req); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("transcript offset: %v", err)
+	}
+	now := time.Now().Add(-time.Minute)
+	f.remote(now, .1, false)
+	if rep := f.pass(t); rep.Pulled != 1 {
+		t.Fatal(rep)
+	}
+	head, err := f.service.head(t.Context(), f.user.ID, l.WorkID)
+	if err != nil || !nearProgress(head.position.Progression, .6) || !strings.Contains(string(head.position.LocatorJSON), "A timed passage") {
+		t.Fatal(err, head.position)
+	}
+	f.remote(now.Add(time.Second), .3, false)
+	if rep := f.pass(t); rep.Pulled != 0 {
+		t.Fatal("unmapped audio moved reading position")
+	}
+	f.read(t, l, .55, now.Add(2*time.Second))
+	if rep := f.pass(t); rep.Pushed != 1 || math.Abs(f.progress.CurrentTime-25) > .001 {
+		t.Fatal(rep, f.progress)
+	}
+}
+
+func TestTranscriptNearEndDoesNotFinishBook(t *testing.T) {
+	titles := []string{"Chapter 1", "Chapter 2", "Chapter 3"}
+	f := newABSFixture(t, titles, titles)
+	l := f.link(t)
+	l.Mapping = []byte(`{"duration":300,"transcribed":true,"resources":[{"href":"first","start":0,"end":0.999},{"href":"last","start":0.999,"end":1}],"segments":[{"href":"last","quote":"The end.","a0":290,"a1":300,"b0":0.999,"b1":1}]}`)
+	if err := f.st.AdjustAudiobookMapping(t.Context(), f.user.ID, l); err != nil {
+		t.Fatal(err)
+	}
+	f.remote(time.Now().Add(-time.Minute), 295.0/300, false)
+	if rep := f.pass(t); rep.Pulled != 1 {
+		t.Fatal(rep)
+	}
+	head, err := f.service.head(t.Context(), f.user.ID, l.WorkID)
+	if err != nil || head.status != "reading" || math.Abs(head.position.Progression-.9995) > 1e-8 || !strings.Contains(string(head.position.LocatorJSON), `"href":"last"`) {
+		t.Fatal(err, head.status, head.position.Progression, string(head.position.LocatorJSON))
+	}
+}

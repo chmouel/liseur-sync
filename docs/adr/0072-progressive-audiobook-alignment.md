@@ -1,5 +1,7 @@
 # 72. Match audiobook passages around recent activity
 
+Superseded by [Audiobook transcripts](../DESIGN.md#75-audiobook-transcripts).
+
 Extends ADR-0071. When the private worker is configured, the server
 schedules bounded searches for active local M4B pairings. Audiobookshelf
 links use percentage sync and never enter the preparation queue.

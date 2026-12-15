@@ -5320,8 +5320,22 @@ function showNarration({ navigate = true } = {}) {
     return false;
   }
   const { section, doc, index } = chapter;
-  const offset = narration.offsetAt(mapped.href, t, chapter.estimate, chapter.rate);
-  const sentence = sentenceAt(index.sentences, offset);
+  const quote = mapped.segment.quote;
+  const offset = quote ? Math.floor(mapped.chapterProgress * index.text.length)
+    : narration.offsetAt(mapped.href, t, chapter.estimate, chapter.rate);
+  let sentence;
+  if (quote) {
+    // quoteOffset resolves duplicates by their end, even at the first word.
+    const { a0, a1 } = mapped.segment;
+    const end = quoteOffset(index, { highlight: quote }, offset + quote.length * (a1 - t) / (a1 - a0));
+    if (end == null) {
+      if (narrationShown) clearNarration();
+      return false;
+    }
+    sentence = { start: end - quote.length, end };
+  } else {
+    sentence = sentenceAt(index.sentences, offset);
+  }
   const id = `${section}#${sentence.start}`;
   if (id !== narrationShown) {
     const locator = locatorOf(doc, index, section, sentence.start, sentence.end);
@@ -5349,24 +5363,41 @@ function showNarration({ navigate = true } = {}) {
 function followAudioAtPlayhead() {
   if (!audioEl || audioEl.seeking || audioSwappingSrc || !followAudio || !ready || audioBar?.hidden) return;
   const mapped = audioPlaybackPosition(audioEl.currentTime);
-  if (!mapped?.segment || showNarration()) return;
-  void navigateToAudioTarget({
+  if (showNarration() || !mapped?.segment) return;
+  void navigateToAudioTarget(audioLocator(mapped), mapped.progression);
+}
+
+function audioLocator(mapped) {
+  return {
     href: mapped.href,
     type: "application/xhtml+xml",
     locations: { progression: mapped.chapterProgress, totalProgression: mapped.progression },
-  }, mapped.progression);
+    ...(mapped.segment.quote ? { text: { highlight: mapped.segment.quote } } : {}),
+  };
+}
+
+function saveTranscriptPosition() {
+  if (!audioInfo?.mapping?.transcribed || !ready || audioBar?.hidden || audioSwappingSrc || audioEl.seeking) return;
+  const mapped = audioTimeToBook(audioEl.currentTime);
+  if (mapped) recordAudioPosition(audioLocator(mapped), mapped.progression);
 }
 
 function audioTimeToBook(t) {
   const segs = audioInfo?.mapping?.segments;
   if (!Array.isArray(segs) || segs.length === 0 || !Number.isFinite(t)) return null;
   const last = segs[segs.length - 1];
-  const segment = segs.find(s => t >= s.a0 && t < s.a1) ||
-    (t >= last.a1 && t <= last.a1 + 1 ? last : null);
+  let lo = 0, hi = segs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (segs[mid].a1 <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  const segment = segs[lo]?.a0 <= t ? segs[lo] :
+    (!audioInfo.mapping.transcribed && t >= last.a1 && t <= last.a1 + 1 ? last : null);
   if (!segment || segment.a1 <= segment.a0) return null;
   const frac = Math.min(1, (t - segment.a0) / (segment.a1 - segment.a0));
   const raw = segment.b0 + frac * (segment.b1 - segment.b0);
-  const progression = audioInfo.mapping.full_narrative ? raw : Math.min(raw, 0.998);
+  const progression = audioInfo.mapping.full_narrative || audioInfo.mapping.transcribed ? raw : Math.min(raw, 0.998);
   return audioBookPosition(progression, segment);
 }
 
@@ -5537,6 +5568,11 @@ async function navigateToAudioTarget(locator, progression) {
         if (generation !== audioNavigationGeneration || !followAudio || !ready || audioBar?.hidden) return false;
         await view.renderer.goTo(resolved);
         if (generation !== audioNavigationGeneration || !followAudio || !ready || audioBar?.hidden) return false;
+        if (audioInfo?.mapping?.transcribed) {
+          // A page turn may target a single character. Save the whole passage.
+          saveTranscriptPosition();
+          return true;
+        }
         audioSyncLocator = null;
         audioDrivenPage = true;
         if (finite(progression)) audioLastSyncedProg = progression;
@@ -5761,9 +5797,9 @@ async function syncAudioFromCurrentPage(autoPlay = false) {
   } catch {}
 }
 
-
 async function probeAudiobook() {
-  if (!catalogHasAudio || !audioToggleBtn || !audioBar || !audioEl || cfg.offline) return;
+  if (!audioToggleBtn || !audioBar || !audioEl || cfg.offline) return;
+  if (!catalogHasAudio) return;
   try {
     const resp = await api("v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/info");
     if (!resp.ok) return;
@@ -5886,8 +5922,7 @@ if (audioToggleBtn && audioBar && audioEl) {
     setFollowAudio(true);
     installAudioMediaHandlers();
     if (!audioEl.src) {
-      if (audioBar.hidden || !ready || !await mintAudioTicket(false)) return;
-      if (audioBar.hidden || !ready) return;
+      await mintAudioTicket(false);
       await syncAudioFromCurrentPage(false);
     }
     updateAudioTimelineUI();
@@ -6064,7 +6099,8 @@ if (audioToggleBtn && audioBar && audioEl) {
       void endSession();
     }
     if (!audioEl.seeking && !audioSwappingSrc && !audioEl.error && !audioBar?.hidden && ready) {
-      void refineAudioPauseSTT(audioEl.currentTime);
+      if (audioInfo?.mapping?.transcribed) saveTranscriptPosition();
+      else void refineAudioPauseSTT(audioEl.currentTime);
     }
   });
 
@@ -6076,7 +6112,10 @@ if (audioToggleBtn && audioBar && audioEl) {
     pauseListeningInterval();
   });
 
-  audioEl.addEventListener("seeked", followAudioAtPlayhead);
+  audioEl.addEventListener("seeked", () => {
+    saveTranscriptPosition();
+    followAudioAtPlayhead();
+  });
 
   audioEl.addEventListener("waiting", pauseListeningInterval);
   audioEl.addEventListener("ended", () => {
@@ -6112,6 +6151,7 @@ if (audioToggleBtn && audioBar && audioEl) {
         audioLastCheckpointAt = now;
       }
     }
+    if (!mapped && narrationShown && audioInfo?.mapping?.transcribed) clearNarration();
     if (mapped?.segment && !audioEl.seeking) {
       const narrated = showNarration();
       if (
@@ -6133,17 +6173,13 @@ if (audioToggleBtn && audioBar && audioEl) {
         : Math.abs(mapped.progression - audioLastSyncedProg) >= 0.003 ||
           mapped.href !== audioLastSyncedHref;
       if (movedEnough) {
-        const targetLocator = {
-          href: mapped.href,
-          type: "application/xhtml+xml",
-          locations: {
-            progression: mapped.chapterProgress,
-            totalProgression: mapped.progression,
-          },
-        };
+        const targetLocator = audioLocator(mapped);
+        if (mapped.segment.quote && audioActivelyPlaying && !audioEl.paused) {
+          recordAudioPosition(targetLocator, mapped.progression);
+        }
         if (followAudio) {
           if (!narrated) void navigateToAudioTarget(targetLocator, mapped.progression);
-        } else {
+        } else if (!mapped.segment.quote) {
           recordAudioPosition(targetLocator, mapped.progression);
         }
       }

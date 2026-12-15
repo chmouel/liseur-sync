@@ -497,6 +497,22 @@ func testCatalogAudiobooksReconcileAndGrants(t *testing.T, open OpenFunc) {
 		t.Fatalf("expected ErrNotFound for u2 lacking audiobook folder grant, got %v", err)
 	}
 
+	save := func(user string, admin bool) error {
+		return s.SetBookAudiobookTranscript(ctx, user, admin, gotLink, []byte(`{"transcribed":true}`), now.Add(time.Second))
+	}
+	if err := save(u1.ID, false); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("read-only folders: %v", err)
+	}
+	if err := save(u2.ID, true); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("missing audio grant: %v", err)
+	}
+	if err := save(u1.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := save(u1.ID, true); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("overwrote a newer transcript: %v", err)
+	}
+
 	// 3. Plain-folder byte replacement at same path cascades book_audiobooks.
 	obsReplaced := obs1
 	obsReplaced.SizeBytes = 2000

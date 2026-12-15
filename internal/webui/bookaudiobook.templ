@@ -122,6 +122,19 @@ templ bookAudiobookSection(prefix, csrf string, b BookView) {
 	</section>
 }
 
+templ transcriptForm(prefix, csrf, bookID, provider, generation string, active bool) {
+	<form class="upload" method="post" enctype="multipart/form-data" action={ prefix + "books/" + bookID + "/transcript?provider=" + provider + "&generation=" + generation + "&csrf=" + csrf }>
+		<label>Passage timings <input type="file" name="file" accept=".transcribe" required/></label>
+		<button class="btn" type="submit">
+			if active {
+				Replace transcript
+			} else {
+				Upload transcript
+			}
+		</button>
+	</form>
+}
+
 templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 	<div id="audiobookshelf-panel" class="audiobook-provider-body" tabindex="-1">
 		if v.Notice != "" {
@@ -175,10 +188,14 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 					</form>
 				</div>
 			</div>
+			if !item.AudioMissing && link.State != store.AudiobookLinkSuspended {
+				<p class="muted">Use the .transcribe file for this recording. Audiobookshelf provides its duration but no file hash.</p>
+				@transcriptForm(prefix, csrf, v.BookID, "audiobookshelf", link.Generation, item.Mapping.Transcribed)
+			}
 			if link.State == store.AudiobookLinkNeedsMapping && !item.AudioMissing {
 				<div class="audiobook-confirm-bar">
 					<p class="muted">
-						Chapters could not be aligned automatically. Confirm chapter sync or use percentage sync.
+						Upload a transcript, confirm chapter sync or use percentage sync.
 					</p>
 					<div class="audiobook-inline-actions">
 						if len(item.Mapping.Segments) > 0 {
@@ -217,7 +234,7 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 			<div id="abs-change-panel" class="audiobook-change-panel" hidden?={ !v.Searched }>
 				@bookAudiobookshelfSearchForm(prefix, csrf, v)
 			</div>
-			if link.State == store.AudiobookLinkActive && !item.AudioMissing {
+			if link.State == store.AudiobookLinkActive && !item.AudioMissing && !item.Mapping.Transcribed {
 				@bookAudioOffset(prefix, csrf, v)
 			}
 		} else {
@@ -237,7 +254,7 @@ templ bookAudioOffset(prefix, csrf string, v BookAudiobookshelfView) {
 		<input type="hidden" name="csrf" value={ csrf }/>
 		<input type="hidden" name="item_id" value={ item.Link.ItemID }/>
 		<input type="hidden" name="generation" value={ item.Link.Generation }/>
-		<input type="hidden" name="seq" value={ strconv.FormatInt(adj.Seq,10) }/>
+		<input type="hidden" name="seq" value={ strconv.FormatInt(adj.Seq, 10) }/>
 		if adj.Holding {
 			<div class="abs-offset-info">
 				<strong>Match this passage</strong>
@@ -259,7 +276,7 @@ templ bookAudioOffset(prefix, csrf string, v BookAudiobookshelfView) {
 					<p class="muted">Positive values start the audio later in each chapter.</p>
 				}
 				if adj.Seq > 0 {
-					<p class="abs-offset-preview">{ adj.Chapter } · <output for="abs-offset-points" data-seconds={ strconv.FormatFloat(adj.SecondsPerPoint(),'f',-1,64) }>{ offsetPreview(item.Mapping.Offset*100*adj.SecondsPerPoint()) }</output></p>
+					<p class="abs-offset-preview">{ adj.Chapter } · <output for="abs-offset-points" data-seconds={ strconv.FormatFloat(adj.SecondsPerPoint(), 'f', -1, 64) }>{ offsetPreview(item.Mapping.Offset*100*adj.SecondsPerPoint()) }</output></p>
 				}
 			</div>
 			<div class="abs-offset-options">
@@ -393,14 +410,16 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 					</p>
 				</div>
 			</div>
+			if b.Audio.CanMap {
+				<p class="muted">Upload a .transcribe file to sync passages for everyone with access to this audiobook.</p>
+				@transcriptForm(prefix, csrf, b.ID, "local", "", b.Audio.Transcribed)
+			}
 			if b.Audio.Playable {
 				@audioPlayer(audioPlayerView{Inline: true, Src: prefix + "books/" + b.ID + "/audio", Seconds: b.Audio.Seconds, Chapters: b.Audio.Chapters})
 				<script type="module" src={ prefix + "static/book-audio.js" }></script>
 			} else {
 				<p class="muted">
-					This audiobook is attached, but its chapters could not be
-					lined up with the book's text, so it cannot follow your
-					reading position. Check that the chapter titles match this edition.
+					The chapters could not be matched automatically. A transcript can sync this recording with the book.
 				</p>
 			}
 		} else {

@@ -3052,16 +3052,6 @@ async function sessionGuard(evalIn, check) {
     return true;
   })()`);
 
-  const relocate = (frac) => `(() => {
-    document.querySelector('readium-view').dispatchEvent(
-      new CustomEvent('relocate', { detail: {
-        fraction: ${frac},
-        cfi: 'epubcfi(/6/8!/4/2/1:0)',
-        section: { current: 1, total: 12 },
-        tocItem: { label: 'Chowder' },
-      } }));
-    return true;
-  })()`;
   const setHidden = (hidden) => evalIn(`(() => {
     window.__hidden = ${hidden};
     document.dispatchEvent(new Event('visibilitychange'));
@@ -3087,9 +3077,21 @@ async function sessionGuard(evalIn, check) {
     return true;
   })()`);
   check('the fixture has a TOC navigation tap', tappedTOC === true, String(tappedTOC));
-  await evalIn(relocate('0.47'));
-  await wind(2 * 60000);
-  await setHidden(true);
+  // Close in the same browser task so the TOC's asynchronous navigation
+  // cannot replace the simulated final location before visibilitychange.
+  await evalIn(`(() => {
+    document.querySelector('readium-view').dispatchEvent(
+      new CustomEvent('relocate', { detail: {
+        fraction: 0.47,
+        cfi: 'epubcfi(/6/8!/4/2/1:0)',
+        section: { current: 1, total: 12 },
+        tocItem: { label: 'Chowder' },
+      } }));
+    window.__skew += 2 * 60000;
+    window.__hidden = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    return true;
+  })()`);
   await settle();
   let got = await pushed();
   check('hiding the tab posts the sitting', got.length === 1, JSON.stringify(got));

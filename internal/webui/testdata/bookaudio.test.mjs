@@ -53,3 +53,10 @@ test('listening again sends the act that takes back an unread choice', () => {
   assert.equal(withdrawal(op, 'unread').op_id, act.op_id);
   assert.equal(act.op_id, 'unread:p-1');
 });
+
+test('the final transcript passage keeps its exact position and partial coverage', () => {
+  const transcript = { ...mapping, transcribed: true };
+  assert.ok(bookAt(transcript, 119.95) > 0.999);
+  assert.equal(coverageOf(transcript), 'partial');
+  assert.ok(Number.isNaN(bookAt(transcript, 120)));
+});

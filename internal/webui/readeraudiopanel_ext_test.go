@@ -63,7 +63,7 @@ func TestReaderNarrationFollowsInARealBrowser(t *testing.T) {
 	for _, tc := range []struct {
 		name, direction, lang, body string
 	}{
-		{"prepared", "ltr", "en", "<p>First sentence.</p>" + strings.Repeat("<p>Some more text fills the pages here.</p>", 60) + "<p>Last sentence.</p>"},
+		{"transcript", "ltr", "fr", "<p>Bonjour. Voici la suite.</p>" + strings.Repeat("<p>Entre les deux.</p>", 100) + "<p>Au revoir.</p>"},
 		{"rtl", "rtl", "ar", strings.Repeat("<p>هذا نص عربي طويل للقراءة مع الكتاب الصوتي.</p>", 40)},
 		{"unspaced", "ltr", "zh", "<p>" + unspaced.String() + "。</p>"},
 	} {
@@ -78,7 +78,7 @@ func TestReaderNarrationFollowsInARealBrowser(t *testing.T) {
 			if _, err := io.WriteString(mimetype, "application/epub+zip"); err != nil {
 				t.Fatal(err)
 			}
-			for name, body := range map[string]string{
+			files := map[string]string{
 				"META-INF/container.xml": `<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>` +
 					`<rootfile full-path="book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
 				"book.opf": `<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">` +
@@ -88,7 +88,8 @@ func TestReaderNarrationFollowsInARealBrowser(t *testing.T) {
 					`<spine page-progression-direction="` + tc.direction + `"><itemref idref="chapter"/></spine></package>`,
 				"chapter.xhtml": `<html xmlns="http://www.w3.org/1999/xhtml" dir="` + tc.direction + `" lang="` + tc.lang + `">` +
 					`<head><title>Narration</title></head><body>` + tc.body + `</body></html>`,
-			} {
+			}
+			for name, body := range files {
 				part, err := w.Create(name)
 				if err != nil {
 					t.Fatal(err)

@@ -2954,6 +2954,7 @@ type Store interface {
 	ActiveCatalogAudiobooks(ctx context.Context) ([]CatalogAudiobook, error)
 	BookAudiobookByBookID(ctx context.Context, viewerID, bookID string) (BookAudiobook, CatalogAudiobook, error)
 	ListBookAudiobooks(ctx context.Context) ([]BookAudiobook, error)
+	SetBookAudiobookTranscript(ctx context.Context, userID string, admin bool, link BookAudiobook, mapping []byte, at time.Time) error
 	UpsertBookAudiobook(ctx context.Context, link BookAudiobook, at time.Time) error
 	DeleteBookAudiobook(ctx context.Context, bookID string) error
 	// CatalogAudiobookByDigest finds an active audiobook by content

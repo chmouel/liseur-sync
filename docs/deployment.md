@@ -989,6 +989,27 @@ rejections and imported listening history keyed as they already were.
 Changing the server URL or remote account starts a separate set of
 links; already imported history stays.
 
+## Audiobook transcripts
+
+Generate a `.transcribe` file with [liseur-transcribe](https://github.com/chmouel/liseur-transcribe)
+using the exact EPUB and recording. On the book page, attach the M4B or
+link the Audiobookshelf item first. In that recording’s tab, choose the
+file and select **Upload transcript**. The request limit is 128 MiB.
+
+Local timings apply to everyone with access to both files. Uploading or
+replacing them requires access to both folders and either admin rights or
+uploads enabled in both folders. The web reader highlights the passage as
+you listen, even when chapter names differ between editions.
+
+Audiobookshelf timings apply to the linked account. Choose the same
+recording you transcribed. Liseur Sync checks its duration within one
+second but cannot verify the remote audio hash. Keep listening in
+Audiobookshelf. Positions sync both ways on the usual schedule.
+
+Remove the alignment worker and its Compose override from any deployment
+that used them. The server no longer prepares or serves generated timings.
+Existing M4B links and reading positions remain in place.
+
 ## Speech-to-text for audiobooks
 
 When converting a local M4B position to a reading position, the server

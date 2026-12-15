@@ -37,6 +37,7 @@ type Resource struct {
 
 // Segment pairs one stretch of audio with one stretch of the book.
 type Segment struct {
+	Quote      string  `json:"quote,omitempty"`
 	Label      string  `json:"label"`
 	AudioStart float64 `json:"a0"`
 	AudioEnd   float64 `json:"a1"`
@@ -50,6 +51,7 @@ type Segment struct {
 // Mapping is a link's alignment. Positions outside its segments are not
 // exchanged: nothing is clamped onto the nearest chapter.
 type Mapping struct {
+	Transcribed   bool       `json:"transcribed,omitempty"`
 	Offset        float64    `json:"offset,omitempty"`
 	HoldUntil     int64      `json:"hold_until,omitempty"`
 	Duration      float64    `json:"duration"`
@@ -211,6 +213,23 @@ func (m Mapping) Coverage() (audioStart, audioEnd, bookStart, bookEnd float64) {
 // segmentAt finds the segment holding v on one axis. The end of the
 // last segment belongs to it; every other end belongs to the next.
 func (m Mapping) segmentAt(v float64, audio bool) (Segment, bool) {
+	// Transcript passages are ordered and disjoint on both axes.
+	if m.Transcribed {
+		i := sort.Search(len(m.Segments), func(i int) bool {
+			if audio {
+				return m.Segments[i].AudioEnd > v
+			}
+			return m.Segments[i].BookEnd > v
+		})
+		if i == len(m.Segments) {
+			return Segment{}, false
+		}
+		s := m.Segments[i]
+		if audio {
+			return s, s.AudioStart <= v
+		}
+		return s, s.BookStart <= v
+	}
 	for i, s := range m.Segments {
 		lo, hi := s.BookStart, s.BookEnd
 		if audio {
@@ -239,8 +258,8 @@ func (m Mapping) ToBook(t float64) (float64, Segment, bool) {
 	t = math.Min(t, s.AudioEnd)
 	f := lerp(t, s.AudioStart, s.AudioEnd, 0, 1)
 	p := lerp(m.bookFraction(f), 0, 1, s.BookStart, s.BookEnd)
-	if !m.FullNarrative {
-		// Reading completion starts at 0.999, even without an explicit finish
+	if !m.FullNarrative && !m.Transcribed {
+		// Transcript positions carry partial coverage and need their exact chapter.
 		p = math.Min(p, 0.998)
 	}
 	return p, s, true
@@ -281,6 +300,20 @@ func (m Mapping) toAudioInHref(href string, chapterFrac float64) (float64, bool)
 	for _, r := range m.Resources {
 		if cleanLocatorHref(r.Href) == href && r.End > r.Start {
 			bookP := lerp(chapterFrac, 0, 1, r.Start, r.End)
+			if m.Transcribed {
+				// Converting a passage start to chapter progress and back can
+				// round one float below it. Never cross into the next resource.
+				if bookP >= r.End {
+					return 0, false
+				}
+				if at, ok := m.ToAudio(bookP); ok {
+					return at, true
+				}
+				bookP = math.Nextafter(bookP, r.End)
+				if bookP >= r.End {
+					return 0, false
+				}
+			}
 			return m.ToAudio(bookP)
 		}
 	}
@@ -322,9 +355,10 @@ func lerp(v, x0, x1, y0, y1 float64) float64 {
 
 // locator is the readium locator an inbound op carries.
 type locator struct {
-	Href      string           `json:"href"`
-	Type      string           `json:"type"`
-	Locations locatorLocations `json:"locations"`
+	Text      map[string]string `json:"text,omitempty"`
+	Href      string            `json:"href"`
+	Type      string            `json:"type"`
+	Locations locatorLocations  `json:"locations"`
 }
 
 type locatorLocations struct {
@@ -353,6 +387,9 @@ func (m Mapping) LocatorAt(p float64, seg Segment, atHead bool) ([]byte, error) 
 		Locations: locatorLocations{Progression: prog, TotalProgression: clamp01(p)}}
 	if atHead && seg.Fragment != "" && seg.Href == r.Href {
 		loc.Locations.Fragments = []string{seg.Fragment}
+	}
+	if seg.Quote != "" {
+		loc.Text = map[string]string{"highlight": seg.Quote}
 	}
 	return json.Marshal(loc)
 }
