@@ -2177,7 +2177,6 @@ func SplitWorkTranslationCursor(c string) (at time.Time, key string, ok bool) {
 // All methods take a userID; cross-user access is impossible by
 // construction.
 type Store interface {
-	AlignmentQueue() *AlignmentQueue
 	// Evaluation values are canonical JSON. Null is a permanent deletion marker.
 	// Reusing a write ID with different content is ErrIDMismatch; replay never
 	// changes a newer field. Fields are independent and ordered by server receipt.
@@ -2925,7 +2924,7 @@ type Store interface {
 	DeleteAudiobookLink(ctx context.Context, userID, peer, itemID, generation string, reject bool) error
 	// ReplaceAudiobookLink deletes one link by generation and inserts its
 	// replacement in the same transaction, so a replacement that fails
-	// leaves the old link, its alignments and its rejections untouched.
+	// leaves the old link and its rejections untouched.
 	// ErrConflict when the observed link is gone or the replacement
 	// collides; ErrNotFound when the replacement's work is gone.
 	ReplaceAudiobookLink(ctx context.Context, userID, peer, oldItemID, oldGeneration string, l AudiobookLink, rejectOld bool) error

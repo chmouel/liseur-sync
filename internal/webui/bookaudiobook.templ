@@ -403,14 +403,6 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 					reading position. Check that the chapter titles match this edition.
 				</p>
 			}
-			if b.Alignment {
-				<div
-					id="alignment-panel-native"
-					hx-get={ prefix + "books/" + b.ID + "/alignment?source=native" }
-					hx-trigger="load"
-					hx-swap="outerHTML"
-				></div>
-			}
 		} else {
 			<p class="muted">
 				Upload an M4B audiobook to listen here or in the reader.

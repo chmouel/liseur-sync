@@ -47,33 +47,7 @@ export function withdrawal(op, choice) {
 }
 
 const SYNC_EVERY_MS = 30000;
-const ACTIVITY_EVERY_MS = 15000;
 const RATE_KEY = "liseur.listen.rate";
-
-// audioActivityReporter reports bounded playhead positions for progressive
-// alignment (ADR-0072), using the same playback guards and 15s periodic
-// throttle as the web reader.
-export function audioActivityReporter({ audio, send, now = () => performance.now(), intervalMs = ACTIVITY_EVERY_MS }) {
-  let info = null;
-  let lastReported = -Infinity;
-  const setInfo = (next) => { info = next || null; };
-  const report = (force = false) => {
-    if (!info?.alignment_enabled || !info.audiobook?.id || !info.audiobook?.content_sha256) return false;
-    if (!audio || audio.seeking || audio.error || audio.ended) return false;
-    const t = now();
-    if (!force && t - lastReported < intervalMs) return false;
-    const audio_ms = Math.round(audio.currentTime * 1000);
-    if (!Number.isFinite(audio_ms) || audio_ms < 0) return false;
-    lastReported = t;
-    void Promise.resolve(send({
-      recording_id: info.audiobook.id,
-      source_revision: info.audiobook.content_sha256,
-      audio_ms,
-    })).catch(() => {});
-    return true;
-  };
-  return { setInfo, report };
-}
 
 // chapterAt is the index of the chapter playing at time t, or -1 before
 // the first one.
@@ -120,7 +94,7 @@ function clock(seconds) {
   return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-export function attachBookAudio(section) {
+function player(section) {
   const audio = section.querySelector("#reader-audio-el");
   if (!audio) return;
   const bookID = section.dataset.bookAudio;
@@ -148,15 +122,6 @@ export function attachBookAudio(section) {
   });
   const api = (path, options) => auth.request(path, options);
   const path = (rest) => "v1/books/" + encodeURIComponent(bookID) + rest;
-  const activity = audioActivityReporter({
-    audio,
-    send: (body) => api(path("/audio/activity"), {
-      method: "POST",
-      keepalive: true,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  });
   let prepared = null;
   let workID = null;
   let positioned = false; // the listener chose a place before the resume point arrived
@@ -214,7 +179,6 @@ export function attachBookAudio(section) {
     ]);
     if (!infoResp.ok) throw new Error("this audiobook cannot be played right now");
     const info = await infoResp.json();
-    activity.setInfo(info);
     if (workResp.ok) workID = (await workResp.json()).work_id || null;
     if (Number.isFinite(info.progression)) fraction = info.progression;
     mapping = info.mapping || null;
@@ -381,7 +345,6 @@ export function attachBookAudio(section) {
   };
 
   const tick = () => {
-    if (!audio.paused) activity.report();
     sync();
     if (unsent.length) void post(unsent.slice());
   };
@@ -426,9 +389,7 @@ export function attachBookAudio(section) {
   };
   for (const ev of ["waiting", "seeking", "error"]) audio.addEventListener(ev, halt);
   audio.addEventListener("timeupdate", () => {
-    if (!rolling || audio.paused || audio.seeking) return;
-    activity.report();
-    if (!session) return;
+    if (!rolling || !session || audio.paused || audio.seeking) return;
     const now = performance.now();
     session.playing(now, here());
     if (now - checkpointedAt >= 5000) checkpoint();
@@ -440,19 +401,16 @@ export function attachBookAudio(section) {
     sync();
   };
   audio.addEventListener("pause", () => {
-    activity.report(true);
     stopped();
     if (document.hidden) void endSession();
   });
   audio.addEventListener("ended", () => { stopped(); void endSession(); });
   audio.addEventListener("seeking", () => { if (audio.paused) positioned = true; });
-  audio.addEventListener("seeked", () => { activity.report(true); });
 
   // Background listening keeps the sitting open; a page put away while
   // nothing plays ends it, because a phone may never say pagehide.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") return;
-    if (!audio.paused) activity.report(true);
     sync(true);
     if (audio.paused) {
       void endSession();
@@ -464,7 +422,6 @@ export function attachBookAudio(section) {
   window.addEventListener("pagehide", () => {
     leaving = true;
     coordinator?.leave();
-    if (!audio.paused) activity.report(true);
     sync(true);
     void endSession();
   });
@@ -613,6 +570,6 @@ function uploadForm(form) {
 }
 
 if (typeof document !== "undefined") {
-  document.querySelectorAll("[data-book-audio]").forEach((el) => attachBookAudio(el));
-  document.querySelectorAll("[data-audiobook-upload]").forEach((el) => uploadForm(el));
+  document.querySelectorAll("[data-book-audio]").forEach(player);
+  document.querySelectorAll("[data-audiobook-upload]").forEach(uploadForm);
 }

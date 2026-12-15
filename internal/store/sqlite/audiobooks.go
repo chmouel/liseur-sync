@@ -103,11 +103,6 @@ func (s *Store) ReplaceAudiobookLink(ctx context.Context, userID, peer, oldItemI
 		return err
 	}
 	defer tx.Rollback()
-	if err := fenceAlignmentsTx(ctx, tx,
-		`source='audiobookshelf' AND user_id = ? AND book_id IN (SELECT book_id FROM audiobook_links WHERE user_id = ? AND peer_identity = ? AND abs_item_id = ? AND generation = ?)`,
-		userID, userID, peer, oldItemID, oldGeneration); err != nil {
-		return err
-	}
 	var workID string
 	err = tx.QueryRowContext(ctx, `DELETE FROM audiobook_links WHERE user_id = ? AND peer_identity = ? AND abs_item_id = ? AND generation = ? RETURNING work_id`, userID, peer, oldItemID, oldGeneration).Scan(&workID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -132,11 +127,6 @@ func (s *Store) ReplaceAudiobookLink(ctx context.Context, userID, peer, oldItemI
 
 func (s *Store) UpdateAudiobookLink(ctx context.Context, userID string, l store.AudiobookLink) error {
 	return s.withTx(ctx, func(tx *sql.Tx) error {
-		if err := fenceAlignmentsTx(ctx, tx,
-			`source='audiobookshelf' AND user_id = ? AND book_id IN (SELECT book_id FROM audiobook_links WHERE user_id = ? AND peer_identity = ? AND abs_item_id = ? AND generation = ?)`,
-			userID, userID, l.PeerIdentity, l.ItemID, l.Generation); err != nil {
-			return err
-		}
 		res, err := tx.ExecContext(ctx, `UPDATE audiobook_links
  SET book_id = ?, edition_sha = ?, source = ?, state = ?, confirmed_linear = ?,
  mapping = ?, mapping_key = ?, generation = ?, pushed_seq = 0, pushed_mark = '',
@@ -188,11 +178,6 @@ func (s *Store) DeleteAudiobookLink(ctx context.Context, userID, peer, itemID, g
 		return err
 	}
 	defer tx.Rollback()
-	if err := fenceAlignmentsTx(ctx, tx,
-		`source='audiobookshelf' AND user_id = ? AND book_id IN (SELECT book_id FROM audiobook_links WHERE user_id = ? AND peer_identity = ? AND abs_item_id = ? AND generation = ?)`,
-		userID, userID, peer, itemID, generation); err != nil {
-		return err
-	}
 	var workID string
 	err = tx.QueryRowContext(ctx, `DELETE FROM audiobook_links WHERE user_id = ? AND peer_identity = ? AND abs_item_id = ? AND generation = ? RETURNING work_id`, userID, peer, itemID, generation).Scan(&workID)
 	if errors.Is(err, sql.ErrNoRows) {

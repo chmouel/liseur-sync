@@ -179,7 +179,6 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 		}
 		v.CanAddAudio = s.canAddAudiobook(r.Context(), book, folder)
 	}
-	v.Alignment = s.Alignment != nil
 	v.Audio = s.bookAudio(r.Context(), u.ID, book)
 	v.Audiobookshelf = s.bookAudiobookshelfView(r.Context(), u, book)
 	v.Spotify = s.bookSpotifyView(r.Context(), u, book, v.Progression)

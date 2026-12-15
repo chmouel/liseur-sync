@@ -206,9 +206,7 @@ func (s *Server) loadActiveBookAudiobook(
 	return book, link, ab, mapping, true
 }
 
-func (s *Server) sttEnabled() bool {
-	return s.Cfg.SpeechToText.Active() && (s.Alignment == nil || !s.Alignment.WindowOnline())
-}
+func (s *Server) sttEnabled() bool { return s.Cfg.SpeechToText.Active() }
 
 // HandleBookAudioInfo implements GET /v1/books/{id}/audio/info.
 func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
@@ -246,11 +244,6 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 			if t, ok, _ := mapping.ToAudioLocator(latest.Progression, latest.LocatorJSON, func(href string) ([]byte, error) {
 				return s.readBookResource(r.Context(), book, href)
 			}); ok {
-				if s.Alignment != nil && len(latest.LocatorJSON) > 0 {
-					if hit, _ := s.Alignment.Lookup(r.Context(), tok.UserID, book.ID, "native", nil, latest.LocatorJSON); hit != nil {
-						t = float64(hit.StartMS) / 1000
-					}
-				}
 				audioTime = &t
 				p := latest.Progression
 				progression = &p
@@ -277,10 +270,9 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 			"resources":      mapping.Resources,
 			"full_narrative": mapping.FullNarrative,
 		},
-		"stt_enabled":       s.sttEnabled(),
-		"alignment_enabled": s.Alignment != nil,
-		"audio_time":        audioTime,
-		"progression":       progression,
+		"stt_enabled": s.sttEnabled(),
+		"audio_time":  audioTime,
+		"progression": progression,
 	})
 }
 
@@ -473,14 +465,6 @@ func (s *Server) HandleBookAudioLocate(w http.ResponseWriter, r *http.Request) {
 		sttMatched := false
 		transcript := ""
 		var before, highlight, after string
-		if s.Alignment != nil {
-			ms := int64(t * 1000)
-			if hit, p := s.Alignment.Lookup(r.Context(), tok.UserID, book.ID, "native", &ms, nil); hit != nil {
-				bookProg = p
-				before, highlight, after = hit.Before, hit.Text, hit.After
-				sttMatched = true
-			}
-		}
 		if !sttMatched && req.RefineSTT && s.sttEnabled() && href != "" {
 			if _, refProg, tr, bef, hi, aft, ok := s.refineAudioTimeWithSTT(
 				r.Context(), tok.UserID, book, ab, mapping, seg, href, t,
@@ -553,11 +537,6 @@ func (s *Server) HandleBookAudioLocate(w http.ResponseWriter, r *http.Request) {
 	if !matched {
 		writeError(w, http.StatusNotFound, "no mapped audio timestamp for this book position")
 		return
-	}
-	if s.Alignment != nil && len(req.Locator) > 0 {
-		if hit, _ := s.Alignment.Lookup(r.Context(), tok.UserID, book.ID, "native", nil, req.Locator); hit != nil {
-			audioTime = float64(hit.StartMS) / 1000
-		}
 	}
 	prog, seg, _ := mapping.ToBook(audioTime)
 	w.Header().Set("Cache-Control", "private, no-store")

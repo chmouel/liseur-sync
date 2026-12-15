@@ -502,9 +502,6 @@ func (s *Store) SetUserDisabled(ctx context.Context, userID string, disabled boo
 			formatTime(at.UTC()), userID); err != nil {
 			return err
 		}
-		if err := fenceAlignmentsTx(ctx, tx, `user_id = ?`, userID); err != nil {
-			return err
-		}
 		// An open tab stops working now rather than at cookie expiry.
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE auth_sessions SET revoked_at = ?

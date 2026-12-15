@@ -1,4 +1,0 @@
-httpx==0.29.0
-faster-whisper==1.2.1
-av==16.1.0
-rapidfuzz==3.14.7

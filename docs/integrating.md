@@ -1438,19 +1438,14 @@ book's folder and the audiobook's folder):
   on each request that the originating token is unrevoked and folder
   grants remain active.
 - `POST /v1/books/{id}/audio/locate` maps bi-directionally between an
-  `audio_time` and a Readium `locator` / `progression`. For `audio_time`
-  and reverse requests carrying a `locator`, it checks verified cached
-  sentence alignments first (returning the exact sentence highlight with
-  `stt_matched: true` and an empty `transcript` for `audio_time`, even
-  when `refine_stt` is omitted); `progression`-only requests use chapter
-  interpolation. Only when no cached alignment matches and
-  `{"audio_time": 420.5, "refine_stt": true}` is passed while live
-  Whisper STT fallback is enabled (configured and no progressive
-  alignment window worker is online) does it slice
-  `[max(seg.a0, t - 10s), t]`, transcribe the spoken words, and match
-  them against the mapped EPUB chapter XHTML (`stt_matched: true`),
-  falling back cleanly to chapter interpolation (`stt_matched: false`)
-  when disabled, rate-limited, or ambiguous.
+  `audio_time` and a Readium `locator` / `progression`. Passing
+  `{"audio_time": 420.5, "refine_stt": true}` slices the 10 seconds of
+  audio leading up to `audio_time` (`[max(seg.a0, t - 10s), t]`), runs
+  stateless Whisper STT when configured, and matches the spoken words
+  against the mapped EPUB chapter XHTML to return the exact sentence
+  highlight (`stt_matched: true`), falling back cleanly to chapter
+  interpolation (`stt_matched: false`) when disabled, rate-limited, or
+  ambiguous.
 
 A token with `library-upload` can add an audiobook to a book that has
 none: `POST /v1/books/{id}/audiobook` with the `.m4b` in a multipart
@@ -2260,57 +2255,6 @@ either work, as an evaluation merge does.
 Use `GET /v1/metadata` to check personal metadata before fetching individual works. Its `heads` object maps work IDs to field names and opaque change markers, including clears. Compare markers for equality only.
 
 Before a catalog walk, request `GET /v1/catalog/changes` with the last saved `cursor`. If `full` is true, walk the visible folders before saving the returned cursor. Otherwise apply the changed book cards and explicit removed IDs, then save the cursor with those updates.
-
-## Prepared audiobook timings
-
-All paths below start at `/v1/books/{id}/audio/alignments`. Use a device
-token with `library-read`. Starting or cancelling also requires
-`library-manage`. A disabled service or inaccessible book returns 404.
-Keep timing data private to the signed-in reader.
-
-For progressive matching, POST the same fields as a full preparation
-with `"mode":"window"`. Supply either `audio_ms` or a Readium `locator`
-with an href and progression or highlighted text. Omit both for the
-latest reading or listening position. A missing position returns 409.
-Discovery exposes `windows_online`, the latest `window` job and its
-verified `match` cue. A ready window covers just the requested passage.
-Only `job` and `prepared` refer to full preparations.
-
-Native players can POST `recording_id`, `source_revision` and `audio_ms`
-to `/v1/books/{id}/audio/activity` while playing and on pause with
-`sync` and `library-read`. The response is 204. This records a playhead
-for alignment only. Continue to report reading and sessions separately.
-
-1. GET the collection, optionally with `?source=native`. Only local M4B files
-   support preparation. Audiobookshelf sync uses chapter percentages.
-   Ignore entries with `unavailable`. Check `job` for the latest preparation
-   and `prepared` for an earlier usable
-   result while another attempt is in progress. A working map is usable
-   even when `online` is false.
-2. After confirmation, POST the selected `source`, `recording_id`,
-   `source_revision` and `language` (`en` or `fr`) as JSON to the collection.
-   An identical job returns its existing ID. A full queue returns 429.
-3. Poll GET `/{job}` every ten seconds while queued or running. DELETE
-   `/{job}` cancels active work. A failed or cancelled job can be retried
-   by submitting the recording again.
-4. For `ready` and `partial`, GET `/{job}/result?offset=0`. Use the
-   returned `next` as the next offset until zero. Each page contains up
-   to 500 cues from one spine resource. Job coverage is an integer percent.
-   Result coverage is a fraction. Neither measures timing accuracy.
-
-Check version 1, the EPUB SHA-256, source, recording ID and revision on
-every page. The revision is the M4B SHA-256.
-Discard stale pages on 409. Rediscover before retrying.
-
-Times are absolute milliseconds on the concatenated recording. Intervals
-include their start and exclude their end. Match a cue only while inside
-its interval and verify the quote in the named resource. Offsets count
-UTF-16 code units in NFC text, with whitespace collapsed within blocks
-and LF between blocks. See `internal/webui/static/reader-alignment.js`
-for the DOM rules. If the offset fails, require one unique match of
-`before + text + after`. Clear the highlight in gaps and on ambiguity.
-Keep the audio playhead independently. Preparing or downloading cues
-never starts playback or creates a listening session.
 
 ## Spotify audiobook switching
 

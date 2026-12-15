@@ -24,7 +24,6 @@ import (
 	"github.com/chmouel/liseur-sync/internal/adapter/koplugin"
 	"github.com/chmouel/liseur-sync/internal/adapter/kosync"
 	"github.com/chmouel/liseur-sync/internal/admin"
-	"github.com/chmouel/liseur-sync/internal/alignment"
 	"github.com/chmouel/liseur-sync/internal/api"
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/auth"
@@ -291,14 +290,6 @@ func cmdServe(args []string) error {
 	apiSrv.Spotify = uiServer.SpotifyService
 	bgCtx, bgStop := context.WithCancel(context.Background())
 	defer bgStop()
-	if os.Getenv("LISEUR_ALIGNMENT_LISTEN") != "" {
-		svc := &alignment.Service{St: st, Files: content.NewFiles(st)}
-		if err := svc.Listen(bgCtx); err != nil {
-			return fmt.Errorf("alignment: %w", err)
-		}
-		apiSrv.Alignment = svc
-		uiServer.Alignment = svc
-	}
 	mux := apiSrv.Handler()
 	materializerDone := make(chan struct{})
 	go func() {

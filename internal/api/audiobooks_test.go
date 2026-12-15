@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chmouel/liseur-sync/internal/alignment"
 	"github.com/chmouel/liseur-sync/internal/audiomap"
 	"github.com/chmouel/liseur-sync/internal/auth"
 	"github.com/chmouel/liseur-sync/internal/config"
@@ -268,7 +267,6 @@ func TestAudiobookEndpointsGrantsStreamingSTTAndSessions(t *testing.T) {
 
 	authSvc := auth.NewService(st)
 	srv := &Server{
-		Alignment:    &alignment.Service{St: st, Files: content.NewFiles(st)},
 		St:           st,
 		Auth:         authSvc,
 		Cfg:          cfg,
@@ -292,8 +290,6 @@ func TestAudiobookEndpointsGrantsStreamingSTTAndSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	t.Run("alignment", func(t *testing.T) { checkAlignment(t, srv, ts.URL, bookID, u1.ID, aliceSecret, bobSecret, m4bBytes) })
 
 	// 1. Dual folder-grant isolation: Bob can see the book, but not its audiobook in f-audio.
 	if code, _ := get(t, ts.URL+"/v1/books/"+bookID+"/audio/info", bobSecret); code != http.StatusNotFound {

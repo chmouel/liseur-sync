@@ -29,7 +29,6 @@ const audiobookshelfTestTimeout = 10 * time.Second
 // no configuration value: the saved key never leaves the handler, and
 // the address is here only as the sanitised text the page may show.
 type audiobookshelfAdminView struct {
-	Preparation string
 	// SavedURL is the saved address as the page may show it: the
 	// credential, query and fragment a file can carry are stripped, and
 	// an address that does not parse is not echoed at all.
@@ -88,29 +87,6 @@ func (s *Server) audiobookshelfView(users []store.User) audiobookshelfAdminView 
 		// The runner reports what this process is doing; a server
 		// started without one shows what its configuration says.
 		Status: audiobookshelf.Status{Enabled: s.Cfg.Audiobookshelf.Enabled},
-	}
-	if s.Alignment != nil {
-		state := "offline"
-		if s.Alignment.Online() {
-			state = "online"
-		}
-		jobs, err := s.St.AlignmentQueue().Active(context.Background())
-		if err == nil {
-			v.Preparation = "Whisper small · " + state
-			queued := 0
-			for _, j := range jobs {
-				if j.State == "running" {
-					source := "Audiobookshelf"
-					if j.Spec.Source == "native" {
-						source = "Library"
-					}
-					v.Preparation += fmt.Sprintf(" · %s: %s (%d%%)", source, preparationStage(j.Stage), j.Percent)
-				} else {
-					queued++
-				}
-			}
-			v.Preparation += fmt.Sprintf(" · %d queued", queued)
-		}
 	}
 	if s.AudiobookRunner != nil {
 		v.Status = s.AudiobookRunner.Status()

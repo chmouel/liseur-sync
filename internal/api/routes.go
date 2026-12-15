@@ -497,13 +497,6 @@ func (s *Server) Routes() *http.ServeMux {
 
 	// Linked audiobook metadata, bi-directional locator translation, and
 	// revocable path-ticket minting (ADR-0057).
-	prepareH := auth.RequireSecureTransport(s.Cfg, auth.RequireAllScopes(s.Auth,
-		[]store.Scope{store.ScopeLibraryRead, store.ScopeLibraryManage}, http.HandlerFunc(s.handleAlignment)))
-	mux.Handle("GET /v1/books/{id}/audio/alignments", readH(s.handleAlignment))
-	mux.Handle("POST /v1/books/{id}/audio/alignments", prepareH)
-	mux.Handle("GET /v1/books/{id}/audio/alignments/{job}", readH(s.handleAlignment))
-	mux.Handle("DELETE /v1/books/{id}/audio/alignments/{job}", prepareH)
-	mux.Handle("GET /v1/books/{id}/audio/alignments/{job}/result", readH(s.handleAlignment))
 	mux.Handle("GET /v1/books/{id}/audio/info", readH(s.HandleBookAudioInfo))
 	mux.Handle("POST /v1/books/{id}/audio/ticket", readH(s.HandleCreateBookAudioTicket))
 	mux.Handle("POST /v1/books/{id}/audio/locate", readH(s.HandleBookAudioLocate))
@@ -577,7 +570,6 @@ func (s *Server) Routes() *http.ServeMux {
 				[]store.Scope{store.ScopeLibraryRead, store.ScopeSync},
 				h))
 	}
-	mux.Handle("POST /v1/books/{id}/audio/activity", resolveH(http.HandlerFunc(s.handleAudioActivity)))
 	mux.Handle("GET /v1/books/{id}/spotify", resolveH(http.HandlerFunc(s.handleSpotify)))
 	mux.Handle("POST /v1/books/{id}/spotify", resolveH(http.HandlerFunc(s.handleSpotify)))
 	mux.Handle("POST /v1/books/{id}/resolve", resolveH(http.HandlerFunc(s.HandleResolveBookWork)))

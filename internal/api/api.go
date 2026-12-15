@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/chmouel/liseur-sync/internal/alignment"
 	"github.com/chmouel/liseur-sync/internal/auth"
 	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/live"
@@ -22,11 +21,10 @@ import (
 
 // Server bundles dependencies for the native API.
 type Server struct {
-	Alignment *alignment.Service
-	Spotify   func() *spotify.Service
-	St        store.Store
-	Auth      *auth.Service
-	Cfg       config.Config
+	Spotify func() *spotify.Service
+	St      store.Store
+	Auth    *auth.Service
+	Cfg     config.Config
 	// LoginLimiter rate-limits login and token-management endpoints.
 	LoginLimiter *auth.RateLimiter
 	// OPDSLimiter rate-limits the OPDS surface: feed, browse, search,

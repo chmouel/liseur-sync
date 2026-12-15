@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chmouel/liseur-sync/internal/alignment"
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/auth"
 	"github.com/chmouel/liseur-sync/internal/config"
@@ -129,7 +128,6 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		},
 		func(s *Server) {
 			s.Audiobookshelf = absFake
-			s.Alignment = &alignment.Service{St: s.St}
 		},
 	)
 
@@ -219,9 +217,6 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		}
 	}
 
-	if strings.Contains(body, "/alignment?source=audiobookshelf") {
-		t.Fatal("Audiobookshelf still loads sentence preparation")
-	}
 	csrf := extractCSRF(t, body)
 
 	// 2. Non-Audiobookshelf user gets 404 on book Audiobookshelf endpoints.

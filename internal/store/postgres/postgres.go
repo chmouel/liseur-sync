@@ -155,7 +155,3 @@ func derefStr(p *string) string {
 // The compiler, not a reviewer, is what keeps the two backends in step
 // with the interface.
 var _ store.Store = (*Store)(nil)
-
-func (s *Store) AlignmentQueue() *store.AlignmentQueue {
-	return &store.AlignmentQueue{DB: s.db, Postgres: true}
-}

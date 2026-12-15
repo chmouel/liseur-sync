@@ -32,7 +32,6 @@ const ASSETS = [
   new URL('./assets/reader-engine.js', self.location).href,
   new URL('./assets/reader-live.js', self.location).href,
   new URL('./assets/reader-narration.js', self.location).href,
-  new URL('./assets/reader-alignment.js', self.location).href,
   new URL('./assets/reader-place.js', self.location).href,
   new URL('./assets/reader-positions.js', self.location).href,
   new URL('./assets/reader-prompt.js', self.location).href,

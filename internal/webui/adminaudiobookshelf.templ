@@ -8,13 +8,6 @@ templ adminAudiobookshelfBody(prefix string, csrf string, v audiobookshelfAdminV
 		listening counts in statistics but not in measured reading pace.
 	</p>
 	@adminFlash(flash)
-	if v.Preparation != "" {
-		<section class="card">
-			<h3>Audiobook preparation</h3>
-			<p>{ v.Preparation }</p>
-			<p class="muted">Whisper matches passages in local M4B files only. Audiobookshelf sync uses the percentage within each matched chapter.</p>
-		</section>
-	}
 	<section class="card">
 		<h3>Status</h3>
 		<dl class="facts">

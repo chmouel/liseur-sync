@@ -721,8 +721,7 @@ func testPlayableAudiobookQueries(t *testing.T, open OpenFunc) {
 
 // testReplaceAudiobookLink covers the one transaction a recording
 // replacement needs: a failure on either side of the swap leaves the old
-// link, its rejections and its queued alignment exactly as they were,
-// and only a committed replacement fences that alignment.
+// link and its rejections untouched.
 func testReplaceAudiobookLink(t *testing.T, open OpenFunc) {
 	s := open(t)
 	ctx := context.Background()
@@ -755,16 +754,6 @@ func testReplaceAudiobookLink(t *testing.T, open OpenFunc) {
 		t.Fatal(err)
 	}
 
-	q := s.AlignmentQueue()
-	if _, err := q.Submit(ctx, "job-old", store.AlignmentSpec{
-		User: u.ID, Book: book.ID, Source: "audiobookshelf", Recording: "item-old",
-		Edition: "sha-abs-replace", Peer: absPeer, Generation: old.Generation,
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// A replacement that collides on the item it wants keeps the old link,
-	// its rejection history empty and its queued alignment untouched.
 	if err := s.ReplaceAudiobookLink(ctx, u.ID, absPeer, "item-old", old.Generation,
 		mkLink(wNew.ID, "item-taken", store.AudiobookLinkActive), true); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("replacing onto a taken item: %v", err)
@@ -774,9 +763,6 @@ func testReplaceAudiobookLink(t *testing.T, open OpenFunc) {
 	}
 	if rej, err := s.AudiobookRejections(ctx, u.ID, absPeer); err != nil || len(rej) != 0 {
 		t.Fatalf("a failed replacement recorded a rejection: %+v %v", rej, err)
-	}
-	if job, err := q.Find(ctx, u.ID, book.ID, "audiobookshelf", "job-old"); err != nil || job.State != "queued" {
-		t.Fatalf("a failed replacement fenced the old alignment: %+v %v", job, err)
 	}
 
 	// So does a stale generation: the caller observed a link that is gone.
@@ -791,8 +777,6 @@ func testReplaceAudiobookLink(t *testing.T, open OpenFunc) {
 		t.Fatal("a stale-generation replacement inserted the new link")
 	}
 
-	// A committed replacement swaps the link, rejects the old pair and
-	// fences the alignment the old link was prepared for.
 	replacement := mkLink(wNew.ID, "item-new", store.AudiobookLinkNeedsMapping)
 	if err := s.ReplaceAudiobookLink(ctx, u.ID, absPeer, "item-old", old.Generation, replacement, true); err != nil {
 		t.Fatal(err)
@@ -810,9 +794,6 @@ func testReplaceAudiobookLink(t *testing.T, open OpenFunc) {
 	}
 	if len(rej) != 1 || rej[0] != (store.AudiobookRejection{WorkID: wOld.ID, ItemID: "item-old"}) {
 		t.Fatalf("replacement did not reject the old pair: %+v", rej)
-	}
-	if job, err := q.Find(ctx, u.ID, book.ID, "audiobookshelf", "job-old"); err != nil || job.State != "cancelled" {
-		t.Fatalf("replacement did not fence the old alignment: %+v %v", job, err)
 	}
 	if links, _ := s.AudiobookLinks(ctx, u.ID, "another-peer"); len(links) != 0 {
 		t.Fatalf("replacement leaked across peers: %+v", links)

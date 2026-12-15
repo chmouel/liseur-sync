@@ -1,5 +1,3 @@
-import { alignedRange, cueAt, sectionResource } from "./reader-alignment.js";
-import { selectorFor } from "./reader-anchor.js";
 // Reader controls and native sync over the Readium publication engine.
 
 import "./reader-engine.js";
@@ -3169,7 +3167,6 @@ window.addEventListener("pageshow", () => {
   syncWakeLock();
 });
 window.addEventListener("pagehide", () => {
-  rememberAudioTime();
   lifecycle++;
   leaving = true;
   readingCoordinator?.leave();
@@ -5314,10 +5311,6 @@ function snapNarration(locator, t) {
 // answers whether it placed the narrator, so the caller need not also
 // navigate by progression; it cannot when the chapter is not rendered.
 function showNarration({ navigate = true } = {}) {
-  if (prepared) {
-    if (ready && !audioBar?.hidden) followPrepared(navigate);
-    return true;
-  }
   if (!audioHighlight || !audioEl || !audioInfo || audioBar?.hidden || !ready || !view) return false;
   const t = audioEl.currentTime;
   const mapped = audioPlaybackPosition(t);
@@ -5354,7 +5347,6 @@ function showNarration({ navigate = true } = {}) {
 }
 
 function followAudioAtPlayhead() {
-  if (prepared && !audioBar.hidden && ready && !audioSwappingSrc) return followPrepared(true);
   if (!audioEl || audioEl.seeking || audioSwappingSrc || !followAudio || !ready || audioBar?.hidden) return;
   const mapped = audioPlaybackPosition(audioEl.currentTime);
   if (!mapped?.segment || showNarration()) return;
@@ -5391,7 +5383,6 @@ function audioBookPosition(progression, segment) {
 }
 
 function audioPlaybackPosition(t) {
-  if (prepared) return preparedTarget?.cue === cueAt(prepared.cues, t * 1000) ? preparedTarget : null;
   const mapped = audioTimeToBook(t);
   const anchor = audioSTTAnchor;
   if (!anchor) return mapped;
@@ -5452,7 +5443,7 @@ async function mintAudioTicket(preserveState = false, forceSwap = false) {
     audioTicketExpiresMs = plan.expiresMs;
     if (plan.shouldSwapSrc) {
       const nextSrc = resolveStreamURL(data.stream_url);
-      const savedTime = preserveState ? audioEl.currentTime : prepared ? 0 : (Number(audioInfo?.audio_time) || 0);
+      const savedTime = preserveState ? audioEl.currentTime : (Number(audioInfo?.audio_time) || 0);
       const savedRate = Number(audioRateSelect?.value) || audioEl.playbackRate || 1;
       const shouldResume = preserveState && (audioWantsPlay || !audioEl.paused);
       audioActivelyPlaying = false;
@@ -5530,7 +5521,7 @@ function recordAudioPosition(locator, progression) {
   schedulePush();
 }
 
-async function navigateToAudioTarget(locator, progression, cue = null) {
+async function navigateToAudioTarget(locator, progression) {
   if (!view || restoring || !ready || !followAudio || audioBar?.hidden || audioNavInProgress) return false;
   const generation = audioNavigationGeneration;
   const op = {
@@ -5540,11 +5531,10 @@ async function navigateToAudioTarget(locator, progression, cue = null) {
   };
   audioNavInProgress++;
   try {
-    for (const target of cue ? [locator] : startCandidates(op)) {
+    for (const target of startCandidates(op)) {
       try {
         const resolved = await view.resolveNavigation(target);
         if (generation !== audioNavigationGeneration || !followAudio || !ready || audioBar?.hidden) return false;
-        if (cue && (!prepared || cueAt(prepared.cues, audioEl.currentTime * 1000) !== cue)) return false;
         await view.renderer.goTo(resolved);
         if (generation !== audioNavigationGeneration || !followAudio || !ready || audioBar?.hidden) return false;
         audioSyncLocator = null;
@@ -5612,7 +5602,7 @@ function applyAudioElapsedOffset(locator, progression, reqTime, curTime) {
 }
 
 async function refineAudioSTT(reqTime, { allowPlaying = false, announce = !allowPlaying } = {}) {
-  if (prepared || !audioInfo || cfg.offline || !finite(reqTime) || reqTime < 0) return false;
+  if (!audioInfo || cfg.offline || !finite(reqTime) || reqTime < 0) return false;
   if (allowPlaying) {
     if (!audioInfo.stt_enabled || !followAudio || sttAbort) return false;
     const now = performance.now();
@@ -5751,20 +5741,6 @@ async function syncAudioFromCurrentPage(autoPlay = false) {
   const generation = audioNavigationGeneration;
   const loc = locatorFor(here);
   if (!loc?.href) return;
-  if (prepared) {
-    const doc = view.spokenDocument(loc.href);
-    if (!doc) return;
-    for (const cue of prepared.cues) {
-      if (sectionHrefIn(cue.href, view.book.sections, key => view.resources.resolveKey(key)) !== loc.href) continue;
-      const match = alignedRange(doc, cue);
-      if (!match || view.rangePlacement(match.range) !== "here") continue;
-      audioEl.currentTime = cue.start_ms / 1000;
-      setFollowAudio(true);
-      if (autoPlay && audioEl.paused) await audioEl.play().catch(() => {});
-      return;
-    }
-    return;
-  }
   try {
     const resp = await api("v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/locate", {
       method: "POST",
@@ -5785,121 +5761,6 @@ async function syncAudioFromCurrentPage(autoPlay = false) {
   } catch {}
 }
 
-let prepared = null;
-let preparedTarget = null;
-let loadingCue = null;
-let preparingMap;
-
-async function loadPrepared(data) {
-  const base = "v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/alignments";
-  const resp = await api(base + "?source=native");
-  if (!resp.ok || !auth.responseCurrent(resp)) return;
-  const source = (await resp.json()).sources?.[0];
-  const job = source?.prepared || source?.job;
-  if (!["ready", "partial"].includes(job?.state) ||
-      source.recording_id !== data.audiobook.id || source.source_revision !== data.audiobook.content_sha256) return;
-  const map = { cues: [], key: JSON.stringify(["audio-ms", auth.identity().account, cfg.bookID, source.source_revision]) };
-  // Once a prepared recording is selected, never fill missing pages or
-  // gaps with chapter estimates.
-  abortAudioSTT();
-  data.stt_enabled = false;
-  prepared = map;
-  clearNarration();
-  setAudioSTTStatus("Loading sentence timings…");
-  let offset = 0;
-  do {
-    const page = await api(base + "/" + job.id + "/result?offset=" + offset);
-    if (!page.ok) throw Error("Timings unavailable");
-    const result = await page.json();
-    if (!auth.responseCurrent(page) || data !== audioInfo || prepared !== map) return;
-    if (!result.epub || result.epub !== editionSHA() || result.source !== "native" ||
-        result.recording_id !== source.recording_id || result.source_revision !== source.source_revision ||
-        result.version !== 1) throw Error("Timings changed");
-    map.cues.push(...result.cues);
-    if (result.next && result.next !== map.cues.length) return;
-    offset = result.next;
-  } while (offset);
-  setAudioSTTStatus("Sentence timings · " + job.coverage + "% matched");
-  if (!audioBar.hidden && audioEl.src) followPrepared(true);
-}
-
-let lastAudioReport = 0;
-function reportAudioTime(force = false) {
-  if (!audioInfo?.alignment_enabled || !audioEl?.src || audioSwappingSrc ||
-      audioEl.seeking || audioEl.error || audioEl.ended || cfg.offline) return;
-  if (!force && performance.now() - lastAudioReport < 15000) return;
-  const audio_ms = Math.round(audioEl.currentTime * 1000);
-  if (!Number.isFinite(audio_ms)) return;
-  lastAudioReport = performance.now();
-  const { id, content_sha256 } = audioInfo.audiobook;
-  void api("v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/activity", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ recording_id: id, source_revision: content_sha256, audio_ms }),
-    keepalive: true,
-  }).catch(() => {});
-}
-
-function rememberAudioTime() {
-  if (!prepared || audioSwappingSrc || audioEl.seeking || !audioEl.src) return;
-  try {
-    if (audioEl.ended) localStorage.removeItem(prepared.key);
-    else localStorage.setItem(prepared.key, String(Math.round(audioEl.currentTime * 1000)));
-  } catch {}
-}
-
-function followPrepared(navigate) {
-  const cue = cueAt(prepared.cues, audioEl.currentTime * 1000);
-  if (!cue || preparedTarget?.cue !== cue) {
-    if (narrationShown) clearNarration();
-    preparedTarget = null;
-  }
-  if (!cue || loadingCue === cue || audioEl.seeking) return;
-  const { section, resource } = sectionResource(cue.href, audioInfo.mapping.resources, view.book.sections, key => view.resources.resolveKey(key));
-  if (!section || !resource) return;
-  const visible = view.spokenDocument(section);
-  if (!visible && preparedTarget?.cue === cue && (!navigate || !followAudio)) return;
-  const map = prepared;
-  const apply = doc => {
-    if (!doc || prepared !== map || audioBar.hidden || !ready || audioEl.seeking ||
-        cueAt(map.cues, audioEl.currentTime * 1000) !== cue) return;
-    const match = alignedRange(doc, cue);
-    if (!match) {
-      if (narrationShown) clearNarration();
-      preparedTarget = null;
-      return;
-    }
-    const { range, fraction } = match;
-    const progression = resource.start + (resource.end - resource.start) * fraction;
-    const locator = {
-      href: section, type: "application/xhtml+xml",
-      locations: { progression: fraction, totalProgression: progression,
-        cssSelector: selectorFor(range.commonAncestorContainer.nodeType === 1 ? range.commonAncestorContainer : range.commonAncestorContainer.parentElement, doc) },
-      text: { highlight: range.toString(), before: cue.before, after: cue.after },
-    };
-    if (!preparedTarget) preparedTarget = { cue, progression };
-    if (!preparedTarget.recorded && !audioEl.paused) {
-      recordAudioPosition(locator, progression);
-      preparedTarget.recorded = true;
-    }
-    const id = "aligned-" + cue.sentence;
-    if (visible && audioHighlight && narrationShown !== id) {
-      view.setSpoken(locator, id);
-      narrationShown = id;
-    }
-    if (!navigate || !followAudio || audioNavInProgress || visible && view.rangePlacement(range) !== "elsewhere") return;
-    if (narrationFollowed.key === id && performance.now() - narrationFollowed.at < 2000) return;
-    narrationFollowed = { key: id, at: performance.now() };
-    void navigateToAudioTarget(locator, progression, cue);
-  };
-  if (visible) apply(visible);
-  else {
-    loadingCue = cue;
-    view.resources.document(section, false).then(apply).catch(() => {}).finally(() => {
-      if (loadingCue === cue) loadingCue = null;
-    });
-  }
-}
 
 async function probeAudiobook() {
   if (!catalogHasAudio || !audioToggleBtn || !audioBar || !audioEl || cfg.offline) return;
@@ -5910,14 +5771,6 @@ async function probeAudiobook() {
     if (!ready || !auth.responseCurrent(resp)) return;
     if (!data?.audiobook?.id) return;
     audioInfo = data;
-    prepared = preparedTarget = null;
-    preparingMap = loadPrepared(data).catch(() => {
-      if (data === audioInfo && prepared) {
-        prepared.cues.length = 0;
-        clearNarration();
-        setAudioSTTStatus("Timings unavailable. Reload the book to retry.");
-      }
-    });
     audioToggleBtn.hidden = false;
     const dur = Number(data.audiobook.duration_seconds) || 0;
     if (audioDurationLabel) audioDurationLabel.textContent = formatAudioSeconds(dur);
@@ -6033,16 +5886,9 @@ if (audioToggleBtn && audioBar && audioEl) {
     setFollowAudio(true);
     installAudioMediaHandlers();
     if (!audioEl.src) {
-      await preparingMap;
       if (audioBar.hidden || !ready || !await mintAudioTicket(false)) return;
       if (audioBar.hidden || !ready) return;
-      if (prepared) {
-        try {
-          const ms = Number(localStorage.getItem(prepared.key));
-          if (ms > 0 && ms < audioInfo.audiobook.duration_seconds * 1000) audioEl.currentTime = ms / 1000;
-          else if (audioInfo.progression > 0) await syncAudioFromCurrentPage(false);
-        } catch {}
-      } else await syncAudioFromCurrentPage(false);
+      await syncAudioFromCurrentPage(false);
     }
     updateAudioTimelineUI();
   });
@@ -6087,7 +5933,6 @@ if (audioToggleBtn && audioBar && audioEl) {
   audioFollowBtn?.addEventListener("click", () => {
     const next = !followAudio;
     setFollowAudio(next);
-    if (prepared && next) return followPrepared(true);
     if (next && audioEl) {
       narrationFollowed = { key: "", at: -Infinity };
       const mapped = audioPlaybackPosition(audioEl.currentTime);
@@ -6123,7 +5968,6 @@ if (audioToggleBtn && audioBar && audioEl) {
   audioToAudioBtn?.addEventListener("click", () => {
     setFollowAudio(true);
     narrationFollowed = { key: "", at: -Infinity };
-    if (prepared) return followPrepared(true);
     if (audioEl.paused) {
       showNarration();
       void refineAudioSTT(audioEl.currentTime, { allowPlaying: false });
@@ -6210,7 +6054,6 @@ if (audioToggleBtn && audioBar && audioEl) {
       audioPlayBtn.setAttribute("data-playing", "false");
       audioPlayBtn.setAttribute("aria-label", "Play audiobook");
     }
-    reportAudioTime(true);
     pauseListeningInterval();
     // The close pauses the element first and empties the panel, and the
     // pause event arrives afterwards. Reporting "paused" then would
@@ -6232,13 +6075,6 @@ if (audioToggleBtn && audioBar && audioEl) {
     audioSeekNeedsSTT = true;
     pauseListeningInterval();
   });
-
-  audioEl.addEventListener("pause", rememberAudioTime);
-  audioEl.addEventListener("seeked", rememberAudioTime);
-  audioEl.addEventListener("seeked", () => {
-    if (!audioEl.paused) reportAudioTime(true);
-  });
-  audioEl.addEventListener("ended", rememberAudioTime);
 
   audioEl.addEventListener("seeked", followAudioAtPlayhead);
 
@@ -6273,14 +6109,8 @@ if (audioToggleBtn && audioBar && audioEl) {
       session.playing(now, mapped ? mapped.progression : currentAudioFraction());
       if (now - audioLastCheckpointAt >= 5000) {
         checkpointSession();
-        rememberAudioTime();
-        reportAudioTime();
         audioLastCheckpointAt = now;
       }
-    }
-    if (prepared) {
-      if (!audioEl.seeking) followPrepared(audioActivelyPlaying && !audioEl.paused);
-      return;
     }
     if (mapped?.segment && !audioEl.seeking) {
       const narrated = showNarration();

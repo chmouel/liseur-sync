@@ -135,7 +135,6 @@ const (
 	gateSync                               // bearer, scope sync
 	gateInsights                           // bearer, scope read-insights
 	gateLibraryRead                        // bearer, scope library-read
-	gatePreparation                        // bearer, library-read and library-manage
 	gateLibraryManage                      // bearer, scope library-manage
 	gateLibraryUpload                      // bearer, scope library-upload
 	gateLibraryDelete                      // bearer, scope library-delete
@@ -235,12 +234,6 @@ var registeredRouteGates = map[string]routeGate{
 	"GET /v1/books/{id}/cover":                                         gateLibraryRead,
 	"HEAD /v1/books/{id}/cover":                                        gateLibraryRead,
 	"GET /v1/books/{id}/series":                                        gateLibraryRead,
-	"GET /v1/books/{id}/audio/alignments":                              gateLibraryRead,
-	"POST /v1/books/{id}/audio/alignments":                             gatePreparation,
-	"GET /v1/books/{id}/audio/alignments/{job}":                        gateLibraryRead,
-	"GET /v1/books/{id}/audio/alignments/{job}/result":                 gateLibraryRead,
-	"DELETE /v1/books/{id}/audio/alignments/{job}":                     gatePreparation,
-	"POST /v1/books/{id}/audio/activity":                               gateResolveBoth,
 	"GET /v1/books/{id}/audio/info":                                    gateLibraryRead,
 	"POST /v1/books/{id}/audio/ticket":                                 gateLibraryRead,
 	"POST /v1/books/{id}/audio/locate":                                 gateLibraryRead,
@@ -402,7 +395,6 @@ func TestScopeMatrixCoversEveryRegisteredRoute(t *testing.T) {
 	libraryReadOnly := mint(store.ScopeLibraryRead)
 	both := mint(store.ScopeLibraryRead, store.ScopeSync)
 	libraryManageOnly := mint(store.ScopeLibraryManage)
-	prepare := mint(store.ScopeLibraryRead, store.ScopeLibraryManage)
 	libraryUploadOnly := mint(store.ScopeLibraryUpload)
 	libraryDeleteOnly := mint(store.ScopeLibraryDelete)
 
@@ -491,18 +483,6 @@ func TestScopeMatrixCoversEveryRegisteredRoute(t *testing.T) {
 				}
 				if got := bearer(method, path, libraryReadOnly); got == http.StatusUnauthorized || got == http.StatusForbidden {
 					t.Errorf("library-read token on a library-read route: %d, should have passed the gate", got)
-				}
-			case gatePreparation:
-				if got := bearer(method, path, ""); got != http.StatusUnauthorized {
-					t.Errorf("no token: %d, want 401", got)
-				}
-				for _, token := range []string{libraryReadOnly, libraryManageOnly} {
-					if got := bearer(method, path, token); got != http.StatusForbidden {
-						t.Errorf("single scope: %d, want 403", got)
-					}
-				}
-				if got := bearer(method, path, prepare); got == http.StatusForbidden || got == http.StatusUnauthorized {
-					t.Errorf("both scopes rejected: %d", got)
 				}
 			case gateLibraryManage:
 				if got := bearer(method, path, ""); got != http.StatusUnauthorized {
