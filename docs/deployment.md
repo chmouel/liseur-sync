@@ -993,8 +993,10 @@ links; already imported history stays.
 
 On the book page, pair a local M4B or link an Audiobookshelf recording.
 Choose **Generate transcript** to align the EPUB with a single M4B.
-You can close the page while it runs. If you already have a
-`.transcribe` file, choose **Upload transcript** (128 MiB limit).
+You can close the page while it runs. To use an existing transcript,
+choose **Upload transcript** and select a `.transcribe` file or its
+Zstandard-compressed `.zst` version. The 128 MiB limit applies before
+and after decompression.
 
 Local timings are shared. To change them, you need access to both
 folders and either admin rights or uploads enabled in both folders.

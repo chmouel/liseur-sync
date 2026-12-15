@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/content"
 	"github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/klauspost/compress/zstd"
 )
 
 // A failed lookup or write must not discard a completed job. Keep database
@@ -79,18 +81,35 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, a stor
 		}
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 128<<20)
+	const maxBytes = 128 << 20
+	const chooseFile = "Choose a .transcribe or .zst file."
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	parts, err := r.MultipartReader()
 	if err != nil {
-		fail("Choose a .transcribe file.")
+		fail(chooseFile)
 		return
 	}
 	file, err := parts.NextPart()
-	if err != nil || file.FormName() != "file" || !strings.HasSuffix(file.FileName(), ".transcribe") {
-		fail("Choose a .transcribe file.")
+	if err != nil || file.FormName() != "file" {
+		fail(chooseFile)
 		return
 	}
-	n, err := s.importTranscript(ctx, t, file)
+	var transcript io.Reader = file
+	switch strings.ToLower(path.Ext(file.FileName())) {
+	case ".transcribe":
+	case ".zst":
+		decoder, err := zstd.NewReader(file, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(maxBytes))
+		if err != nil {
+			fail("Cannot open the compressed transcript.")
+			return
+		}
+		defer decoder.Close()
+		transcript = http.MaxBytesReader(w, decoder.IOReadCloser(), maxBytes)
+	default:
+		fail(chooseFile)
+		return
+	}
+	n, err := s.importTranscript(ctx, t, transcript)
 	if err != nil {
 		fail(err.Error())
 		return

@@ -149,10 +149,10 @@ templ transcriptForm(prefix, csrf, bookID, provider, generation string) {
 	if provider == "local" {
 		<p class="muted">Passage timings apply to everyone with access to this audiobook.</p>
 	} else {
-		<p class="muted">Choose the .transcribe file for this recording. Audiobookshelf only provides the duration for verification.</p>
+		<p class="muted">Choose the transcript for this recording. Audiobookshelf only provides the duration for verification.</p>
 	}
 	<form class="upload" method="post" enctype="multipart/form-data" action={ prefix + "books/" + bookID + "/transcript?provider=" + provider + "&generation=" + generation + "&csrf=" + csrf }>
-		<label>Transcript (.transcribe) <input type="file" name="file" accept=".transcribe" required/></label>
+		<label>Transcript (.transcribe or .zst) <input type="file" name="file" accept=".transcribe,.zst" required/></label>
 		<button class="btn" type="submit">Upload transcript</button>
 	</form>
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/audiomap"
 	"github.com/chmouel/liseur-sync/internal/store"
 	"github.com/chmouel/liseur-sync/internal/webui"
+	"github.com/klauspost/compress/zstd"
 )
 
 // seedAudiobook pairs bookID with an audiobook in a second folder only
@@ -220,11 +221,13 @@ func TestBookTranscriptUpload(t *testing.T) {
 	}
 	csrf := csrfOnLibrary(t, f)
 	target := "local"
+	filename := "book.transcribe"
+	var encoder *zstd.Encoder
 	upload := func(hash, quote string, omit ...string) string {
 		t.Helper()
 		var body bytes.Buffer
 		writer := multipart.NewWriter(&body)
-		file, err := writer.CreateFormFile("file", "book.transcribe")
+		file, err := writer.CreateFormFile("file", filename)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -234,7 +237,11 @@ func TestBookTranscriptUpload(t *testing.T) {
 		for _, field := range omit {
 			data = strings.Replace(data, field, "", 1)
 		}
-		if _, err := file.Write([]byte(data)); err != nil {
+		payload := []byte(data)
+		if encoder != nil {
+			payload = encoder.EncodeAll(payload, nil)
+		}
+		if _, err := file.Write(payload); err != nil {
 			t.Fatal(err)
 		}
 		if err := writer.Close(); err != nil {
@@ -288,6 +295,26 @@ func TestBookTranscriptUpload(t *testing.T) {
 		t.Fatal("missing player or transcript form")
 	}
 
+	if !strings.Contains(page, `accept=".transcribe,.zst"`) {
+		t.Fatal("compressed transcripts missing from file picker")
+	}
+	filename = "book.transcribe.zst"
+	if loc := upload(link.AudiobookSHA, "A title page"); !strings.Contains(loc, "problem=") {
+		t.Fatal("accepted uncompressed data as zstd", loc)
+	}
+	encoder, err = zstd.NewWriter(nil, zstd.WithEncoderConcurrency(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer encoder.Close()
+	if loc := upload(link.AudiobookSHA, "Wrong quote!"); !strings.Contains(loc, "problem=") {
+		t.Fatal("accepted mismatched compressed transcript", loc)
+	}
+	if loc := upload(link.AudiobookSHA, "A title page"); !strings.Contains(loc, "notice=") {
+		t.Fatal("compressed replacement failed", loc)
+	}
+
+	filename = "book.zst"
 	now := time.Now().UTC()
 	work, err := f.st.ResolveCatalogBookWork(ctx, "u1", id, store.Work{ID: "book-work", UserID: "u1", Title: "Book", CreatedAt: now}, nil, nil, true, now)
 	if err != nil {
