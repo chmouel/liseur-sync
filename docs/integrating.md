@@ -1438,14 +1438,19 @@ book's folder and the audiobook's folder):
   on each request that the originating token is unrevoked and folder
   grants remain active.
 - `POST /v1/books/{id}/audio/locate` maps bi-directionally between an
-  `audio_time` and a Readium `locator` / `progression`. Passing
-  `{"audio_time": 420.5, "refine_stt": true}` slices the 10 seconds of
-  audio leading up to `audio_time` (`[max(seg.a0, t - 10s), t]`), runs
-  stateless Whisper STT when configured, and matches the spoken words
-  against the mapped EPUB chapter XHTML to return the exact sentence
-  highlight (`stt_matched: true`), falling back cleanly to chapter
-  interpolation (`stt_matched: false`) when disabled, rate-limited, or
-  ambiguous.
+  `audio_time` and a Readium `locator` / `progression`. For `audio_time`
+  and reverse requests carrying a `locator`, it checks verified cached
+  sentence alignments first (returning the exact sentence highlight with
+  `stt_matched: true` and an empty `transcript` for `audio_time`, even
+  when `refine_stt` is omitted); `progression`-only requests use chapter
+  interpolation. Only when no cached alignment matches and
+  `{"audio_time": 420.5, "refine_stt": true}` is passed while live
+  Whisper STT fallback is enabled (configured and no progressive
+  alignment window worker is online) does it slice
+  `[max(seg.a0, t - 10s), t]`, transcribe the spoken words, and match
+  them against the mapped EPUB chapter XHTML (`stt_matched: true`),
+  falling back cleanly to chapter interpolation (`stt_matched: false`)
+  when disabled, rate-limited, or ambiguous.
 
 A token with `library-upload` can add an audiobook to a book that has
 none: `POST /v1/books/{id}/audiobook` with the `.m4b` in a multipart

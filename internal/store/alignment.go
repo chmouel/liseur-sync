@@ -167,9 +167,14 @@ func (q *AlignmentQueue) SubmitWithHit(ctx context.Context, id string, s Alignme
 		return empty, e
 	}
 	// Each lane has its own ceiling: readers moving through a book must not
-	// deny the full preparation they are reading against, and passive windows
-	// must not grow without bound. A cached window still lands.
-	if hit == nil && (durable >= 8 || s.priority() > 0 && windows >= 8) || s.Window == nil && mine > 0 {
+	// deny the full preparation they are reading against, full preparations
+	// must not block the window lane, and passive windows must not grow
+	// without bound. A cached window still lands.
+	if s.Window == nil {
+		if durable >= 8 || mine > 0 {
+			return empty, ErrQueueFull
+		}
+	} else if hit == nil && windows >= 8 {
 		return empty, ErrQueueFull
 	}
 	now := time.Now().UnixMilli()

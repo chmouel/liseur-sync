@@ -246,6 +246,21 @@ func testAlignmentQueueAdmission(t *testing.T, open OpenFunc) {
 	if _, err = q.Submit(ctx, "durable-9", full); !errors.Is(err, store.ErrQueueFull) {
 		t.Fatalf("durable lane unbounded: %v", err)
 	}
+
+	// Saturating the durable lane with 8 distinct users must never block an
+	// uncached window in the separate window lane, while still rejecting a
+	// 9th full preparation.
+	for _, id := range []string{"manual-old", "manual-0", "manual-1", "manual-2", "manual-3", "manual-4", "manual-5", "manual-6"} {
+		if err = q.Cancel(ctx, id, u.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = q.Submit(ctx, "window-while-durable-full", window(u.ID, 120000, false)); err != nil {
+		t.Fatalf("full durable lane denied an uncached window: %v", err)
+	}
+	if _, err = q.Submit(ctx, "durable-still-full", full); !errors.Is(err, store.ErrQueueFull) {
+		t.Fatalf("durable lane allowed a 9th preparation: %v", err)
+	}
 }
 
 // A lease claimed before a grant change must not survive it: re-granting

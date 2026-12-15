@@ -1039,9 +1039,11 @@ server. Older workers only claim full preparations.
 Each worker processes one request at a time. Manual matches have priority
 over automatic matches and then full preparations. A running preparation
 can take hours and finishes before the next request starts. The queue
-allows one active full preparation per reader and eight active jobs total.
-The server accepts at most 32 GiB of audio, 100 hours, 4,096 tracks,
-16 MiB of normalized EPUB text and 250,000 sentences. The worker holds
+allows one active full preparation per reader and eight active jobs per
+lane (eight full preparations and eight window matches). The server
+accepts a single-file local M4B of at most 32 GiB and 100 hours, and an
+EPUB with at most 4,096 spine documents, 16 MiB of normalized text and
+250,000 sentences. The worker holds
 one compressed track at a time in a temporary filesystem, 4 GiB by
 default. Set `ALIGNMENT_SCRATCH_SIZE` to fit the largest track and allow
 enough host memory for that track, the model and the transcript. A

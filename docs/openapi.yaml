@@ -3931,13 +3931,23 @@ paths:
       security: [{ deviceToken: [] }]  # requires library-read scope
       description: |
         Translates between an audio timestamp (`audio_time` → `locator`) and
-        a book position (`locator` or `progression` → `audio_time`). When
-        `refine_stt: true` is passed with `audio_time` and Whisper STT is
-        configured, slices `[max(seg.a0, t - 10s), t]` from the local `.m4b`,
-        transcribes the spoken passage, and matches it unambiguously within
-        the mapped EPUB spine document to return the exact sentence highlight;
-        falls back to chapter interpolation with `stt_matched: false` when
-        disabled, rate-limited, or ambiguous.
+        a book position (`locator` or `progression` → `audio_time`).
+
+        For `audio_time` → `locator`, the server first checks verified cached
+        sentence alignments (from full preparations or progressive windows)
+        even when `refine_stt` is omitted or `false`, returning the exact
+        sentence highlight with `stt_matched: true` and an empty `transcript`.
+        Only when no cached alignment matches and `refine_stt: true` is passed
+        while live speech-to-text fallback is enabled (configured and no
+        progressive alignment window worker is online) does it slice
+        `[max(seg.a0, t - 10s), t]` from the local `.m4b`, transcribe the
+        spoken passage, and match it unambiguously within the mapped EPUB
+        spine document (`stt_matched: true`, with `transcript`). Otherwise it
+        falls back to chapter interpolation with `stt_matched: false`.
+
+        For `locator` → `audio_time`, verified cached sentence alignments are
+        also checked first to refine `audio_time` to the matched sentence
+        start before falling back to chapter/text interpolation.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -3948,7 +3958,10 @@ paths:
               type: object
               properties:
                 audio_time: { type: number, minimum: 0 }
-                refine_stt: { type: boolean, default: false }
+                refine_stt:
+                  type: boolean
+                  default: false
+                  description: Fallback-only flag to request live speech-to-text refinement on `audio_time` when no cached alignment matches and live STT is enabled (ignored when a cached alignment matches or when a progressive alignment window worker is online)
                 progression: { type: number, minimum: 0, maximum: 1 }
                 locator: { type: object }
       responses:
@@ -3967,8 +3980,12 @@ paths:
                   progression: { type: number }
                   locator: { type: object }
                   segment: { type: object }
-                  stt_matched: { type: boolean }
-                  transcript: { type: string }
+                  stt_matched:
+                    type: boolean
+                    description: "`true` when `audio_to_book` matched a verified cached sentence alignment or live STT fallback; `false` for chapter interpolation"
+                  transcript:
+                    type: string
+                    description: Live STT transcript when fallback transcription matched; empty for cached alignment matches and chapter interpolation
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
