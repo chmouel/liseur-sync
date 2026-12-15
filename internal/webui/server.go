@@ -36,6 +36,7 @@ func staticContent() fs.FS {
 
 // Server is the web UI handler set.
 type Server struct {
+	jobs            *transcriptionJobs
 	Audiobookshelf  Audiobookshelf
 	AudiobookRunner *audiobookshelf.Runner
 	St              store.Store
@@ -380,6 +381,9 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("POST /ui/books/{id}/spotify/preview", sec(s.requireAuth(s.handleBookSpotifyPreview)))
 	mux.Handle("POST /ui/books/{id}/spotify/apply", sec(s.requireAuth(s.handleBookSpotifyApply)))
 	mux.Handle("POST /ui/books/{id}/reading-status", sec(s.requireAuth(s.handleBookReadingStatus)))
+	mux.Handle("POST /ui/books/{id}/generate", sec(s.requireAuth(s.handleGenerate)))
+	mux.Handle("GET /ui/books/{id}/generate", sec(s.requireAuth(s.handleGenerationStatus)))
+	mux.Handle("POST /ui/admin/transcribe", sec(s.requireAdminAction("transcribe.save", s.handleSaveTranscribe)))
 	mux.Handle("POST /ui/books/{id}/transcript", sec(s.requireAuth(s.handleTranscript)))
 	mux.Handle("POST /ui/books/{id}/audiobook", sec(s.requireAuth(s.handleBookAudiobookUpload)))
 	// Deleting (ADR-0024). A work is the reader's own, so it is

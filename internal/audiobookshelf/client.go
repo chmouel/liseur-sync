@@ -143,24 +143,26 @@ type Chapter = m4b.Chapter
 
 // Item is one library item with what mapping and matching need.
 type Item struct {
-	ID        string
-	MediaType string
-	Title     string
-	Subtitle  string
-	Authors   []string
-	Narrators []string
-	Language  string
-	Duration  float64
-	Chapters  []Chapter
+	AudioFiles []AudioFile `json:"-"`
+	ID         string
+	MediaType  string
+	Title      string
+	Subtitle   string
+	Authors    []string
+	Narrators  []string
+	Language   string
+	Duration   float64
+	Chapters   []Chapter
 }
 
 type itemWire struct {
 	ID        string `json:"id"`
 	MediaType string `json:"mediaType"`
 	Media     struct {
-		Duration float64   `json:"duration"`
-		Chapters []Chapter `json:"chapters"`
-		Metadata struct {
+		AudioFiles []AudioFile `json:"audioFiles"`
+		Duration   float64     `json:"duration"`
+		Chapters   []Chapter   `json:"chapters"`
+		Metadata   struct {
 			Title        string   `json:"title"`
 			Subtitle     string   `json:"subtitle"`
 			AuthorName   string   `json:"authorName"`
@@ -176,7 +178,8 @@ type itemWire struct {
 
 func (w itemWire) item() Item {
 	it := Item{
-		ID: w.ID, MediaType: w.MediaType,
+		AudioFiles: w.Media.AudioFiles,
+		ID:         w.ID, MediaType: w.MediaType,
 		Title: w.Media.Metadata.Title, Subtitle: w.Media.Metadata.Subtitle,
 		Language: strings.TrimSpace(w.Media.Metadata.Language),
 		Duration: w.Media.Duration, Chapters: w.Media.Chapters,
@@ -505,4 +508,37 @@ func firstLine(s string) string {
 		return "(empty body)"
 	}
 	return s
+}
+
+type AudioFile struct {
+	Ino      string `json:"ino"`
+	Metadata struct {
+		Path  string  `json:"path"`
+		Size  int64   `json:"size"`
+		Mtime float64 `json:"mtimeMs"`
+	} `json:"metadata"`
+}
+
+// StreamAudio uses the caller's transfer deadline instead of the short metadata timeout.
+func (c *Client) StreamAudio(ctx context.Context, itemID, ino string) (io.ReadCloser, error) {
+	if ino == "" || itemID == "" {
+		return nil, ErrNotFound
+	}
+	endpoint := c.baseURL + "/api/items/" + url.PathEscape(itemID) + "/file/" + url.PathEscape(ino) + "/download"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	client := *c.http
+	client.Timeout = 0
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, errors.New("audio transfer from Audiobookshelf failed")
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("download from Audiobookshelf returned HTTP %d", resp.StatusCode)
+	}
+	return resp.Body, nil
 }

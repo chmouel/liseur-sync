@@ -34,12 +34,31 @@ x-app: &app
   # scripts/install.sh fetch this file alone, so there is no build
   # context there to fall back to either.
   pull_policy: always
-  command: ["serve"]
+  command: ["serve", "-config", "/data/liseur-sync.toml"]
   restart: unless-stopped
   ports:
     - "127.0.0.1:8585:8585"
 
 services:
+  # Use the same library paths here and in the active app below.
+  liseur-transcribe:
+    image: ghcr.io/chmouel/liseur-transcribe:latest
+    pull_policy: always
+    restart: unless-stopped
+    user: "0:65532"
+    command: ["serve", "--engine", "parakeet", "--threads", "${LISEUR_TRANSCRIBE_THREADS:-2}", "--socket", "/run/liseur/liseur-transcribe.sock"]
+    environment:
+      LISEUR_SETUP_PARAKEET: "${LISEUR_SETUP_PARAKEET:-1}"
+      LISEUR_PARAKEET_MODEL_DIR: "${LISEUR_PARAKEET_MODEL_DIR:+/data/cache/liseur-transcribe}"
+      OPENBLAS_NUM_THREADS: "1"
+    volumes:
+      - transcribe-data:/data
+      # A supplied host directory replaces the cache with a read-only model.
+      - ${LISEUR_PARAKEET_MODEL_DIR:-transcribe-models}:/data/cache/liseur-transcribe${LISEUR_PARAKEET_MODEL_DIR:+:ro}
+      - transcribe-socket:/run/liseur
+      # - /srv/books:/books:ro
+      # - /srv/audiobooks:/audiobooks:ro
+
   app-sqlite:
     <<: *app
     profiles: ["sqlite"]
@@ -48,10 +67,14 @@ services:
       LISEUR_DATABASE_DRIVER: sqlite
       LISEUR_DATABASE_URL: /data/liseur-sync.db
       LISEUR_CACHE_DIR: /data/cache
+      XDG_RUNTIME_DIR: /run/liseur
+      # LISEUR_TRANSCRIBE_URL: http://192.168.1.20:8765
       # LISEUR_FOLDER_ROOTS: /books
     volumes:
       - sqlite-data:/data
+      - transcribe-socket:/run/liseur:ro
       # - /srv/books:/books
+      # - /srv/audiobooks:/audiobooks:ro
     depends_on:
       sqlite-init:
         condition: service_completed_successfully
@@ -90,10 +113,14 @@ services:
       LISEUR_DATABASE_DRIVER: postgres
       LISEUR_DATABASE_URL: postgres://liseur:${POSTGRES_PASSWORD}@postgres:5432/liseur_sync
       LISEUR_CACHE_DIR: /data/cache
+      XDG_RUNTIME_DIR: /run/liseur
+      # LISEUR_TRANSCRIBE_URL: http://192.168.1.20:8765
       # LISEUR_FOLDER_ROOTS: /books
     volumes:
       - content-data:/data
+      - transcribe-socket:/run/liseur:ro
       # - /srv/books:/books
+      # - /srv/audiobooks:/audiobooks:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -108,13 +135,17 @@ services:
       LISEUR_DATABASE_DRIVER: postgres
       LISEUR_DATABASE_URL: ${LISEUR_DATABASE_URL:-}
       LISEUR_CACHE_DIR: /data/cache
+      XDG_RUNTIME_DIR: /run/liseur
+      # LISEUR_TRANSCRIBE_URL: http://192.168.1.20:8765
       # LISEUR_FOLDER_ROOTS: /books
       # Reverse proxy on the docker host reaches the app via the bridge
       # gateway; trust X-Forwarded-Proto from the stack's subnet.
       LISEUR_TRUSTED_PROXIES: ${LISEUR_DOCKER_SUBNET:-172.29.0.0/16}
     volumes:
       - content-data:/data
+      - transcribe-socket:/run/liseur:ro
       # - /srv/books:/books
+      # - /srv/audiobooks:/audiobooks:ro
     depends_on:
       content-init:
         condition: service_completed_successfully
@@ -130,6 +161,9 @@ services:
       - content-data:/data
 
 volumes:
+  transcribe-data:
+  transcribe-models:
+  transcribe-socket:
   sqlite-data:
   pg-data:
   content-data:

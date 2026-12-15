@@ -3,7 +3,9 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,23 +18,45 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
-func (s *Server) canMapLocal(ctx context.Context, user string, book store.CatalogBook, ab store.CatalogAudiobook, admin bool) bool {
+// A failed lookup or write must not discard a completed job. Keep database
+// details out of both the upload response and the background status.
+type transcriptStorageError struct{ cause error }
+
+func (e *transcriptStorageError) Error() string {
+	return "transcript storage unavailable, try again later"
+}
+func (e *transcriptStorageError) Unwrap() error { return e.cause }
+
+func transcriptStoreError(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return store.ErrNotFound
+	}
+	if errors.Is(err, store.ErrConflict) {
+		return errors.New("the pairing changed, reload the book and try again")
+	}
+	return &transcriptStorageError{cause: err}
+}
+
+func (s *Server) checkLocalMapping(ctx context.Context, user string, book store.CatalogBook, ab store.CatalogAudiobook, admin bool) error {
 	if !bookReadable(book) || ab.Status != store.BookActive {
-		return false
+		return store.ErrNotFound
 	}
 	if admin {
-		return true
+		return nil
 	}
 	for _, id := range []string{book.FolderID, ab.FolderID} {
 		folder, err := s.St.FolderByID(ctx, user, id)
-		if err != nil || !folder.AcceptsUploads {
-			return false
+		if err != nil {
+			return transcriptStoreError(err)
+		}
+		if !folder.AcceptsUploads {
+			return store.ErrNotFound
 		}
 		if book.FolderID == ab.FolderID {
 			break
 		}
 	}
-	return true
+	return nil
 }
 
 func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User) {
@@ -46,41 +70,13 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, a stor
 		fail("The form expired. Reload the page.")
 		return
 	}
-	book, err := s.St.CatalogBookByID(ctx, u.ID, id)
-	if err != nil || !bookReadable(book) {
-		http.NotFound(w, r)
-		return
-	}
-	var duration float64
-	var digest string
-	var local store.BookAudiobook
-	var remote *store.AudiobookLink
-	switch provider {
-	case "local":
-		link, ab, e := s.St.BookAudiobookByBookID(ctx, u.ID, id)
-		if e != nil || !s.canMapLocal(ctx, u.ID, book, ab, isAdmin(r)) || link.MappingKey != audiomap.CatalogMappingKey(book, ab) || link.EditionSHA != book.ContentSHA256 || link.AudiobookSHA != ab.ContentSHA256 || ab.ContentSHA256 == "" {
+	t, err := s.transcriptTarget(ctx, u, isAdmin(r), id, provider, q.Get("generation"))
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
 			http.NotFound(w, r)
-			return
+		} else {
+			fail(err.Error())
 		}
-		local, duration, digest = link, ab.DurationSeconds, ab.ContentSHA256
-	case "audiobookshelf":
-		if !s.audiobookAccess(u) {
-			http.NotFound(w, r)
-			return
-		}
-		row, e := s.Audiobookshelf.BookView(ctx, u.ID, id)
-		if e != nil || row == nil || row.Link == nil || row.AudioMissing || row.Link.State == store.AudiobookLinkSuspended {
-			fail("Audiobookshelf recording unavailable.")
-			return
-		}
-		link := row.Link
-		if link.BookID != id || link.ItemID != row.Item.ID || link.Generation != q.Get("generation") || link.EditionSHA != book.ContentSHA256 || link.MappingKey != audiobookshelf.ChaptersKey(book.ContentSHA256, row.Item.Chapters, row.Item.Duration, link.ConfirmedLinear) {
-			fail("The Audiobookshelf link changed. Reload the page.")
-			return
-		}
-		remote, duration = link, row.Item.Duration
-	default:
-		http.NotFound(w, r)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 128<<20)
@@ -94,41 +90,111 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, a stor
 		fail("Choose a .transcribe file.")
 		return
 	}
-	f, size, err := content.NewFiles(s.St).OpenBook(ctx, book)
-	if err != nil {
-		fail("Cannot open the EPUB.")
-		return
-	}
-	defer f.Close()
-	pub, err := epub.OpenPublication(ctx, f, size, s.Cfg.EPUBLimits())
-	if err != nil {
-		fail("Cannot read the EPUB.")
-		return
-	}
-	defer pub.Close()
-	m, err := audiomap.ReadTranscript(ctx, file, pub, book.ContentSHA256, digest, duration)
+	n, err := s.importTranscript(ctx, t, file)
 	if err != nil {
 		fail(err.Error())
 		return
 	}
+	s.uploadDone(w, r, back, fmt.Sprintf("Synced %d passages.", n), "")
+}
+
+type transcriptTarget struct {
+	userID string
+	admin  bool
+	book   store.CatalogBook
+	local  store.BookAudiobook
+	audio  store.CatalogAudiobook
+	remote *store.AudiobookLink
+	item   audiobookshelf.Item
+}
+
+var errShelfOffline = errors.New("cannot reach Audiobookshelf")
+
+func (s *Server) transcriptTarget(ctx context.Context, u *store.User, admin bool, id, provider, generation string) (transcriptTarget, error) {
+	t := transcriptTarget{userID: u.ID, admin: admin}
+	book, err := s.St.CatalogBookByID(ctx, u.ID, id)
+	if err != nil {
+		return t, transcriptStoreError(err)
+	}
+	if !bookReadable(book) {
+		return t, store.ErrNotFound
+	}
+	t.book = book
+	switch provider {
+	case "local":
+		link, ab, e := s.St.BookAudiobookByBookID(ctx, u.ID, id)
+		if e != nil {
+			return t, transcriptStoreError(e)
+		}
+		if err := s.checkLocalMapping(ctx, u.ID, book, ab, admin); err != nil {
+			return t, err
+		}
+		if link.MappingKey != audiomap.CatalogMappingKey(book, ab) || link.EditionSHA != book.ContentSHA256 || link.AudiobookSHA != ab.ContentSHA256 || ab.ContentSHA256 == "" {
+			return t, store.ErrNotFound
+		}
+		t.local, t.audio = link, ab
+	case "audiobookshelf":
+		if !s.audiobookAccess(u) {
+			return t, store.ErrNotFound
+		}
+		row, e := s.Audiobookshelf.BookView(ctx, u.ID, id)
+		if e != nil && !errors.Is(e, store.ErrNotFound) {
+			return t, errShelfOffline
+		}
+		if e != nil || row == nil || row.Link == nil || row.AudioMissing || row.Link.State == store.AudiobookLinkSuspended {
+			return t, errors.New("recording unavailable on Audiobookshelf")
+		}
+		link := row.Link
+		if link.BookID != id || link.ItemID != row.Item.ID || link.Generation != generation || link.EditionSHA != book.ContentSHA256 || link.MappingKey != audiobookshelf.ChaptersKey(book.ContentSHA256, row.Item.Chapters, row.Item.Duration, link.ConfirmedLinear) {
+			return t, errors.New("the Audiobookshelf link changed, reload the page")
+		}
+		t.remote, t.item = link, row.Item
+	default:
+		return t, store.ErrNotFound
+	}
+	return t, nil
+}
+
+func (s *Server) importTranscript(ctx context.Context, t transcriptTarget, file io.Reader) (int, error) {
+	book, local, remote := t.book, t.local, t.remote
+	duration, digest := t.audio.DurationSeconds, t.audio.ContentSHA256
+	if remote != nil {
+		duration = t.item.Duration
+	}
+	f, size, err := content.NewFiles(s.St).OpenBook(ctx, book)
+	if err != nil {
+		if errors.Is(err, content.ErrRootMissing) {
+			return 0, &transcriptStorageError{cause: err}
+		}
+		return 0, errors.New("cannot open the EPUB")
+	}
+	defer f.Close()
+	pub, err := epub.OpenPublication(ctx, f, size, s.Cfg.EPUBLimits())
+	if err != nil {
+		return 0, errors.New("cannot read the EPUB")
+	}
+	defer pub.Close()
+	m, err := audiomap.ReadTranscript(ctx, file, pub, book.ContentSHA256, digest, duration)
+	if err != nil {
+		return 0, err
+	}
 	data, err := json.Marshal(m)
 	if err == nil {
 		if remote == nil {
-			err = s.St.SetBookAudiobookTranscript(ctx, u.ID, isAdmin(r), local, data, time.Now())
+			err = s.St.SetBookAudiobookTranscript(ctx, t.userID, t.admin, local, data, time.Now())
 		} else {
 			link := *remote
 			link.Mapping = data
 			if link.State == store.AudiobookLinkActive {
-				err = s.St.AdjustAudiobookMapping(ctx, u.ID, link)
+				err = s.St.AdjustAudiobookMapping(ctx, t.userID, link)
 			} else {
 				link.State = store.AudiobookLinkActive
-				err = s.St.UpdateAudiobookLink(ctx, u.ID, link)
+				err = s.St.UpdateAudiobookLink(ctx, t.userID, link)
 			}
 		}
 	}
 	if err != nil {
-		fail("Could not save the transcript. Reload the book and try again.")
-		return
+		return 0, transcriptStoreError(err)
 	}
-	s.uploadDone(w, r, back, fmt.Sprintf("Synced %d passages.", len(m.Segments)), "")
+	return len(m.Segments), nil
 }

@@ -179,6 +179,17 @@ timeout = "20s"
 session_overlap = "10m"
 active_days = 30
 
+# Full-book alignment on demand. A blank URL discovers liseur-transcribe
+# on localhost or the Compose network. See Administration > Transcription.
+[transcribe]
+enabled = true
+url = ""
+socket = ""
+
+# [[transcribe.audiobookshelf_paths]]
+# from = "/media/audiobooks"  # path on Audiobookshelf
+# to = "/audiobooks"         # path on Sync
+
 # Speech-to-text pins a listening position to the sentence being read,
 # for native folder audiobooks and Audiobookshelf alike. Any
 # OpenAI-compatible transcription API works; a configured one receives

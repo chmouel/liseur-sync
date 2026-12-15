@@ -29,11 +29,12 @@ type AudiobookUploader interface {
 
 // BookAudioView is the audiobook paired with a book, as its page shows it.
 type BookAudioView struct {
-	Title     string
-	Narrators string
-	Duration  string
-	Seconds   float64
-	Chapters  []BookAudioChapter
+	Generation generationView
+	Title      string
+	Narrators  string
+	Duration   string
+	Seconds    float64
+	Chapters   []BookAudioChapter
 	// Playable is a pairing the API would stream positions across: the
 	// same gate as audio/info, so the player never offers what the
 	// endpoints behind it would refuse.
@@ -70,10 +71,11 @@ func (s *Server) bookAudio(ctx context.Context, viewerID string, book store.Cata
 		return nil
 	}
 	v := &BookAudioView{
-		CanMap:   s.canMapLocal(ctx, viewerID, book, ab, admin),
-		Title:    ab.Title,
-		Duration: audioDuration(ab.DurationSeconds),
-		Seconds:  ab.DurationSeconds,
+		Generation: s.generation(viewerID, book.ID, "local"),
+		CanMap:     s.checkLocalMapping(ctx, viewerID, book, ab, admin) == nil,
+		Title:      ab.Title,
+		Duration:   audioDuration(ab.DurationSeconds),
+		Seconds:    ab.DurationSeconds,
 	}
 	var narrators []string
 	_ = json.Unmarshal(ab.NarratorsJSON, &narrators)

@@ -18,6 +18,7 @@ import (
 
 // BookAudiobookshelfView is the Audiobookshelf tab state on a book's details page.
 type BookAudiobookshelfView struct {
+	Generation    generationView
 	BookID        string
 	Item          *audiobookshelf.ItemView
 	SearchQuery   string
@@ -93,6 +94,7 @@ func (s *Server) bookAudiobookshelfView(ctx context.Context, u *store.User, book
 		return nil
 	}
 	v := &BookAudiobookshelfView{
+		Generation:  s.generation(u.ID, book.ID, "audiobookshelf"),
 		BookID:      book.ID,
 		SearchQuery: s.defaultSpotifyQuery(ctx, u, book),
 	}

@@ -214,3 +214,19 @@ func SafeRelativePath(relative string) bool {
 	}
 	return true
 }
+
+// OpenMappedAudio opens a recording on a shared Audiobookshelf mount.
+func OpenMappedAudio(root, relative string, size int64) (*os.File, error) {
+	if !strings.EqualFold(path.Ext(relative), ".m4b") {
+		return nil, ErrUnsafePath
+	}
+	f, info, err := openUnderRoot(root, relative)
+	if err != nil {
+		return nil, err
+	}
+	if size > 0 && info.Size() != size {
+		f.Close()
+		return nil, ErrSourceChanged
+	}
+	return f, nil
+}

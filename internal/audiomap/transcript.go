@@ -41,7 +41,10 @@ func ReadTranscript(ctx context.Context, r io.Reader, pub *epub.Publication, edi
 	}
 	lines := bufio.NewScanner(r)
 	lines.Buffer(nil, 4<<20)
-	if !lines.Scan() || json.Unmarshal(lines.Bytes(), &h) != nil || h.Format != "liseur-transcribe" || h.Version != 1 || h.Alignment.Passages < 1 {
+	if !lines.Scan() && lines.Err() != nil {
+		return Mapping{}, lines.Err()
+	}
+	if json.Unmarshal(lines.Bytes(), &h) != nil || h.Format != "liseur-transcribe" || h.Version != 1 || h.Alignment.Passages < 1 {
 		return Mapping{}, errors.New("expected a liseur-transcribe v1 file")
 	}
 	if edition == "" || h.EPUB != edition {
@@ -120,7 +123,10 @@ func ReadTranscript(ctx context.Context, r io.Reader, pub *epub.Publication, edi
 			m.Segments = append(m.Segments, seg)
 		}
 	}
-	if lines.Err() != nil || len(m.Segments) != h.Alignment.Passages || cursor < h.Duration-1000 {
+	if lines.Err() != nil {
+		return Mapping{}, lines.Err()
+	}
+	if len(m.Segments) != h.Alignment.Passages || cursor < h.Duration-1000 {
 		return Mapping{}, errors.New("incomplete or oversized transcript")
 	}
 	return m, nil

@@ -991,24 +991,55 @@ links; already imported history stays.
 
 ## Audiobook transcripts
 
-Generate a `.transcribe` file with [liseur-transcribe](https://github.com/chmouel/liseur-transcribe)
-using the exact EPUB and recording. On the book page, attach the M4B or
-link the Audiobookshelf item first. In that recording’s tab, choose the
-file and select **Upload transcript**. The request limit is 128 MiB.
+On the book page, pair a local M4B or link an Audiobookshelf recording.
+Choose **Generate transcript** to align the EPUB with a single M4B.
+You can close the page while it runs. If you already have a
+`.transcribe` file, choose **Upload transcript** (128 MiB limit).
 
-Local timings apply to everyone with access to both files. Uploading or
-replacing them requires access to both folders and either admin rights or
-uploads enabled in both folders. The web reader highlights the passage as
-you listen, even when chapter names differ between editions.
+Local timings are shared. To change them, you need access to both
+folders and either admin rights or uploads enabled in both folders.
+Audiobookshelf timings belong to the linked account. Use the exact
+recording when uploading a transcript. Sync checks the duration within
+one second but cannot verify the remote audio hash.
 
-Audiobookshelf timings apply to the linked account. Choose the same
-recording you transcribed. Liseur Sync checks its duration within one
-second but cannot verify the remote audio hash. Keep listening in
-Audiobookshelf. Positions sync both ways on the usual schedule.
+### Transcription server
 
-Remove the alignment worker and its Compose override from any deployment
-that used them. The server no longer prepares or serves generated timings.
-Existing M4B links and reading positions remain in place.
+Compose starts [liseur-transcribe](https://github.com/chmouel/liseur-transcribe)
+by default. It downloads Parakeet once into the `transcribe-models` volume.
+In `.env`, set `LISEUR_SETUP_PARAKEET=0` to skip downloads or
+`LISEUR_PARAKEET_MODEL_DIR=/srv/models/parakeet` to mount your own model
+read-only. `LISEUR_TRANSCRIBE_THREADS` defaults to 2.
+
+To use another server, open **Transcription** in the admin settings.
+Save the server URL and restart Sync. Add `--scale liseur-transcribe=0` to
+`docker compose up` to skip the bundled service. Keep the server on a
+trusted network. It has no authentication or TLS.
+
+| `[transcribe]` setting | Environment variable | Default |
+|---|---|---|
+| `enabled` | `LISEUR_TRANSCRIBE_ENABLED` | `true` |
+| `url` | `LISEUR_TRANSCRIBE_URL` | localhost, then `liseur-transcribe`, on port 8765 |
+| `socket` | `LISEUR_TRANSCRIBE_SOCKET` | `$XDG_RUNTIME_DIR/liseur-transcribe.sock` or `~/.local/share/liseur-transcribe.sock` |
+| `audiobookshelf_paths` | `LISEUR_TRANSCRIBE_AUDIOBOOKSHELF_PATHS` | No mappings |
+
+Mount the library at the same path in both containers to avoid uploads.
+Sync streams the files over HTTP if the server is remote, the port is
+forwarded or the files are inaccessible.
+
+### Audiobookshelf recordings
+
+For shared files, enter one folder mapping per line in the admin form,
+for example `/media/audio => /audiobooks`. The left side is the folder
+on Audiobookshelf and the right side is its location on Sync.
+
+**Automatic** uses the most specific mapping and falls back to streaming.
+**Local file** takes an absolute path under a mapped folder. Admins can
+also use other paths. **Stream from Audiobookshelf** requires download
+permission. Sync keeps the API key and streams the audio without saving
+a copy.
+
+If you used the old alignment worker, remove it and its Compose override.
+Existing M4B links and reading positions stay intact.
 
 ## Speech-to-text for audiobooks
 

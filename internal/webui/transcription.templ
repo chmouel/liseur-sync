@@ -1,0 +1,84 @@
+package webui
+
+templ generationStatus(prefix, book, provider string, v generationView) {
+	<p role="status" hx-get={ prefix + "books/" + book + "/generate?provider=" + provider } hx-trigger="every 3s" hx-swap="outerHTML">
+		{ v.Message }
+	</p>
+}
+
+templ generateTranscript(prefix, csrf, book, provider, generation string, passages int, v generationView) {
+	if v.Running {
+		@generationStatus(prefix, book, provider, v)
+	} else {
+		if v.Message != "" {
+			<p role="status">{ v.Message }</p>
+		}
+		if v.Enabled {
+			<form method="post" action={ prefix + "books/" + book + "/generate" }>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<input type="hidden" name="provider" value={ provider }/>
+				<input type="hidden" name="generation" value={ generation }/>
+				if provider == "audiobookshelf" {
+					<label>Recording source
+						<select name="source">
+							<option value="auto">Automatic (shared file or stream)</option>
+							<option value="file">Local file</option>
+							<option value="stream">Stream from Audiobookshelf</option>
+						</select>
+					</label>
+					<label>Path for local file
+						<input type="text" name="path" placeholder="/audiobooks/Book.m4b"/>
+					</label>
+				}
+				<p class="muted">Liseur Transcribe will read the full EPUB and M4B.</p>
+				if passages > 0 {
+					<button class="btn" type="submit">Generate replacement transcript</button>
+				} else {
+					<button class="btn" type="submit">Generate transcript</button>
+				}
+			</form>
+		}
+	}
+}
+
+templ adminTranscribe(prefix, csrf string, v transcribeAdminView, flash Flash) {
+	<h2>Transcription</h2>
+	<p>Generate passage timings for a paired M4B or an Audiobookshelf recording from the book page.</p>
+	@adminFlash(flash)
+	<section class="card">
+		<h3>Connection</h3>
+		<p>{ v.Status }</p>
+		if v.Restart {
+			<p>Restart liseur-sync to apply the saved settings.</p>
+		}
+		if v.ReadOnly != "" {
+			<p class="muted">{ v.ReadOnly }</p>
+		} else {
+			<form method="post" action={ prefix + "admin/transcribe" }>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<label class="check">
+					<input type="checkbox" name="enabled" checked?={ v.Config.Enabled }/>
+					Enable full-book transcription
+				</label>
+				<label>Server URL
+					<input type="url" name="url" value={ v.Config.URL } placeholder="http://192.168.1.20:8765"/>
+				</label>
+				<p class="muted">Leave blank to discover localhost or the Compose service on port 8765. Use a trusted network.</p>
+				<label>Unix socket
+					<input type="text" name="socket" value={ v.Config.Socket } placeholder="Automatic"/>
+				</label>
+				<label>Audiobookshelf folder mappings
+					<textarea name="paths" rows="3" placeholder="/books => /audiobooks">{ v.Config.MappingText() }</textarea>
+				</label>
+				<p class="muted">Enter one Audiobookshelf folder and its location on Sync per line, separated by =&gt;. Unmapped recordings stream from Audiobookshelf.</p>
+				<label>Your password
+					<input name="admin_password" type="password" required autocomplete="current-password"/>
+				</label>
+				<div class="form-actions">
+					<button type="submit" name="action" value="test">Test connection</button>
+					<button type="submit" class="primary">Save</button>
+				</div>
+			</form>
+		}
+	</section>
+}

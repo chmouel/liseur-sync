@@ -290,6 +290,9 @@ func cmdServe(args []string) error {
 	apiSrv.Spotify = uiServer.SpotifyService
 	bgCtx, bgStop := context.WithCancel(context.Background())
 	defer bgStop()
+	if err := uiServer.StartTranscription(bgCtx, cache.Root()); err != nil {
+		return fmt.Errorf("start transcription: %w", err)
+	}
 	mux := apiSrv.Handler()
 	materializerDone := make(chan struct{})
 	go func() {

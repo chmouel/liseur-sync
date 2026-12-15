@@ -216,6 +216,7 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 					{{ passages = len(item.Mapping.Segments) }}
 				}
 				@transcriptPanel(prefix, csrf, v.BookID, "audiobookshelf", link.Generation, passages, true)
+				@generateTranscript(prefix, csrf, v.BookID, "audiobookshelf", link.Generation, passages, v.Generation)
 			}
 			if link.State == store.AudiobookLinkNeedsMapping && !item.AudioMissing {
 				<div class="audiobook-confirm-bar">
@@ -436,6 +437,9 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 				</div>
 			</div>
 			@transcriptPanel(prefix, csrf, b.ID, "local", "", b.Audio.TranscriptPassages, b.Audio.CanMap)
+			if b.Audio.CanMap {
+				@generateTranscript(prefix, csrf, b.ID, "local", "", b.Audio.TranscriptPassages, b.Audio.Generation)
+			}
 			if b.Audio.Playable {
 				@audioPlayer(audioPlayerView{Inline: true, Src: prefix + "books/" + b.ID + "/audio", Seconds: b.Audio.Seconds, Chapters: b.Audio.Chapters})
 				<script type="module" src={ prefix + "static/book-audio.js" }></script>

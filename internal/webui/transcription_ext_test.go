@@ -1,0 +1,202 @@
+//go:build unix
+
+package webui_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
+	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/store"
+)
+
+type streamingShelf struct{ transcriptShelf }
+
+func (s streamingShelf) BookView(ctx context.Context, user, book string) (*audiobookshelf.ItemView, error) {
+	row, err := s.transcriptShelf.BookView(ctx, user, book)
+	track := audiobookshelf.AudioFile{Ino: "42"}
+	track.Metadata.Path = "/abs/moby.m4b"
+	track.Metadata.Size = 10
+	row.Item.AudioFiles = []audiobookshelf.AudioFile{track}
+	return row, err
+}
+
+type retryTranscriptStore struct {
+	store.Store
+	saves atomic.Int32
+}
+
+func (s *retryTranscriptStore) SetBookAudiobookTranscript(ctx context.Context, user string, admin bool, link store.BookAudiobook, data []byte, at time.Time) error {
+	if s.saves.Add(1) == 1 {
+		return errors.New("database is locked")
+	}
+	return s.Store.SetBookAudiobookTranscript(ctx, user, admin, link, data, at)
+}
+
+func TestGenerateTranscript(t *testing.T) {
+	for _, source := range []string{"local", "stream", "file", "auto", "revoked", "retry"} {
+		t.Run(source, func(t *testing.T) {
+			f := newBooksFixture(t)
+			ctx := t.Context()
+			id := f.addBook(t, "moby", browserTestEPUB(t))
+			seedAudiobook(t, f, id, false)
+			allowUploads(t, f)
+			if err := f.st.SetFolderUploads(ctx, "folder-audio", true, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			link, ab, err := f.st.BookAudiobookByBookID(ctx, "u1", id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			folder, err := f.st.FolderByID(ctx, "u1", ab.FolderID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(folder.RootPath, ab.RelativePath)
+			const recording = "audio data"
+			if err := os.WriteFile(path, []byte(recording), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, ab.MTime, ab.MTime); err != nil {
+				t.Fatal(err)
+			}
+			form := url.Values{"csrf": {csrfOnLibrary(t, f)}, "provider": {"local"}}
+			retry := &retryTranscriptStore{Store: f.st}
+			if source == "retry" {
+				f.ui.St = retry
+			}
+			if source != "local" && source != "revoked" && source != "retry" {
+				now := time.Now().UTC()
+				work, err := f.st.ResolveCatalogBookWork(ctx, "u1", id, store.Work{ID: "book-work", UserID: "u1", Title: "Book", CreatedAt: now}, nil, nil, true, now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				abs := store.AudiobookLink{PeerIdentity: "peer", ItemID: "recording", WorkID: work.WorkID, BookID: id, EditionSHA: link.EditionSHA, State: store.AudiobookLinkNeedsMapping, Source: "manual", MappingKey: audiobookshelf.ChaptersKey(link.EditionSHA, nil, 60, false)}
+				if err := f.st.CreateAudiobookLink(ctx, "u1", abs); err != nil {
+					t.Fatal(err)
+				}
+				links, err := f.st.AudiobookLinks(ctx, "u1", "peer")
+				if err != nil || len(links) != 1 {
+					t.Fatal(err)
+				}
+				shelf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if source != "stream" || r.URL.Path != "/api/items/recording/file/42/download" || r.Header.Get("Authorization") != "Bearer key" {
+						t.Errorf("unexpected Audiobookshelf request %s", r.URL)
+					}
+					fmt.Fprint(w, recording)
+				}))
+				defer shelf.Close()
+				f.ui.Cfg.Audiobookshelf = config.AudiobookshelfConfig{Enabled: true, Account: "alice", APIKey: "key", BaseURL: shelf.URL}
+				f.ui.Audiobookshelf = streamingShelf{transcriptShelf{link: links[0]}}
+				form.Set("provider", "audiobookshelf")
+				form.Set("generation", links[0].Generation)
+				form.Set("source", source)
+				form.Set("path", path)
+			}
+			deleted := make(chan struct{})
+			const jobID = "0123456789abcdef0123456789abcdef"
+			peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "" {
+					t.Error("forwarded Audiobookshelf credential")
+				}
+				switch r.Method + " " + r.URL.Path {
+				case "GET /healthz":
+					fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"status":"ok","instance_id":"test","transfers":["upload"]}`)
+				case "POST /jobs":
+					audio, _, err := r.FormFile("m4b")
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					defer audio.Close()
+					data, err := io.ReadAll(audio)
+					if string(data) != recording || err != nil {
+						t.Error("missing recording", err)
+					}
+					w.WriteHeader(202)
+					fmt.Fprintf(w, `{"id":%q,"state":"queued"}`, jobID)
+				case "GET /jobs/" + jobID:
+					if source == "revoked" {
+						if err := f.st.SetFolderUploads(ctx, "folder-audio", false, time.Now()); err != nil {
+							t.Error(err)
+						}
+					}
+					fmt.Fprintf(w, `{"id":%q,"state":"done"}`, jobID)
+				case "GET /jobs/" + jobID + "/result":
+					fmt.Fprintf(w, `{"format":"liseur-transcribe","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":60000,"alignment":{"passages":1}}
+{"start_ms":0,"end_ms":60000,"passages":[{"href":"OEBPS/pagetitre.xhtml","start_offset":0,"end_offset":12,"text":"A title page","start_ms":10000,"end_ms":20000,"match":1}]}
+`, link.EditionSHA, link.AudiobookSHA)
+				case "DELETE /jobs/" + jobID:
+					if source == "retry" && retry.saves.Load() != 2 {
+						t.Error("deleted transcript before a successful retry")
+					}
+					w.WriteHeader(204)
+					close(deleted)
+				default:
+					t.Errorf("unexpected request %s", r.URL)
+				}
+			}))
+			defer peer.Close()
+			f.ui.Cfg.Transcribe = config.TranscribeConfig{Enabled: true, URL: peer.URL, Paths: []config.AudioPath{{From: "/abs", To: folder.RootPath}}}
+			jobCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			cache := t.TempDir()
+			if err := f.ui.StartTranscription(jobCtx, cache); err != nil {
+				t.Fatal(err)
+			}
+			req, _ := http.NewRequest("POST", f.ts.URL+"/ui/books/"+id+"/generate", strings.NewReader(form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.AddCookie(f.cookie)
+			resp, err := noRedirectClient().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != 303 {
+				t.Fatal(resp.StatusCode)
+			}
+			select {
+			case <-deleted:
+			case <-time.After(8 * time.Second):
+				_, page := f.get(t, "/ui/books/"+id, f.cookie)
+				_, tail, _ := strings.Cut(page, `role="status"`)
+				t.Fatalf("no cleanup: %.200s", tail)
+			}
+			if source == "revoked" {
+				got, _, err := f.st.BookAudiobookByBookID(ctx, "u1", id)
+				if err != nil || got.State != store.BookAudiobookUnmapped {
+					t.Fatal("imported after access was revoked", err)
+				}
+				return
+			}
+			var mapping audiobookshelf.Mapping
+			if source == "local" || source == "retry" {
+				got, _, err := f.st.BookAudiobookByBookID(ctx, "u1", id)
+				if err != nil || json.Unmarshal(got.MappingJSON, &mapping) != nil {
+					t.Fatal(err)
+				}
+			} else {
+				got, err := f.st.AudiobookLinks(ctx, "u1", "peer")
+				if err != nil || len(got) != 1 || json.Unmarshal(got[0].Mapping, &mapping) != nil {
+					t.Fatal(err)
+				}
+			}
+			if !mapping.Transcribed {
+				t.Fatal("transcript not imported")
+			}
+		})
+	}
+}

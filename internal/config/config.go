@@ -193,6 +193,7 @@ type Config struct {
 	// (ADR-0055). Disabled by default; independent of the mirror.
 	Audiobookshelf AudiobookshelfConfig `toml:"audiobookshelf"`
 
+	Transcribe TranscribeConfig `toml:"transcribe"`
 	// SpeechToText is the transcription service both audiobook paths use
 	// to pin a listening position to a sentence: native folder audiobooks
 	// and Audiobookshelf alike, so it belongs to neither.
@@ -693,6 +694,7 @@ func Default() Config {
 	c.Audiobookshelf.Timeout = Duration(20 * time.Second)
 	c.Audiobookshelf.SessionOverlap = Duration(10 * time.Minute)
 	c.Audiobookshelf.ActiveDays = 30
+	c.Transcribe.Enabled = true
 	c.SpeechToText.Enabled = true
 	c.SpeechToText.URL = defaultSTTURL
 	c.SpeechToText.Model = defaultSTTModel
@@ -743,6 +745,12 @@ func (c *Config) applyEnv() {
 
 	c.ApplyAudiobookshelfEnvironment()
 
+	setBool(&c.Transcribe.Enabled, "LISEUR_TRANSCRIBE_ENABLED")
+	setStr(&c.Transcribe.URL, "LISEUR_TRANSCRIBE_URL")
+	setStr(&c.Transcribe.Socket, "LISEUR_TRANSCRIBE_SOCKET")
+	if paths, ok := os.LookupEnv("LISEUR_TRANSCRIBE_AUDIOBOOKSHELF_PATHS"); ok {
+		c.Transcribe.SetMappings(paths)
+	}
 	c.ApplySpeechToTextEnvironment()
 
 	c.ApplySpotifyEnvironment()
@@ -944,6 +952,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.validateAudiobookshelf(); err != nil {
+		return err
+	}
+	if err := c.Transcribe.Validate(); err != nil {
 		return err
 	}
 	if err := c.validateSpeechToText(); err != nil {

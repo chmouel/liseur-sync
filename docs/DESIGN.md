@@ -662,25 +662,30 @@ derived from the capability credential and one in the payload is ignored.
 
 ### 7.4 Audiobookshelf
 
-Not an adapter: an egress integration, like the mirror, that follows an
-audiobook on one Audiobookshelf server. Audiobooks are synced, never
-served. A link joins an Audiobookshelf item to a work; positions cross
-by percentage within matched chapters or imported passages. Only a confirmed whole-book
-link uses a single percentage across the entire recording. The bridge
-never fetches audio or runs sentence preparation. Sessions are imported with origin `audiobookshelf`. They count
-in statistics but not in reading pace
+A link joins an Audiobookshelf item to a work. Sync converts positions
+within matched chapters or passages. A single percentage across the
+recording requires a confirmed whole-book link. Position sync never
+fetches audio. Imported sessions have origin `audiobookshelf` and count
+toward statistics but not reading pace
 ([ADR-0055](adr/0055-following-an-audiobook-on-audiobookshelf.md)).
-It is configured in the `[audiobookshelf]` section or, for the settings
-that are not operational detail, from the administration page; a saved
-change needs a restart ([ADR-0062](adr/0062-configuring-audiobookshelf-from-the-admin-page.md)).
+Configure the integration in `[audiobookshelf]` or on the administration
+page. Changes take effect on restart
+([ADR-0062](adr/0062-configuring-audiobookshelf-from-the-admin-page.md)).
 
 ### 7.5 Audiobook transcripts
 
-After pairing a local M4B or linking an Audiobookshelf item, a reader can
-upload a liseur-transcribe v1 file from the book page. The importer checks
-the EPUB digest and each quote at its normalized UTF-16 offsets. It maps
-those offsets onto the resource’s share of total progression and stores
-ordered segments in the existing mapping. The server discards the raw upload.
+Readers can upload a liseur-transcribe v1 file or start a job from the
+book page. Sync sends paths over a Unix socket only when its `/healthz`
+instance ID matches the HTTP server’s. Otherwise it streams both files.
+
+Sync caches job IDs so it can resume polling after a restart. Before
+import it rechecks the recording and the reader’s access. A temporary
+storage failure leaves the result available for retry. Sync deletes
+the job after import or a permanent failure.
+
+The importer checks the EPUB digest and each quote at its normalized
+UTF-16 offsets. It maps those offsets to reading progress, saves the
+ordered segments and discards the raw transcript.
 
 Local timings are shared and bound to both file digests. Audiobookshelf
 timings belong to the account and link generation. The bridge checks the
