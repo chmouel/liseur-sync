@@ -245,6 +245,39 @@ const check = (name, ok, extra = '') => {
 const title = await evalIn('document.title');
 check('page loads', typeof title === 'string' && title.length > 0, title);
 
+if (process.env.SMOKE_OVERLAY === '1') {
+  const panel = "document.querySelector('#reader-overlay-player')";
+  const media = panel + ".querySelector('audio')";
+  const view = "document.querySelector('readium-view')";
+  await waitFor("!document.querySelector('#reader-overlay-toggle').hidden", 'EPUB narration control');
+  await evalIn("document.querySelector('#reader-overlay-toggle').click()");
+  await waitFor(media + ".readyState >= 1", 'first EPUB audio track');
+  await evalIn(media + ".currentTime = 4.5");
+  await waitFor(media + ".currentTime > 4 && !" + media + ".seeking", 'seek inside first track');
+  const highlights = chapter => 'Array.from(' + view + ".spokenDocument('OPS/" + chapter + ".xhtml')?.defaultView.CSS.highlights.values() ?? [])" +
+    '.flatMap(highlight => Array.from(highlight, range => range.toString()))';
+  await waitFor(highlights("one") + ".includes('The second passage of chapter one.')", 'highlight on the second narrated passage');
+  await evalIn(media + ".currentTime = 2.5");
+  await waitFor("(!" + media + ".seeking && " + highlights("one") + ".length === 0)", 'highlight removed in the audio-only clip');
+  await evalIn(media + ".currentTime = 3.5");
+  await waitFor(media + ".currentTime >= 4 && !" + media + ".seeking", 'skip audio excluded by the EPUB');
+  await waitFor(highlights("one") + ".includes('The second passage of chapter one.')", 'highlight after the cut');
+  await evalIn("(() => { const speed = " + panel + ".querySelector('select'); speed.value = '1.5'; speed.dispatchEvent(new Event('change')); })()");
+  await evalIn(panel + ".querySelector('[data-overlay-next]').click()");
+  await waitFor(`(${media}.readyState >= 1 && ${view}.lastLocation?.locator.href === 'OPS/two.xhtml')`, 'follow onto the second chapter and track');
+  await waitFor(highlights("two") + ".includes('The first passage of chapter two.')", 'highlight after a track transition');
+  check('track change preserves playback speed', await evalIn(media + '.playbackRate === 1.5'));
+  await evalIn(media + ".currentTime = 5");
+  await waitFor(media + ".currentTime >= 5 && !" + media + ".seeking", 'seek inside the deflated track');
+  await evalIn(panel + ".querySelector('[data-overlay-close]').click()");
+  await evalIn("document.querySelector('#reader-overlay-toggle').click()");
+  await waitFor(media + ".readyState >= 1 && " + media + ".currentTime >= 5", 'resume the same track and clip');
+  await new Promise(resolve => setTimeout(resolve, 1800));
+  check('EPUB narration opened, followed chapters, sought and resumed', true, consoleErrors.join('; '));
+  ws.close();
+  await finish(fail.length ? 1 : 0);
+}
+
 if (process.env.SMOKE_NARRATION) {
   const { checkNarrationFollowing } = await import('./readeraudiopanelbrowser.mjs');
   await checkNarrationFollowing({ S, evalIn, waitFor, check, url, mode: process.env.SMOKE_NARRATION });

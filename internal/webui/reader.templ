@@ -265,6 +265,12 @@ templ readerPage(v ReaderView, csrf string) {
 							<path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
 						</svg>
 					</button>
+					<button type="button" id="reader-overlay-toggle" class="reader-icon-btn" title="EPUB narration" aria-label="EPUB narration" aria-controls="reader-overlay-player" aria-expanded="false" hidden>
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zm0 0v14"></path>
+							<path d="M6 9h3m-3 4h3m6-4h3m-3 4h3"></path>
+						</svg>
+					</button>
 					<button
 						type="button"
 						id="reader-sync"
@@ -505,6 +511,28 @@ templ readerPage(v ReaderView, csrf string) {
 				</div>
 			</dialog>
 			@audioPlayer(audioPlayerView{})
+			<aside id="reader-overlay-player" class="reader-audio-bar reader-overlay-player" aria-label="EPUB narration" hidden>
+				<div class="reader-overlay-heading">
+					<strong>EPUB narration</strong>
+					<button type="button" class="reader-audio-text-btn" data-overlay-close>Close</button>
+				</div>
+				<audio preload="metadata" controls aria-label="Narration playback"></audio>
+				<div class="reader-audio-settings-row">
+					<button type="button" class="reader-audio-text-btn" data-overlay-prev disabled aria-label="Previous audio track">Previous</button>
+					<button type="button" class="reader-audio-text-btn" data-overlay-next disabled aria-label="Next audio track">Next</button>
+					<label class="reader-audio-rate-label" for="reader-overlay-rate">Speed</label>
+					<select id="reader-overlay-rate" class="reader-audio-rate">
+						<option value="0.75">0.75×</option>
+						<option value="1" selected>1.0×</option>
+						<option value="1.25">1.25×</option>
+						<option value="1.5">1.5×</option>
+						<option value="1.75">1.75×</option>
+						<option value="2">2.0×</option>
+					</select>
+				</div>
+				<button type="button" class="reader-audio-text-btn" data-overlay-from-page>Play from page</button>
+				<div class="reader-audio-stt-status" role="status" aria-live="polite"></div>
+			</aside>
 			<script type="module" src={ v.StaticBase + "reader-app.js" } nonce={ v.ScriptNonce }></script>
 		</body>
 	</html>

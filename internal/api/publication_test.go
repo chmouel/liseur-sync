@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,11 @@ func publicationEPUB(t *testing.T) []byte { t.Helper(); return publicationEPUBTi
 // have to build two unrelated fixtures.
 func publicationEPUBTitled(t *testing.T, title string) []byte {
 	t.Helper()
+	return publicationFixtureEPUB(t, title, false)
+}
+
+func publicationFixtureEPUB(t *testing.T, title string, audio bool) []byte {
+	t.Helper()
 	var buffer bytes.Buffer
 	w := zip.NewWriter(&buffer)
 	files := map[string]string{
@@ -31,8 +37,19 @@ func publicationEPUBTitled(t *testing.T, title string) []byte {
 		"OPS/one.xhtml":          `<html xmlns="http://www.w3.org/1999/xhtml"><head/><body><p>Publication text</p><script>alert(1)</script></body></html>`,
 		"private.txt":            "not a publication resource",
 	}
-	for _, name := range []string{"mimetype", "META-INF/container.xml", "OPS/book.opf", "OPS/nav.xhtml", "OPS/one.xhtml", "private.txt"} {
-		entry, err := w.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+	names := []string{"mimetype", "META-INF/container.xml", "OPS/book.opf", "OPS/nav.xhtml", "OPS/one.xhtml", "private.txt"}
+	if audio {
+		files["OPS/book.opf"] = strings.Replace(files["OPS/book.opf"], "</manifest>", `<item id="audio" href="audio/narration%20one.mp3" media-type="audio/mpeg"/><item id="packed" href="audio/packed.mp3" media-type="audio/mpeg"/></manifest>`, 1)
+		files["OPS/audio/narration one.mp3"] = "0123456789"
+		files["OPS/audio/packed.mp3"] = "0123456789"
+		names = append(names, "OPS/audio/narration one.mp3", "OPS/audio/packed.mp3")
+	}
+	for _, name := range names {
+		method := zip.Store
+		if name == "OPS/audio/packed.mp3" {
+			method = zip.Deflate
+		}
+		entry, err := w.CreateHeader(&zip.FileHeader{Name: name, Method: method})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -205,5 +222,80 @@ func TestPublicationRoutesRecheckGrantsAndVersion(t *testing.T) {
 	resp, _ := f.get(t, base+digest+"/resources/OPS/one.xhtml", read)
 	if resp.StatusCode != 409 {
 		t.Fatalf("changed file: %d", resp.StatusCode)
+	}
+}
+
+func TestPublicationAudioTicketsStreamOnlyDeclaredAudio(t *testing.T) {
+	f := newFolderFixture(t)
+	id, digest := f.publish(t, "narrated", publicationFixtureEPUB(t, "Narrated", true))
+	base := "/v1/books/" + id + "/audio"
+	read := f.mintToken(t, f.user.ID, store.ScopeLibraryRead)
+	mint := func(edition, resource, token string) (int, string) {
+		t.Helper()
+		query := url.Values{"epub": {edition}, "resource": {resource}}
+		resp, body := f.req(t, http.MethodPost, base+"/ticket?"+query.Encode(), token)
+		var data struct {
+			StreamURL string `json:"stream_url"`
+		}
+		if resp.StatusCode == http.StatusOK {
+			if err := json.Unmarshal(body, &data); err != nil {
+				t.Fatal(err)
+			}
+			return resp.StatusCode, "/" + data.StreamURL
+		}
+		return resp.StatusCode, ""
+	}
+	for _, tc := range []struct {
+		edition, name, token string
+		want                 int
+	}{
+		{digest, "OPS/audio/narration one.mp3", "", http.StatusUnauthorized},
+		{digest, "OPS/one.xhtml", read, http.StatusNotFound},
+		{digest, "private.txt", read, http.StatusNotFound},
+		{digest, "https://example.test/track.mp3", read, http.StatusNotFound},
+		{"stale", "OPS/audio/narration one.mp3", read, http.StatusConflict},
+		{digest, "", read, http.StatusBadRequest},
+	} {
+		if got, _ := mint(tc.edition, tc.name, tc.token); got != tc.want {
+			t.Errorf("mint %q returned %d, want %d", tc.name, got, tc.want)
+		}
+	}
+
+	var stream string
+	for _, name := range []string{"OPS/audio/narration one.mp3", "OPS/audio/packed.mp3"} {
+		status, target := mint(digest, name, read)
+		if status != http.StatusOK {
+			t.Fatalf("mint %q returned %d", name, status)
+		}
+		stream = target
+		head, _ := f.req(t, http.MethodHead, stream, "")
+		if head.StatusCode != http.StatusOK || head.Header.Get("Content-Type") != "audio/mpeg" ||
+			head.Header.Get("Content-Length") != "10" || head.Header.Get("Accept-Ranges") != "bytes" ||
+			head.Header.Get("X-Content-Type-Options") != "nosniff" || head.Header.Get("Referrer-Policy") != "no-referrer" {
+			t.Fatalf("stream headers: %d %v", head.StatusCode, head.Header)
+		}
+		req, err := http.NewRequest(http.MethodGet, f.ts.URL+stream, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Range", "bytes=6-8")
+		req.Header.Set("If-Range", head.Header.Get("ETag"))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusPartialContent || string(data) != "678" ||
+			resp.Header.Get("Content-Range") != "bytes 6-8/10" {
+			t.Fatalf("range response: %d %v %q %v", resp.StatusCode, resp.Header, data, err)
+		}
+	}
+	if err := f.st.UnassignUserFolder(t.Context(), f.user.ID, f.folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	resp, _ := f.get(t, stream, "")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("stream survived loss of grant: %d", resp.StatusCode)
 	}
 }

@@ -116,6 +116,7 @@ function player({ wakeLock } = {}) {
       renderer: { goTo: async target => navigations.push(target) },
     },
     audioEl: audio,
+    overlayPlayer: null,
     audioPanelView: { opens: [], setOpen(open) { this.opens.push(open); } },
   });
   for (const name of [
@@ -219,6 +220,18 @@ test("closing the player finalizes listening and resumes reading accounting", as
     assert.equal(p.run("unsent.length"), 1, control);
     assert.equal(p.run("unsent[0].mode"), "listening", control);
   }
+});
+
+test("ending EPUB listening uses the reader location even with a retained linked audio time", async () => {
+  const p = player();
+  p.audio.currentTime = 800;
+  p.context.here.fraction = 0.2;
+  p.context.overlayPlayer = { open: true, playing: true };
+  p.run('beginSession("listening"); overlayListeningSession = session; session.playing(0, 0.2)');
+  p.clock.now = 15000;
+  p.context.here.fraction = 0.3;
+  await p.run("endSession()");
+  assert.equal(p.run("unsent[0].end_progression"), 0.3);
 });
 
 test("closing the player while a replacement loads prevents playback from resuming", async () => {

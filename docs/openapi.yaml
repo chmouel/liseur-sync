@@ -3820,16 +3820,20 @@ paths:
   /v1/books/{id}/audio/ticket:
     post:
       tags: [library]
-      summary: Mint a revocable stream ticket for a book's linked audiobook
+      summary: Mint a revocable stream ticket for book narration
       security: [{ deviceToken: [] }]  # requires library-read scope
       description: |
         Mints an HMAC-signed path ticket valid for up to 6 hours, capped
         by the caller's token expiry. The ticket is bound to the token,
         user, book, and audiobook content SHA-256 so `<audio src>` elements
         on same-origin or detached reader origins can stream and seek via
-        HTTP `Range` without custom `Authorization` headers.
+        HTTP `Range` without custom `Authorization` headers. Supply both
+        `epub` and `resource` to stream declared audio inside that EPUB
+        edition instead of a linked recording.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: epub, in: query, description: EPUB content SHA-256, schema: { type: string, pattern: "^[0-9a-f]{64}$" } }
+        - { name: resource, in: query, description: Declared audio resource path inside the EPUB archive, schema: { type: string } }
       responses:
         "200":
           description: Stream ticket
@@ -3841,14 +3845,16 @@ paths:
                 properties:
                   stream_url: { type: string }
                   expires_at: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error", description: "Only one of epub and resource was supplied" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error", description: "Unknown book, no access, or no active linked audiobook" }
+        "404": { $ref: "#/components/responses/Error", description: "Unknown book, no access, or narration unavailable" }
+        "409": { $ref: "#/components/responses/Error", description: "EPUB digest is stale" }
 
   /v1/books/{id}/audio/stream/{ticket}:
     get:
       tags: [library]
-      summary: Stream a book's linked .m4b audiobook via a signed ticket
+      summary: Stream narration via a signed ticket
       security: []
       description: |
         Streams the `.m4b` file (`audio/mp4`) with `Accept-Ranges: bytes`
@@ -3856,7 +3862,9 @@ paths:
         Verifies the ticket's HMAC signature and expiration, confirms the
         originating token is still unrevoked and unexpired, and checks
         current `user_folders` grants on both the book's folder and the
-        audiobook's folder.
+        audiobook's folder. EPUB tickets instead stream one declared audio
+        resource using its audio MIME type and an ETag scoped to the EPUB
+        digest and resource. EPUB streams accept one byte range per request.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: ticket, in: path, required: true, schema: { type: string } }
@@ -3864,23 +3872,23 @@ paths:
         - { name: If-Range, in: header, required: false, schema: { type: string } }
       responses:
         "200":
-          description: Complete .m4b stream
+          description: Complete audio stream
           content:
-            audio/mp4:
+            audio/*:
               schema: { type: string, format: binary }
         "206":
-          description: Partial .m4b byte range
+          description: Partial audio byte range
           content:
-            audio/mp4:
+            audio/*:
               schema: { type: string, format: binary }
         "401": { $ref: "#/components/responses/Error", description: "Invalid, expired, or revoked stream ticket" }
-        "404": { $ref: "#/components/responses/Error", description: "Unknown book, no access, or no active linked audiobook" }
+        "404": { $ref: "#/components/responses/Error", description: "Unknown book, no access, or narration unavailable" }
         "409": { $ref: "#/components/responses/Error", description: "The audiobook file changed on disk since it was catalogued" }
         "410": { $ref: "#/components/responses/Error", description: "The audiobook file is missing on disk" }
         "416": { $ref: "#/components/responses/Error", description: "The requested byte range is not satisfiable" }
     head:
       tags: [library]
-      summary: Probe headers for a book's linked .m4b audiobook stream
+      summary: Probe headers for a narration stream
       security: []
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }

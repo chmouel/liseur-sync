@@ -92,6 +92,7 @@ var offlineReaderAssets = map[string]string{
 	"reader-audio-panel.js":     "application/javascript; charset=utf-8",
 	"reader-auth.js":            "application/javascript; charset=utf-8",
 	"reader-chapters.js":        "application/javascript; charset=utf-8",
+	"reader-media-overlay.js":   "application/javascript; charset=utf-8",
 	"reader-engine.js":          "application/javascript; charset=utf-8",
 	"reader-live.js":            "application/javascript; charset=utf-8",
 	"reader-narration.js":       "application/javascript; charset=utf-8",

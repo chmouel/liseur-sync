@@ -43,6 +43,7 @@ LiseurSync keeps books, reading positions, and reading statistics together acros
 - Sync reading positions across devices, including precise paragraph locations. Older updates do not overwrite newer progress.
 - Sync highlights, notes, bookmarks, and reading preferences with supported readers.
 - Read EPUBs in the browser, or [save them for offline reading](https://chmouel.github.io/liseur-sync/ipad/) and sync when back online.
+- Play embedded narration in EPUB 3 books with Media Overlays.
 - Play audiobooks stored beside EPUBs. The page follows the narration, with optional sentence highlighting.
 - [Prepare sentence timings](docs/deployment.md#prepare-audiobook-sentence-timings) from a book page for English and French M4B or Audiobookshelf recordings.
 - Follow listening from [Audiobookshelf](docs/deployment.md#following-an-audiobook-on-audiobookshelf).

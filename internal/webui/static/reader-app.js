@@ -3,6 +3,7 @@ import { selectorFor } from "./reader-anchor.js";
 // Reader controls and native sync over the Readium publication engine.
 
 import "./reader-engine.js";
+import { mediaOverlayPlayer } from "./reader-media-overlay.js";
 import { audioPanel } from "./reader-audio-panel.js";
 import { seekScrubber } from "./audio-seek.js";
 import { screenWakeLock } from "./audio-wake-lock.js";
@@ -235,6 +236,7 @@ let pending = null;
 let here = null;
 let faviconObjectURL = null;
 let ready = false;
+let overlayPlayer = null;
 let readingDirty = false;
 let interactionPending = false;
 let restoring = true;
@@ -495,6 +497,7 @@ const auth = readerAuth({
       furthestUptoSeq = 0;
       furthestVerified = false;
       syncDialog?.close();
+      overlayPlayer?.close();
       auth.stop(); // A page opened for one account never writes under another.
       return;
     }
@@ -508,6 +511,7 @@ const auth = readerAuth({
     }
     syncExpired = true;
     ready = false;
+    overlayPlayer?.close();
     audioWantsPlay = false;
     audioActivelyPlaying = false;
     audioPlayTransitionGen++;
@@ -2874,6 +2878,7 @@ function schedulePush() {
 // reliably lets a page speak. Coming back opens a new one. The
 // arithmetic — idle cap, minimum, clamps — lives in reader-session.js.
 let session = null;
+let overlayListeningSession = null;
 let audioInfo = null;
 let followAudio = true;
 let audioNavInProgress = 0;
@@ -2886,11 +2891,11 @@ let audioNavigationGeneration = 0;
 let unsent = [];
 
 function audioPlaying() {
-  return !!(audioEl && audioActivelyPlaying && !audioEl.paused && !audioEl.ended);
+  return !!overlayPlayer?.active || !!(audioEl && audioActivelyPlaying && !audioEl.paused && !audioEl.ended);
 }
 
 function audioSessionOpen() {
-  return !!(audioEl && (audioActivelyPlaying || audioWantsPlay || (!audioEl.paused && !audioEl.ended)));
+  return !!overlayPlayer?.playing || !!(audioEl && (audioActivelyPlaying || audioWantsPlay || (!audioEl.paused && !audioEl.ended)));
 }
 
 function liveAudioFraction() {
@@ -2902,6 +2907,7 @@ function liveAudioFraction() {
 }
 
 function currentAudioFraction() {
+  if (overlayPlayer?.open) return here?.fraction;
   const live = liveAudioFraction();
   if (finite(live)) return live;
   if (session && session.mode === "listening") {
@@ -3028,9 +3034,11 @@ let leaving = false;
 async function endSession(explicitFraction) {
   if (!session) return;
   const sessionID = session.checkpoint()?.id;
+  const overlaySession = session === overlayListeningSession;
   const endFrac = finite(explicitFraction)
     ? explicitFraction
-    : resolveSessionEndFraction(session, liveAudioFraction(), here && here.fraction);
+    : overlaySession ? here?.fraction : resolveSessionEndFraction(session, liveAudioFraction(), here?.fraction);
+  if (overlaySession) overlayListeningSession = null;
   const payload = session.close(
     performance.now(),
     new Date(),
@@ -5086,7 +5094,10 @@ window.addEventListener("beforeunload", () => {
     ready = !cfg.offline && !syncExpired;
     beginSession();
     if (cfg.offline) prepareOfflineSync();
-    if (!cfg.offline && ready) void probeAudiobook();
+    if (!cfg.offline && ready) {
+      openMediaOverlays();
+      void probeAudiobook();
+    }
     if (!cfg.offline && ready && !document.hidden) startLive();
     if (document.hidden) catchup.hide();
     if (!syncExpired && !historyStorageError) say("");
@@ -5148,7 +5159,7 @@ function audioPlaybackIntended() {
   return !!(audioEl && audioWantsPlay && !audioEl.paused && !audioEl.ended && !audioEl.error);
 }
 function wantsScreenWakeLock() {
-  return !document.hidden && ready && !!audioBar && !audioBar.hidden && followAudio && audioPlaybackIntended();
+  return !document.hidden && ready && (overlayPlayer?.playing || !!audioBar && !audioBar.hidden && followAudio && audioPlaybackIntended());
 }
 function syncWakeLock() {
   audioWakeLock ??= screenWakeLock();
@@ -5272,7 +5283,7 @@ function setAudioHighlight(next) {
 function clearNarration() {
   narrationShown = "";
   narrationFollowed = { key: "", at: -Infinity };
-  view?.setSpoken?.(null);
+  if (!overlayPlayer?.open) view?.setSpoken?.(null);
 }
 
 // narrationChapter is the rendered document of the chapter a mapped
@@ -5420,6 +5431,66 @@ function audioChapterAt(t) {
 function resolveStreamURL(rel) {
   const base = new URL(cfg.apiBase || "../", window.location.href);
   return new URL(rel, base).href;
+}
+
+function openMediaOverlays() {
+  const panel = document.getElementById("reader-overlay-player");
+  const toggle = document.getElementById("reader-overlay-toggle");
+  if (!panel || !toggle) return;
+  const epub = editionSHA();
+  const account = auth.identity()?.account;
+  if (!epub || !account) return;
+  overlayPlayer = mediaOverlayPlayer({
+    view, panel, toggle,
+    resumeKey: JSON.stringify(["epub-audio", account, cfg.bookID, epub]),
+    async mint(href, signal) {
+      const query = new URLSearchParams({ epub, resource: decodeURIComponent(href) });
+      const resp = await api("v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/ticket?" + query, {
+        method: "POST", signal,
+      });
+      if (!resp.ok || !auth.responseCurrent(resp)) throw Error("The narration could not be opened.");
+      const ticket = await resp.json();
+      return { url: resolveStreamURL(ticket.stream_url), expiresAt: Date.parse(ticket.expires_at) };
+    },
+    onOpen() { if (audioBar && !audioBar.hidden) audioToggleBtn.click(); },
+    async onPlaying() {
+      syncWakeLock();
+      if (session && session.mode !== "listening") await endSession();
+      if (!ready || !overlayPlayer?.active) return;
+      if (!session) beginSession("listening");
+      if (session?.mode === "listening") {
+        overlayListeningSession = session;
+        session.playing(performance.now(), currentAudioFraction());
+        checkpointSession();
+      }
+    },
+    onPaused() {
+      syncWakeLock();
+      if (session && session === overlayListeningSession) {
+        session.paused(performance.now(), currentAudioFraction());
+        checkpointSession();
+      }
+    },
+    onCheckpoint() {
+      if (session && session === overlayListeningSession) {
+        session.playing(performance.now(), currentAudioFraction());
+        checkpointSession();
+      }
+    },
+    onNavigate() {
+      if (!ready) return;
+      audioSyncLocator = null;
+      audioDrivenPage = false;
+      readingDirty = true;
+      schedulePush();
+    },
+    onClose() {
+      syncWakeLock();
+      if (session && session === overlayListeningSession) void endSession(here?.fraction).then(() => {
+        if (ready && !session && !audioSessionOpen()) beginSession();
+      });
+    },
+  });
 }
 
 async function mintAudioTicket(preserveState = false, forceSwap = false) {
@@ -6006,6 +6077,7 @@ if (audioToggleBtn && audioBar && audioEl) {
 
   audioToggleBtn.addEventListener("click", async () => {
     const opening = audioBar.hidden;
+    if (opening) overlayPlayer?.close();
     audioBar.hidden = !opening;
     audioToggleBtn.setAttribute("aria-expanded", opening ? "true" : "false");
     if (!opening) {

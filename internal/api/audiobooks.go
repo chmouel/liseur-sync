@@ -93,13 +93,15 @@ func (s *Server) audioTicketKey() [32]byte {
 }
 
 type audioTicketPayload struct {
-	Kind         string `json:"k"`
-	AuthID       string `json:"aid"`
-	UserID       string `json:"uid"`
-	BookID       string `json:"bid"`
-	AudiobookID  string `json:"abid"`
-	AudiobookSHA string `json:"sha"`
-	ExpiresUnix  int64  `json:"exp"`
+	Kind           string `json:"k"`
+	AuthID         string `json:"aid"`
+	UserID         string `json:"uid"`
+	BookID         string `json:"bid"`
+	AudiobookID    string `json:"abid,omitempty"`
+	AudiobookSHA   string `json:"sha,omitempty"`
+	PublicationSHA string `json:"epub,omitempty"`
+	Resource       string `json:"res,omitempty"`
+	ExpiresUnix    int64  `json:"exp"`
 }
 
 func (s *Server) signAudioTicket(p audioTicketPayload) (string, error) {
@@ -138,7 +140,11 @@ func (s *Server) verifyAudioTicket(ticket string, now time.Time) (audioTicketPay
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return audioTicketPayload{}, false
 	}
-	if p.UserID == "" || p.AuthID == "" || p.BookID == "" || p.AudiobookID == "" || p.AudiobookSHA == "" {
+	if p.UserID == "" || p.AuthID == "" || p.BookID == "" {
+		return audioTicketPayload{}, false
+	}
+	if p.PublicationSHA != "" && (p.Resource == "" || p.AudiobookID != "" || p.AudiobookSHA != "") ||
+		p.PublicationSHA == "" && (p.Resource != "" || p.AudiobookID == "" || p.AudiobookSHA == "") {
 		return audioTicketPayload{}, false
 	}
 	if now.Unix() >= p.ExpiresUnix {
@@ -283,9 +289,26 @@ func (s *Server) HandleCreateBookAudioTicket(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	book, _, ab, _, ok := s.loadActiveBookAudiobook(w, r, tok.UserID, r.PathValue("id"))
-	if !ok {
-		return
+	bookID := r.PathValue("id")
+	payload := audioTicketPayload{Kind: "token", AuthID: tok.ID, UserID: tok.UserID, BookID: bookID}
+	query := r.URL.Query()
+	if query.Has("epub") || query.Has("resource") {
+		payload.PublicationSHA, payload.Resource = query.Get("epub"), query.Get("resource")
+		if payload.PublicationSHA == "" || payload.Resource == "" {
+			writeError(w, http.StatusBadRequest, "epub and resource are required together")
+			return
+		}
+		file, _, _, _ := s.openPublicationAudio(w, r, tok.UserID, bookID, payload.PublicationSHA, payload.Resource)
+		if file == nil {
+			return
+		}
+		file.Close()
+	} else {
+		_, _, ab, _, ok := s.loadActiveBookAudiobook(w, r, tok.UserID, bookID)
+		if !ok {
+			return
+		}
+		payload.AudiobookID, payload.AudiobookSHA = ab.ID, ab.ContentSHA256
 	}
 	now := time.Now().UTC()
 	expiresAt := now.Add(audioTicketTTL)
@@ -296,22 +319,15 @@ func (s *Server) HandleCreateBookAudioTicket(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusUnauthorized, "token expired")
 		return
 	}
-	ticket, err := s.signAudioTicket(audioTicketPayload{
-		Kind:         "token",
-		AuthID:       tok.ID,
-		UserID:       tok.UserID,
-		BookID:       book.ID,
-		AudiobookID:  ab.ID,
-		AudiobookSHA: ab.ContentSHA256,
-		ExpiresUnix:  expiresAt.Unix(),
-	})
+	payload.ExpiresUnix = expiresAt.Unix()
+	ticket, err := s.signAudioTicket(payload)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "ticket creation failed")
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"stream_url": "v1/books/" + url.PathEscape(book.ID) + "/audio/stream/" + ticket,
+		"stream_url": "v1/books/" + url.PathEscape(bookID) + "/audio/stream/" + ticket,
 		"expires_at": expiresAt.Format(time.RFC3339Nano),
 	})
 }
@@ -327,6 +343,10 @@ func (s *Server) HandleStreamBookAudioTicket(w http.ResponseWriter, r *http.Requ
 	}
 	if !s.isAudioTicketAuthActive(r.Context(), payload, now) {
 		writeError(w, http.StatusUnauthorized, "stream ticket credential has been revoked")
+		return
+	}
+	if payload.PublicationSHA != "" {
+		s.servePublicationAudio(w, r, payload)
 		return
 	}
 	s.ServeBookAudio(w, r, payload.UserID, payload.BookID, payload.AudiobookID, payload.AudiobookSHA)

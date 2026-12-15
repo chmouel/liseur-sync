@@ -240,6 +240,14 @@ The manifest and position list are private and must not be cached across
 credentials. If the digest changes, discard the old publication and fetch
 the manifest again.
 
+EPUB 3 narration uses the package document's Media Overlay associations
+and the declared SMIL resources. To play an embedded audio resource,
+request `POST /v1/books/{id}/audio/ticket?epub={sha256}&resource={path}`
+with the same bearer token. Use the resource's archive path as the query
+value, such as `OPS/audio/chapter 1.mp3`. The ticket stream supports a
+single byte range per request and rechecks the publication and access
+on each request.
+
 ## Position sync
 
 ### Resolving books

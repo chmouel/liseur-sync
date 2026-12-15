@@ -22,6 +22,7 @@ const ctx = createContext({
   followAudio: true,
   audioWantsPlay: false,
   audioEl: null,
+  overlayPlayer: null,
 });
 runInContext(source.slice(start, end), ctx);
 const wants = () => runInContext("wantsScreenWakeLock()", ctx);
@@ -76,5 +77,13 @@ test("the lock is the follow-along panel's, and only its", () => {
   assert.equal(wants(), false);
   ctx.ready = true;
   ctx.audioEl = null;
+  assert.equal(wants(), false);
+});
+
+
+test("embedded EPUB playback keeps the page awake while it follows", () => {
+  ctx.overlayPlayer = { playing: true };
+  assert.equal(wants(), true);
+  ctx.overlayPlayer.playing = false;
   assert.equal(wants(), false);
 });

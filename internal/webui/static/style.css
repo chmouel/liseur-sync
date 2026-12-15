@@ -2458,6 +2458,14 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	color: var(--ink);
 }
 .reader-audio-bar[hidden] { display: none; }
+.reader-overlay-player {
+  width: min(340px, calc(100vw - 24px));
+  padding: 10px;
+}
+.reader-overlay-heading { display: flex; justify-content: space-between; align-items: center; }
+.reader-overlay-player audio { display: block; width: 100%; margin: 8px 0; }
+.reader-overlay-player [role="status"]:empty { display: none; }
+
 .reader-audio-bar[data-audio-size="expanded"] { width: 344px; }
 .reader-audio-bar[data-audio-layout="dock"] { width: min(420px, calc(100vw - 24px)); }
 .reader-audio-bar[data-audio-layout="dock"][data-audio-size="expanded"] { width: min(344px, calc(100vw - 24px)); }
