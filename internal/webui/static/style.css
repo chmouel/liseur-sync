@@ -3233,7 +3233,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .abs-offset-info label, .abs-offset-info strong {
 	margin: 0;
 	color: var(--ink);
-	font-size: 1rem;
+	font-size: .95rem;
 	font-weight: 600;
 }
 .card .abs-offset-info p {
@@ -3243,7 +3243,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 }
 .abs-offset-preview output {
 	white-space: nowrap;
-	color: var(--primary-dim);
+	color: var(--primary);
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
 }
@@ -3267,7 +3267,8 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	display: inline-flex;
 	align-items: center;
 	border: 1px solid var(--line);
-	border-radius: var(--radius);
+	border-radius: var(--radius-sm);
+	overflow: hidden;
 	color: var(--ink);
 	background: var(--surface);
 	font-variant-numeric: tabular-nums;
@@ -3275,7 +3276,8 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .abs-offset-stepper button {
 	background: transparent;
 	border: 0;
-	color: var(--primary-dim);
+	border-radius: 0;
+	color: var(--primary);
 	font: inherit;
 	font-size: 1.25rem;
 	cursor: pointer;
@@ -3284,6 +3286,10 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 }
 .abs-offset-stepper button:hover {
 	background: var(--surface-2);
+}
+.abs-offset-stepper button:focus-visible,
+.abs-offset-stepper input[type="number"]:focus-visible {
+	outline-offset: -2px;
 }
 .abs-offset-stepper input[type="number"] {
 	appearance: textfield;
@@ -3304,7 +3310,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .abs-offset-stepper span {
 	padding: 0 .45rem 0 .125rem;
 }
-@media (max-width: 38rem) {
+@media (max-width: 36em) {
 	.abs-offset-options {
 		width: 100%;
 	}
@@ -3442,8 +3448,13 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	.audiobook-change-btn,
 	.audiobook-unlink-btn,
 	.audiobook-search-form .btn,
+	.abs-offset-actions .btn,
 	.follow-along-form .btn,
 	.follow-along-lang select {
+		min-height: 44px;
+	}
+	.abs-offset-stepper button {
+		min-width: 44px;
 		min-height: 44px;
 	}
 }
