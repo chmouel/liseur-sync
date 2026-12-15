@@ -109,6 +109,7 @@ func (m *spotifyMemStore) getPreview(key string) (spotifyCachedPreview, bool) {
 
 // BookSpotifyView holds the state rendered inside the book page's Spotify card.
 type BookSpotifyView struct {
+	HasCover      bool
 	Status        spotify.Status
 	Align         bool
 	Fallback      *spotify.Place
@@ -241,6 +242,7 @@ func (s *Server) bookSpotifyView(ctx context.Context, u *store.User, book store.
 		return nil
 	}
 	v := &BookSpotifyView{
+		HasCover:    book.CoverSHA256 != "",
 		BookID:      book.ID,
 		CanRead:     bookReadable(book),
 		Connected:   connected,

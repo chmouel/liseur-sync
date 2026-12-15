@@ -3107,178 +3107,168 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 }
 
 /* Unified Audiobook section on book detail page */
+.book-audiobook, .book-audiobook + .bookorganization {
+	max-width: 68rem;
+}
 .book-audiobook {
 	scroll-margin-top: calc(var(--topbar) + 1rem + env(safe-area-inset-top, 0px));
+	container-type: inline-size;
+	padding: clamp(1rem, 2.2vw, 1.65rem);
+	border-radius: .75rem;
 }
 .book-audiobook > h2 {
-	margin: 0 0 .75rem;
+	display: flex;
+	align-items: center;
+	gap: .65rem;
+	margin-bottom: 1rem;
+	font-size: 1.15rem;
 }
+.book-audiobook > h2 .ui-icon, .audio-setting > .ui-icon {
+	color: var(--primary);
+	background: color-mix(in srgb, var(--primary) 10%, transparent);
+	border-radius: .55rem;
+	padding: .45rem;
+	width: 2.15rem;
+	height: 2.15rem;
+}
+.book-audiobook > h2 .ui-icon { width: 2.45rem; height: 2.45rem; }
 .audiobook-tabs {
 	display: flex;
-	gap: 1.25rem;
+	gap: .25rem;
 	border-bottom: 1px solid var(--line);
-	margin: 0 0 1.25rem;
 	overflow-x: auto;
+	margin-bottom: 1.1rem;
 }
 .audiobook-tab {
-	display: inline-flex;
-	align-items: center;
-	gap: .4rem;
-	padding: .55rem 0;
-	margin-bottom: -1px;
-	font: inherit;
+	padding: .6rem .9rem;
 	font-size: .9rem;
-	font-weight: 500;
 	color: var(--muted);
 	background: transparent;
 	border: 0;
 	border-bottom: 2px solid transparent;
-	border-radius: 0;
-	cursor: pointer;
+	border-radius: var(--radius) var(--radius) 0 0;
 	white-space: nowrap;
-	transition: color .15s ease, border-color .15s ease;
 }
-.audiobook-tab:hover {
-	color: var(--ink);
-}
+.audiobook-tab:hover { background: var(--surface-2); }
 .audiobook-tab.is-active {
 	color: var(--ink);
+	background: color-mix(in srgb, var(--primary) 8%, transparent);
 	font-weight: 600;
 	border-bottom-color: var(--primary);
 }
-.audiobook-tab:focus-visible {
-	outline: 2px solid var(--primary);
-	outline-offset: 2px;
-	border-radius: var(--radius-sm);
-}
-.tab-indicator-linked {
-	display: inline-flex;
-	align-items: center;
-	color: var(--ok);
-}
-.audiobook-check-icon {
-	flex: none;
-}
-.audiobook-tabpanel[hidden] {
-	display: none;
-}
-.audiobook-provider-body > :first-child {
-	margin-top: 0;
-}
-.audiobook-recording-head {
-	margin-bottom: .75rem;
-}
-.audiobook-recording-title {
-	margin: 0;
-	font-size: 1rem;
-	line-height: 1.4;
-}
-.audiobook-recording-meta {
-	margin: .2rem 0 0;
-	font-size: .875rem;
-}
-.audiobook-status-row {
+.audiobook-tab:focus-visible { outline-offset: -3px; }
+.tab-indicator-linked:not([hidden]) { display: inline-flex; color: var(--ok); }
+.audiobook-check-icon { flex: none; }
+.audiobook-tabpanel[hidden] { display: none; }
+.audiobook-provider-body > :first-child { margin-top: 0; }
+.audiobook-recording-head, .transcript-row, .abs-offset, .audiobook-status-row {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: space-between;
-	gap: .5rem 1rem;
-	margin: .5rem 0 0;
+	gap: .8rem 1.25rem;
 }
-summary.audiobook-status-row { cursor: pointer; }
-summary.audiobook-status-row::-webkit-details-marker { display: none; }
-.transcript-count { white-space: nowrap; }
-@media (min-width: 32rem) {
-	.transcript-count::before { content: "· "; }
-}
-@media (max-width: 31.99rem) {
-	.transcript-count { display: block; }
+.audiobook-recording-head { margin-bottom: 1rem; gap: .75rem 1rem; }
+.audiobook-cover { width: 3.75rem; height: 5.5rem; object-fit: cover; border-radius: var(--radius); }
+.audiobook-recording-info { flex: 1 1 16rem; overflow-wrap: anywhere; }
+.audiobook-recording-title { margin: 0; font-size: 1.05rem; line-height: 1.4; }
+.audiobook-recording-meta { margin: .2rem 0 0; font-size: .875rem; }
+.audiobook-recording-info > :is(.audiobook-linked-badge, .tag) {
+	display: inline-flex;
+	margin-top: .45rem;
 }
 .audiobook-linked-badge {
 	display: inline-flex;
 	align-items: center;
-	gap: .35rem;
-	font-size: .875rem;
-	font-weight: 500;
+	gap: .3rem;
+	font-size: .85rem;
+	font-weight: 600;
 	color: var(--ok);
 }
-.audiobook-status-actions {
-	display: flex;
-	align-items: center;
-	gap: 1rem;
+.audiobook-recording-info .audiobook-linked-badge {
+	padding: .1rem .5rem;
+	border-radius: 1rem;
+	background: color-mix(in srgb, var(--ok) 10%, transparent);
+	font-size: .8rem;
 }
-.audiobook-inline-form {
+.audiobook-status-actions { display: flex; align-items: center; gap: .5rem; }
+.audiobook-status-actions .bookmenu { position: relative; }
+.audiobook-status-actions .bookmenu summary {
 	margin: 0;
+	height: 2.5rem;
+	width: 2.5rem;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	font-size: 1.25rem;
 }
-.audiobook-change-btn,
-.audiobook-unlink-btn {
-	font-size: .875rem;
-	color: var(--muted);
-	text-decoration: none;
-}
-.audiobook-change-btn:hover {
-	color: var(--ink);
-	text-decoration: underline;
-}
-.audiobook-unlink-btn:hover {
-	color: var(--danger);
-	text-decoration: underline;
-}
-.abs-offset {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	flex-wrap: wrap;
-	gap: 1rem 2rem;
-	margin: 1.25rem 0 0;
-	padding-top: 1.25rem;
+.book-audiobook .btn { min-height: 2.5rem; border-radius: var(--radius); }
+.audio-transcript, .abs-offset {
 	border-top: 1px solid var(--line-soft);
+	padding-top: 1.1rem;
+	margin-top: 1.1rem;
 	font-size: .875rem;
 }
-.abs-offset-info {
-	flex: 1 1 20rem;
-	overflow-wrap: anywhere;
-}
-.abs-offset-info label, .abs-offset-info strong {
-	margin: 0;
-	color: var(--ink);
-	font-size: .95rem;
-	font-weight: 600;
-}
-.card .abs-offset-info p {
+.audio-transcript:not(:last-child) { margin-bottom: 1rem; }
+.audio-transcript summary { cursor: pointer; }
+summary.audiobook-status-row::-webkit-details-marker { display: none; }
+details[open] > .audiobook-status-row { margin-bottom: 1rem; }
+.audiobook-status-row .audiobook-change-btn { color: var(--primary); font-weight: 500; }
+.audiobook-status-row:hover .audiobook-change-btn { text-decoration: underline; }
+.transcript-count { white-space: nowrap; font-weight: 400; }
+.transcript-count::before { content: "· "; }
+.audio-setting { display: flex; gap: .75rem; }
+.audio-setting, .abs-offset-info { flex: 1 1 18rem; overflow-wrap: anywhere; }
+.audio-setting label, .abs-offset-info strong { margin: 0; color: var(--ink); font-size: .96rem; font-weight: 600; }
+.card .audio-setting p, .card .abs-offset-info p {
 	display: block;
 	margin: .25rem 0 0;
-	max-width: 53ch;
+	max-width: 49ch;
 }
+.transcript-empty { margin-left: .5rem; font-size: .8rem; }
+.transcript-row .audiobook-upload {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: .35rem .65rem;
+	flex: 1 1 27rem;
+	max-width: 31rem;
+	min-width: 0;
+}
+.transcript-row input[type="file"] { width: 100%; min-width: 0; }
+.transcript-row .btn .ui-icon { width: 1rem; height: 1rem; }
+.transcript-formats, .transcript-row progress, .transcript-row .uploadstatus {
+	grid-column: 1 / -1;
+	font-size: .8rem;
+}
+.transcript-row progress { width: 100%; accent-color: var(--primary); }
+.transcript-row .uploadstatus:empty { display: none; }
+.audio-transcript .audiobook-secondary-toggle { margin: .45rem 0 0 2.9rem; }
+.audio-transcript .audiobook-secondary-toggle summary { color: var(--primary); }
+.audio-generation { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: .5rem; }
+.card .audio-generation > label:not(.check) { flex: 1 1 18rem; min-width: 0; margin: 0; gap: .25rem; }
+.audio-generation p { margin: 0; align-self: center; }
 .abs-offset-preview output {
-	white-space: nowrap;
 	color: var(--primary);
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
 }
-.abs-offset-options {
-	display: grid;
-	gap: .5rem;
-}
+.abs-offset-options { display: grid; gap: .55rem; }
 .abs-offset-actions {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: .625rem;
+	gap: .65rem;
 }
-.abs-offset-options .abs-offset-actions:last-child {
-	justify-content: space-between;
-}
-.abs-offset-actions .linkish {
-	font-size: .875rem;
-}
+.abs-offset-options .abs-offset-actions:last-child { justify-content: space-between; }
+.abs-offset-actions .linkish { font-size: .85rem; color: var(--ink-dim); }
+.abs-offset-actions .linkish:is(:hover, :focus-visible) { color: var(--primary); }
+.abs-offset-step { margin: 0; display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); }
+.abs-offset-step select { padding: .4rem; height: 2.5rem; border-radius: var(--radius); }
 .abs-offset-stepper {
 	display: inline-flex;
 	align-items: center;
 	border: 1px solid var(--line);
-	border-radius: var(--radius-sm);
+	border-radius: var(--radius);
 	overflow: hidden;
-	color: var(--ink);
 	background: var(--surface);
 	font-variant-numeric: tabular-nums;
 }
@@ -3287,45 +3277,48 @@ summary.audiobook-status-row::-webkit-details-marker { display: none; }
 	border: 0;
 	border-radius: 0;
 	color: var(--primary);
-	font: inherit;
-	font-size: 1.25rem;
-	cursor: pointer;
-	width: 2.5rem;
-	height: 2.5rem;
+	font-size: 1.2rem;
+	padding: 0;
+	width: 2.4rem;
+	height: calc(2.5rem - 2px);
 }
-.abs-offset-stepper button:hover {
-	background: var(--surface-2);
-}
+.abs-offset-stepper button:hover { background: var(--surface-2); }
 .abs-offset-stepper button:focus-visible,
-.abs-offset-stepper input[type="number"]:focus-visible {
-	outline-offset: -2px;
-}
+.abs-offset-stepper input[type="number"]:focus-visible { outline-offset: -2px; }
 .abs-offset-stepper input[type="number"] {
 	appearance: textfield;
 	font-size: 1rem;
 	font-weight: 600;
-	color: inherit;
-	padding: .375rem .125rem;
+	padding: .35rem .125rem;
 	text-align: right;
 	border: 0;
-	width: 4rem;
+	width: 3.6rem;
 	min-width: 0;
 	background: transparent;
 }
 .abs-offset-stepper input::-webkit-inner-spin-button,
-.abs-offset-stepper input::-webkit-outer-spin-button {
-	appearance: none;
+.abs-offset-stepper input::-webkit-outer-spin-button { appearance: none; }
+.abs-offset-stepper span { padding: 0 .45rem 0 .125rem; }
+@container (max-width: 47rem) {
+	.transcript-row .audiobook-upload { flex-basis: 100%; max-width: none; }
 }
-.abs-offset-stepper span {
-	padding: 0 .45rem 0 .125rem;
+@container (max-width: 43rem) {
+	.abs-offset-options { flex-basis: 100%; max-width: 27rem; }
+	.abs-offset-actions .btn { flex: 1; }
 }
-@media (max-width: 36em) {
-	.abs-offset-options {
-		width: 100%;
-	}
-	.abs-offset-actions .btn {
-		flex-grow: 1;
-	}
+@container (max-width: 32rem) {
+	.audiobook-tab { font-size: .8rem; padding-inline: .5rem; gap: .2rem; }
+	.audiobook-recording-info { flex-basis: 65%; }
+	.audiobook-status-actions { flex: 1 0 100%; }
+	.audiobook-status-actions .audiobook-change-btn { flex: 1; }
+	.transcript-count { display: block; }
+	.transcript-count::before { content: none; }
+	.transcript-row .audiobook-upload { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+	.transcript-formats { grid-row: 2; }
+	.abs-offset-options { width: 100%; }
+	.abs-offset-step { width: 100%; }
+	.abs-offset-step select { height: 2.25rem; }
+	.abs-offset-actions .muted { font-size: .8rem; }
 }
 .audiobook-confirm-bar {
 	margin-top: 1rem;
@@ -3376,10 +3369,9 @@ summary.audiobook-status-row::-webkit-details-marker { display: none; }
 
 @media (pointer: coarse) {
 	.audiobook-tab,
-	.audiobook-change-btn,
-	.audiobook-unlink-btn,
-	.audiobook-search-form .btn,
-	.abs-offset-actions .btn {
+	.book-audiobook .btn,
+	.audiobook-status-actions .bookmenu summary,
+	.abs-offset-step select {
 		min-height: 44px;
 	}
 	.abs-offset-stepper button {

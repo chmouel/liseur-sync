@@ -178,6 +178,7 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		Item: audiobookshelf.Item{
 			ID:        "abs-1",
 			Title:     "Le Problème à trois corps",
+			Authors:   []string{"Liu Cixin"},
 			Narrators: []string{"Vincent Schmitt"},
 			Language:  "fr",
 			Duration:  16*3600 + 42*60,
@@ -208,7 +209,10 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		`id="audiobook-tab-audiobookshelf"`,
 		`aria-selected="true"`,
 		`tab-indicator-linked`,
-		"Vincent Schmitt · French · 16h 42m",
+		"Liu Cixin · Read by Vincent Schmitt · French · 16h 42m",
+		`aria-label="More recording actions"`,
+		`aria-label="Adjustment step"`,
+		`data-transcript-upload="audiobookshelf"`,
 		"Change recording",
 		"Positive values start the audio later in each chapter.",
 	} {
@@ -424,6 +428,19 @@ func TestBookPageFailedRecordingReplacementKeepsTheExistingLink(t *testing.T) {
 	}
 	if !strings.Contains(string(panel), "Vincent Schmitt · French · 16h 42m") {
 		t.Fatalf("the panel no longer shows the linked recording: %s", panel)
+	}
+}
+
+func TestOffsetPreview(t *testing.T) {
+	for seconds, want := range map[float64]string{
+		0:     "No shift",
+		-2.5:  "−2.5s earlier",
+		59.99: "+1m 00.0s later (60.0 s)",
+		542.5: "+9m 02.5s later (542.5 s)",
+	} {
+		if got := offsetPreview(seconds); got != want {
+			t.Errorf("offsetPreview(%v) = %q, want %q", seconds, got, want)
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ package webui
 // attaches one where the book's folder accepts uploads.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -31,8 +32,8 @@ type AudiobookUploader interface {
 type BookAudioView struct {
 	Generation generationView
 	Title      string
-	Narrators  string
-	Duration   string
+	HasCover   bool
+	Meta       string
 	Seconds    float64
 	Chapters   []BookAudioChapter
 	// Playable is a pairing the API would stream positions across: the
@@ -73,13 +74,10 @@ func (s *Server) bookAudio(ctx context.Context, viewerID string, book store.Cata
 	v := &BookAudioView{
 		Generation: s.generation(viewerID, book.ID, "local"),
 		CanMap:     s.checkLocalMapping(ctx, viewerID, book, ab, admin) == nil,
-		Title:      ab.Title,
-		Duration:   audioDuration(ab.DurationSeconds),
+		Title:      cmp.Or(ab.Title, book.Title),
+		HasCover:   book.CoverSHA256 != "",
 		Seconds:    ab.DurationSeconds,
 	}
-	var narrators []string
-	_ = json.Unmarshal(ab.NarratorsJSON, &narrators)
-	v.Narrators = strings.Join(narrators, ", ")
 	var mapping audiomap.Mapping
 	if book.Status == store.BookActive &&
 		link.State == store.BookAudiobookActive &&
@@ -93,6 +91,22 @@ func (s *Server) bookAudio(ctx context.Context, viewerID string, book store.Cata
 	}
 	var chapters []m4b.Chapter
 	_ = json.Unmarshal(ab.ChaptersJSON, &chapters)
+	var authors, narrators, meta []string
+	_ = json.Unmarshal(ab.AuthorsJSON, &authors)
+	_ = json.Unmarshal(ab.NarratorsJSON, &narrators)
+	if len(authors) > 0 {
+		meta = append(meta, strings.Join(authors, ", "))
+	}
+	if len(narrators) > 0 {
+		meta = append(meta, "Read by "+strings.Join(narrators, ", "))
+	}
+	if duration := audioDuration(ab.DurationSeconds); duration != "" {
+		meta = append(meta, duration)
+	}
+	if len(chapters) > 0 {
+		meta = append(meta, plural(len(chapters), "chapter"))
+	}
+	v.Meta = strings.Join(meta, " · ")
 	for _, c := range chapters {
 		// "Track 07" says less than the book does about the same chapter.
 		title := c.Title

@@ -14,29 +14,32 @@ templ generateTranscript(prefix, csrf, book, provider, generation string, passag
 			<p role="status">{ v.Message }</p>
 		}
 		if v.Enabled {
-			<form method="post" action={ prefix + "books/" + book + "/generate" }>
-				<input type="hidden" name="csrf" value={ csrf }/>
-				<input type="hidden" name="provider" value={ provider }/>
-				<input type="hidden" name="generation" value={ generation }/>
-				if provider == "audiobookshelf" {
-					<label>Recording source
-						<select name="source">
-							<option value="auto">Automatic (shared file or stream)</option>
-							<option value="file">Local file</option>
-							<option value="stream">Stream from Audiobookshelf</option>
-						</select>
-					</label>
-					<label>Path for local file
-						<input type="text" name="path" placeholder="/audiobooks/Book.m4b"/>
-					</label>
-				}
-				<p class="muted">Liseur Transcribe will read the full EPUB and M4B.</p>
-				if passages > 0 {
-					<button class="btn" type="submit">Generate replacement transcript</button>
-				} else {
-					<button class="btn" type="submit">Generate transcript</button>
-				}
-			</form>
+			<details class="audiobook-secondary-toggle">
+				<summary>Generate a transcript</summary>
+				<form class="audio-generation" method="post" action={ prefix + "books/" + book + "/generate" }>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<input type="hidden" name="provider" value={ provider }/>
+					<input type="hidden" name="generation" value={ generation }/>
+					if provider == "audiobookshelf" {
+						<label>Recording source
+							<select name="source">
+								<option value="auto">Automatic (shared file or stream)</option>
+								<option value="file">Local file</option>
+								<option value="stream">Stream from Audiobookshelf</option>
+							</select>
+						</label>
+						<label>Path for local file
+							<input type="text" name="path" placeholder="/audiobooks/Book.m4b"/>
+						</label>
+					}
+					<p class="muted">Liseur Transcribe reads the full EPUB and M4B.</p>
+					if passages > 0 {
+						<button class="btn" type="submit">Generate replacement transcript</button>
+					} else {
+						<button class="btn" type="submit">Generate transcript</button>
+					}
+				</form>
+			</details>
 		}
 	}
 }

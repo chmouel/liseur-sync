@@ -17,7 +17,8 @@ templ checkIcon() {
 // details page with tabs for Audiobookshelf, Local M4B, and Spotify.
 templ bookAudiobookSection(prefix, csrf string, b BookView) {
 	<section id="audiobook" class="card book-audiobook" aria-labelledby="audiobook-heading">
-		<h2 id="audiobook-heading">Audiobook</h2>
+		<h2 id="audiobook-heading">@uiIcon("Audiobookshelf") Audiobook</h2>
+		<script type="module" src={ prefix + "static/book-upload.js" }></script>
 		<div class="audiobook-tabs" role="tablist" aria-label="Audiobook providers">
 			if b.Audiobookshelf != nil {
 				{{ active := b.ActiveAudioTab == "audiobookshelf" }}
@@ -32,12 +33,10 @@ templ bookAudiobookSection(prefix, csrf string, b BookView) {
 					data-audiobook-tab="audiobookshelf"
 				>
 					<span>Audiobookshelf</span>
-					if b.Audiobookshelf.Linked() {
-						<span class="tab-indicator tab-indicator-linked" title="Linked">
-							@checkIcon()
-							<span class="visually-hidden">(linked)</span>
-						</span>
-					}
+					<span class="tab-indicator tab-indicator-linked" title="Linked" hidden?={ !b.Audiobookshelf.Linked() }>
+						@checkIcon()
+						<span class="visually-hidden">(linked)</span>
+					</span>
 				</button>
 			}
 			if b.Audio != nil || b.CanAddAudio {
@@ -74,12 +73,10 @@ templ bookAudiobookSection(prefix, csrf string, b BookView) {
 					data-audiobook-tab="spotify"
 				>
 					<span>Spotify</span>
-					if b.Spotify.Link != nil {
-						<span class="tab-indicator tab-indicator-linked" title="Linked">
-							@checkIcon()
-							<span class="visually-hidden">(linked)</span>
-						</span>
-					}
+					<span class="tab-indicator tab-indicator-linked" title="Linked" hidden?={ b.Spotify.Link == nil }>
+						@checkIcon()
+						<span class="visually-hidden">(linked)</span>
+					</span>
 				</button>
 			}
 		</div>
@@ -122,6 +119,12 @@ templ bookAudiobookSection(prefix, csrf string, b BookView) {
 	</section>
 }
 
+templ recordingCover(prefix, id string, hasCover bool) {
+	if hasCover {
+		<img class="audiobook-cover" src={ prefix + "books/" + id + "/cover?size=thumbnail" } alt="" loading="lazy"/>
+	}
+}
+
 templ transcriptStatus(passages int) {
 	<span class="audiobook-linked-badge">
 		@checkIcon()
@@ -129,32 +132,53 @@ templ transcriptStatus(passages int) {
 	</span>
 }
 
-templ transcriptPanel(prefix, csrf, bookID, provider, generation string, passages int, canUpload bool) {
-	if passages > 0 && canUpload {
-		<details>
-			<summary class="audiobook-status-row">
-				@transcriptStatus(passages)
-				<span class="audiobook-change-btn">Replace transcript</span>
-			</summary>
-			@transcriptForm(prefix, csrf, bookID, provider, generation)
-		</details>
-	} else if passages > 0 {
-		@transcriptStatus(passages)
-	} else if canUpload {
-		@transcriptForm(prefix, csrf, bookID, provider, generation)
-	}
+templ transcriptPanel(prefix, csrf, bookID, provider, generation string, passages int, canUpload bool, job generationView) {
+	<section class="audio-transcript" aria-label="Transcript">
+		if passages > 0 && canUpload {
+			<details>
+				<summary class="audiobook-status-row">
+					@transcriptStatus(passages)
+					<span class="audiobook-change-btn">Replace transcript</span>
+				</summary>
+				@transcriptForm(prefix, csrf, bookID, provider, generation, passages)
+			</details>
+		} else if passages > 0 {
+			@transcriptStatus(passages)
+		} else if canUpload {
+			@transcriptForm(prefix, csrf, bookID, provider, generation, passages)
+		} else {
+			<span class="muted">No transcript attached</span>
+		}
+		if canUpload {
+			@generateTranscript(prefix, csrf, bookID, provider, generation, passages, job)
+		}
+	</section>
 }
 
-templ transcriptForm(prefix, csrf, bookID, provider, generation string) {
-	if provider == "local" {
-		<p class="muted">Passage timings apply to everyone with access to this audiobook.</p>
-	} else {
-		<p class="muted">Choose the transcript for this recording. Audiobookshelf only provides the duration for verification.</p>
-	}
-	<form class="upload" method="post" enctype="multipart/form-data" action={ prefix + "books/" + bookID + "/transcript?provider=" + provider + "&generation=" + generation + "&csrf=" + csrf }>
-		<label>Transcript (.transcribe or .zst) <input type="file" name="file" accept=".transcribe,.zst" required/></label>
-		<button class="btn" type="submit">Upload transcript</button>
-	</form>
+templ transcriptForm(prefix, csrf, bookID, provider, generation string, passages int) {
+	<div class="transcript-row">
+		<div class="audio-setting">
+			@uiIcon("Pages")
+			<div>
+				<label for={ "transcript-" + provider }>Transcript</label>
+				if passages == 0 {
+					<span class="muted transcript-empty">None attached</span>
+				}
+				if provider == "local" {
+					<p class="muted">Timings apply to everyone with access to this audiobook.</p>
+				} else {
+					<p class="muted">Audiobookshelf provides the duration but no transcript.</p>
+				}
+			</div>
+		</div>
+		<form class="upload audiobook-upload" method="post" enctype="multipart/form-data" action={ prefix + "books/" + bookID + "/transcript?provider=" + provider + "&generation=" + generation + "&csrf=" + csrf } data-transcript-upload={ provider }>
+			<input id={ "transcript-" + provider } type="file" name="file" accept=".transcribe,.zst" aria-describedby={ "formats-" + provider } required/>
+			<button class="btn primary" type="submit">@uiIcon("Upload") Upload transcript</button>
+			<span class="muted transcript-formats" id={ "formats-" + provider }>.transcribe or .zst · 128 MiB max</span>
+			<progress max="100" value="0" hidden data-upload-progress aria-label="Transcript upload"></progress>
+			<span class="uploadstatus" role="status"></span>
+		</form>
+	</div>
 }
 
 templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
@@ -169,54 +193,59 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 			{{ item := v.Item }}
 			{{ link := item.Link }}
 			<div class="audiobook-recording-head">
+				@recordingCover(prefix, v.BookID, v.HasCover && !item.AudioMissing)
 				<div class="audiobook-recording-info">
 					<p class="audiobook-recording-title"><strong>{ v.RecordingTitle() }</strong></p>
 					if meta := v.RecordingMeta(); meta != "" {
 						<p class="muted audiobook-recording-meta">{ meta }</p>
 					}
+					if item.AudioMissing {
+						<span class="tag abs-warning">Recording unavailable</span>
+					} else if link.State == store.AudiobookLinkNeedsMapping {
+						<span class="tag abs-warning">Needs chapter confirmation</span>
+					} else if link.State == store.AudiobookLinkSuspended {
+						<span class="tag abs-warning">Sync paused</span>
+					} else {
+						<span class="audiobook-linked-badge">
+							@checkIcon()
+							Linked
+						</span>
+					}
 				</div>
-			</div>
-			<div class="audiobook-status-row">
-				if item.AudioMissing {
-					<span class="tag abs-warning">Recording unavailable</span>
-				} else if link.State == store.AudiobookLinkNeedsMapping {
-					<span class="tag abs-warning">Needs chapter confirmation</span>
-				} else if link.State == store.AudiobookLinkSuspended {
-					<span class="tag abs-warning">Sync paused</span>
-				} else {
-					<span class="audiobook-linked-badge">
-						@checkIcon()
-						Linked
-					</span>
-				}
 				<div class="audiobook-status-actions">
-					<button type="button" class="linkish audiobook-change-btn" data-toggle-target="abs-change-panel" aria-expanded="false" aria-controls="abs-change-panel">
+					<button type="button" class="btn audiobook-change-btn" data-toggle-target="abs-change-panel" aria-expanded={ strconv.FormatBool(v.Searched) } aria-controls="abs-change-panel">
 						Change recording
 					</button>
-					<form
-						class="audiobook-inline-form"
-						method="post"
-						action={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
-						hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
-						hx-target="#audiobookshelf-panel"
-						hx-swap="outerHTML"
-						hx-confirm="Unlink this Audiobookshelf recording?"
-					>
-						<input type="hidden" name="csrf" value={ csrf }/>
-						<input type="hidden" name="item_id" value={ link.ItemID }/>
-						<input type="hidden" name="generation" value={ link.Generation }/>
-						<input type="hidden" name="action" value="unlink"/>
-						<button type="submit" class="linkish audiobook-unlink-btn">Unlink</button>
-					</form>
+					<details class="bookmenu">
+						<summary aria-label="More recording actions" title="More recording actions"><span aria-hidden="true">⋯</span></summary>
+						<div class="menu">
+							<form
+								method="post"
+								action={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
+								hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
+								hx-target="#audiobookshelf-panel"
+								hx-swap="outerHTML"
+								hx-confirm="Unlink this Audiobookshelf recording?"
+							>
+								<input type="hidden" name="csrf" value={ csrf }/>
+								<input type="hidden" name="item_id" value={ link.ItemID }/>
+								<input type="hidden" name="generation" value={ link.Generation }/>
+								<input type="hidden" name="action" value="unlink"/>
+								<button type="submit" class="linkish danger">Unlink</button>
+							</form>
+						</div>
+					</details>
 				</div>
+			</div>
+			<div id="abs-change-panel" class="audiobook-change-panel" hidden?={ !v.Searched }>
+				@bookAudiobookshelfSearchForm(prefix, csrf, v)
 			</div>
 			if !item.AudioMissing && link.State != store.AudiobookLinkSuspended {
 				{{ passages := 0 }}
 				if item.Mapping.Transcribed {
 					{{ passages = len(item.Mapping.Segments) }}
 				}
-				@transcriptPanel(prefix, csrf, v.BookID, "audiobookshelf", link.Generation, passages, true)
-				@generateTranscript(prefix, csrf, v.BookID, "audiobookshelf", link.Generation, passages, v.Generation)
+				@transcriptPanel(prefix, csrf, v.BookID, "audiobookshelf", link.Generation, passages, true, v.Generation)
 			}
 			if link.State == store.AudiobookLinkNeedsMapping && !item.AudioMissing {
 				<div class="audiobook-confirm-bar">
@@ -257,9 +286,6 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 					</div>
 				</div>
 			}
-			<div id="abs-change-panel" class="audiobook-change-panel" hidden?={ !v.Searched }>
-				@bookAudiobookshelfSearchForm(prefix, csrf, v)
-			</div>
 			if link.State == store.AudiobookLinkActive && !item.AudioMissing && !item.Mapping.Transcribed {
 				@bookAudioOffset(prefix, csrf, v)
 			}
@@ -294,24 +320,40 @@ templ bookAudioOffset(prefix, csrf string, v BookAudiobookshelfView) {
 				<button class="linkish" type="submit" name="action" value="resume">Cancel</button>
 			</div>
 		} else {
-			<div class="abs-offset-info">
-				<label for="abs-offset-points">Audio offset</label>
-				if item.Link.ConfirmedLinear {
-					<p class="muted">This offset applies to the whole book. Positive values start the audio later.</p>
-				} else {
-					<p class="muted">Positive values start the audio later in each chapter.</p>
-				}
-				if adj.Seq > 0 {
-					<p class="abs-offset-preview">{ adj.Chapter } · <output for="abs-offset-points" data-seconds={ strconv.FormatFloat(adj.SecondsPerPoint(), 'f', -1, 64) }>{ offsetPreview(item.Mapping.Offset*100*adj.SecondsPerPoint()) }</output></p>
-				}
+			<div class="audio-setting abs-offset-info">
+				@uiIcon("Settings")
+				<div>
+					<label for="abs-offset-points">Audio offset<span class="visually-hidden"> in percent</span></label>
+					if item.Link.ConfirmedLinear {
+						<p class="muted">Positive values start the audio later across the whole book.</p>
+					} else {
+						<p class="muted">Positive values start the audio later in each chapter.</p>
+					}
+					if adj.Seq > 0 {
+						<p class="abs-offset-preview">
+							if adj.Chapter != "" && !item.Link.ConfirmedLinear {
+								{ adj.Chapter + " · " }
+							}
+							<output for="abs-offset-points" data-seconds={ strconv.FormatFloat(adj.SecondsPerPoint(), 'f', -1, 64) }>{ offsetPreview(item.Mapping.Offset*100*adj.SecondsPerPoint()) }</output>
+						</p>
+					}
+				</div>
 			</div>
 			<div class="abs-offset-options">
 				<div class="abs-offset-actions">
+					<label class="abs-offset-step">Step
+						<select id="abs-offset-step" hx-preserve aria-label="Adjustment step">
+							<option value="0.01">0.01%</option>
+							<option value="0.1">0.1%</option>
+							<option value="0.5" selected>0.5%</option>
+							<option value="1">1%</option>
+						</select>
+					</label>
 					<div class="abs-offset-stepper">
-						<button type="button" aria-label="Start audio earlier" data-shift="-0.5">−</button>
+						<button type="button" aria-label="Start audio earlier" data-shift="-1">−</button>
 						<input type="number" id="abs-offset-points" name="offset" value={ offsetPoints(item.Mapping.Offset) } min="-10" max="10" step="0.01" required/>
 						<span aria-hidden="true">%</span>
-						<button type="button" aria-label="Start audio later" data-shift="0.5">+</button>
+						<button type="button" aria-label="Start audio later" data-shift="1">+</button>
 					</div>
 					<button class="btn primary" type="submit" name="action" value="offset">Save</button>
 				</div>
@@ -415,31 +457,20 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 	>
 		if b.Audio != nil {
 			<div class="audiobook-recording-head">
+				@recordingCover(prefix, b.ID, b.Audio.HasCover)
 				<div class="audiobook-recording-info">
-					if b.Audio.Title != "" {
-						<p class="audiobook-recording-title"><strong>{ b.Audio.Title }</strong></p>
+					<p class="audiobook-recording-title"><strong>{ orPlaceholder(b.Audio.Title) }</strong></p>
+					if b.Audio.Meta != "" {
+						<p class="muted audiobook-recording-meta">{ b.Audio.Meta }</p>
 					}
-					<p class="muted audiobook-recording-meta">
-						if b.Audio.Narrators != "" {
-							{ b.Audio.Narrators }
-							if b.Audio.Duration != "" || len(b.Audio.Chapters) > 0 {
-								{ " · " }
-							}
-						}
-						{ b.Audio.Duration }
-						if len(b.Audio.Chapters) > 0 {
-							if b.Audio.Duration != "" {
-								{ " · " }
-							}
-							{ plural(len(b.Audio.Chapters), "chapter") }
-						}
-					</p>
+					if b.Audio.Playable {
+						<span class="audiobook-linked-badge">@checkIcon() Attached</span>
+					} else {
+						<span class="tag abs-warning">Needs alignment</span>
+					}
 				</div>
 			</div>
-			@transcriptPanel(prefix, csrf, b.ID, "local", "", b.Audio.TranscriptPassages, b.Audio.CanMap)
-			if b.Audio.CanMap {
-				@generateTranscript(prefix, csrf, b.ID, "local", "", b.Audio.TranscriptPassages, b.Audio.Generation)
-			}
+			@transcriptPanel(prefix, csrf, b.ID, "local", "", b.Audio.TranscriptPassages, b.Audio.CanMap, b.Audio.Generation)
 			if b.Audio.Playable {
 				@audioPlayer(audioPlayerView{Inline: true, Src: prefix + "books/" + b.ID + "/audio", Seconds: b.Audio.Seconds, Chapters: b.Audio.Chapters})
 				<script type="module" src={ prefix + "static/book-audio.js" }></script>
@@ -464,7 +495,6 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 				<progress max="100" value="0" hidden data-upload-progress></progress>
 				<span class="uploadstatus muted" role="status"></span>
 			</form>
-			<script type="module" src={ prefix + "static/book-audio.js" }></script>
 		}
 	</div>
 }

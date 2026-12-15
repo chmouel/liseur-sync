@@ -18,6 +18,7 @@ import (
 
 // BookAudiobookshelfView is the Audiobookshelf tab state on a book's details page.
 type BookAudiobookshelfView struct {
+	HasCover      bool
 	Generation    generationView
 	BookID        string
 	Item          *audiobookshelf.ItemView
@@ -45,7 +46,12 @@ func (v BookAudiobookshelfView) RecordingMeta() string {
 	if v.Item == nil {
 		return ""
 	}
-	return absItemMeta(v.Item.Item)
+	item := v.Item.Item
+	_, authors := item.Credits()
+	if len(authors) > 0 && len(item.Narrators) > 0 {
+		return strings.Join(authors, ", ") + " · Read by " + absItemMeta(item)
+	}
+	return absItemMeta(item)
 }
 
 func absItemMeta(item audiobookshelf.Item) string {
@@ -94,6 +100,7 @@ func (s *Server) bookAudiobookshelfView(ctx context.Context, u *store.User, book
 		return nil
 	}
 	v := &BookAudiobookshelfView{
+		HasCover:    book.CoverSHA256 != "",
 		Generation:  s.generation(u.ID, book.ID, "audiobookshelf"),
 		BookID:      book.ID,
 		SearchQuery: s.defaultSpotifyQuery(ctx, u, book),
@@ -305,14 +312,18 @@ func offsetPoints(f float64) string {
 }
 
 func offsetPreview(seconds float64) string {
-	if math.Abs(seconds) < 0.05 {
+	tenths := int(math.Round(math.Abs(seconds) * 10))
+	if tenths == 0 {
 		return "No shift"
 	}
-	direction := "later"
+	sign, direction := "+", "later"
 	if seconds < 0 {
-		direction = "earlier"
+		sign, direction = "−", "earlier"
 	}
-	return fmt.Sprintf("%.1f s %s", math.Abs(seconds), direction)
+	if tenths < 600 {
+		return fmt.Sprintf("%s%d.%ds %s", sign, tenths/10, tenths%10, direction)
+	}
+	return fmt.Sprintf("%s%dm %02d.%ds %s (%d.%d s)", sign, tenths/600, tenths/10%60, tenths%10, direction, tenths/10, tenths%10)
 }
 
 func absMutationError(err error) string {

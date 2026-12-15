@@ -522,54 +522,6 @@ function player(section) {
   if (location.hash === "#listen") playButton?.focus();
 }
 
-// The audiobook upload: one large file, so it goes through XHR for a
-// progress bar, and answers in JSON (uploadDone) rather than a redirect.
-function uploadForm(form) {
-  const bar = form.querySelector("[data-upload-progress]");
-  const status = form.querySelector(".uploadstatus");
-  const button = form.querySelector("button[type=submit]");
-  form.addEventListener("submit", (e) => {
-    const input = form.querySelector("input[type=file]");
-    if (!input?.files?.length) return;
-    e.preventDefault();
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", form.action);
-    xhr.setRequestHeader("Accept", "application/json");
-    xhr.responseType = "json";
-    if (button) button.disabled = true;
-    if (bar) { bar.hidden = false; bar.value = 0; }
-    xhr.upload.addEventListener("progress", (ev) => {
-      if (!ev.lengthComputable) return;
-      const pct = Math.round((ev.loaded / ev.total) * 100);
-      if (bar) bar.value = pct;
-      if (status) {
-        status.textContent = pct < 100
-          ? "Uploading… " + pct + "%"
-          : "Checking the file and pairing it with this book…";
-      }
-    });
-    const fail = (text) => {
-      if (button) button.disabled = false;
-      if (bar) bar.hidden = true;
-      if (status) status.textContent = text;
-    };
-    xhr.addEventListener("load", () => {
-      const body = xhr.response || {};
-      if (xhr.status >= 200 && xhr.status < 300 && body.ok) {
-        const url = new URL(location.href);
-        url.search = "?notice=" + encodeURIComponent(body.notice || "audiobook added");
-        url.hash = "listen";
-        location.replace(url.href);
-        return;
-      }
-      fail(body.error || "The upload failed (the server answered " + xhr.status + ").");
-    });
-    xhr.addEventListener("error", () => fail("The upload was interrupted. Check your connection and try again."));
-    xhr.send(new FormData(form));
-  });
-}
-
 if (typeof document !== "undefined") {
   document.querySelectorAll("[data-book-audio]").forEach(player);
-  document.querySelectorAll("[data-audiobook-upload]").forEach(uploadForm);
 }

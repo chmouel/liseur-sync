@@ -146,18 +146,22 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 			</details>
 		} else {
 			<div class="audiobook-recording-head">
+				@recordingCover(prefix, v.BookID, v.HasCover)
 				<div class="audiobook-recording-info">
 					<p class="audiobook-recording-title"><strong>{ v.Link.Title }</strong></p>
-					if v.Link.Authors != "" {
-						<p class="muted audiobook-recording-meta">{ v.Link.Authors }</p>
+					if v.Link.Authors != "" || v.Status.Total > 0 {
+						<p class="muted audiobook-recording-meta">
+							{ v.Link.Authors }
+							if v.Status.Total > 0 {
+								if v.Link.Authors != "" {
+									{ " · " }
+								}
+								{ audioDuration(float64(v.Status.Total) / 1000) }
+							}
+						</p>
 					}
+					<span class="audiobook-linked-badge">@checkIcon() Linked</span>
 				</div>
-			</div>
-			<div class="audiobook-status-row">
-				<span class="audiobook-linked-badge">
-					@checkIcon()
-					Linked · Chapter sync
-				</span>
 			</div>
 			if v.Preview == nil {
 				@spotifyControls(prefix, csrf, v)
