@@ -16,6 +16,8 @@ import (
 	"github.com/chmouel/liseur-sync/internal/audiomap"
 	"github.com/chmouel/liseur-sync/internal/m4b"
 	"github.com/chmouel/liseur-sync/internal/store"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 // AudiobookUploader receives one .m4b onto a book. The rules live in the
@@ -35,9 +37,16 @@ type BookAudioView struct {
 	// Playable is a pairing the API would stream positions across: the
 	// same gate as audio/info, so the player never offers what the
 	// endpoints behind it would refuse.
-	Playable    bool
-	CanMap      bool
-	Transcribed bool
+	Playable           bool
+	CanMap             bool
+	TranscriptPassages int
+}
+
+func syncedPassages(n int) string {
+	if n == 1 {
+		return "1 synced passage"
+	}
+	return message.NewPrinter(language.English).Sprintf("%d synced passages", n)
 }
 
 type BookAudioChapter struct {
@@ -77,7 +86,9 @@ func (s *Server) bookAudio(ctx context.Context, viewerID string, book store.Cata
 		link.MappingKey == audiomap.CatalogMappingKey(book, ab) {
 		v.Playable = json.Unmarshal(link.MappingJSON, &mapping) == nil && len(mapping.Segments) > 0
 	}
-	v.Transcribed = mapping.Transcribed
+	if v.Playable && mapping.Transcribed {
+		v.TranscriptPassages = len(mapping.Segments)
+	}
 	var chapters []m4b.Chapter
 	_ = json.Unmarshal(ab.ChaptersJSON, &chapters)
 	for _, c := range chapters {

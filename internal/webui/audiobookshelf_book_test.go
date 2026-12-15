@@ -217,6 +217,18 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		}
 	}
 
+	if strings.Contains(body, "Transcript attached") || !strings.Contains(body, "Upload transcript") {
+		t.Fatal("expected an empty transcript form for chapter sync")
+	}
+	absFake.linked.Mapping = audiobookshelf.Mapping{Transcribed: true, Segments: make([]audiobookshelf.Segment, 13881)}
+	_, attached := page(t, ts, aliceCookie, "/ui/books/"+bookID)
+	for _, want := range []string{"Transcript attached", "13,881 synced passages", "Replace transcript", `<details><summary class="audiobook-status-row">`} {
+		if !strings.Contains(attached, want) {
+			t.Fatalf("transcript status missing %q", want)
+		}
+	}
+	absFake.linked.Mapping = audiobookshelf.Mapping{}
+
 	csrf := extractCSRF(t, body)
 
 	// 2. Non-Audiobookshelf user gets 404 on book Audiobookshelf endpoints.

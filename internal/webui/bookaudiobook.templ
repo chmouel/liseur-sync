@@ -122,16 +122,38 @@ templ bookAudiobookSection(prefix, csrf string, b BookView) {
 	</section>
 }
 
-templ transcriptForm(prefix, csrf, bookID, provider, generation string, active bool) {
+templ transcriptStatus(passages int) {
+	<span class="audiobook-linked-badge">
+		@checkIcon()
+		<span>Transcript attached <span class="muted transcript-count">{ syncedPassages(passages) }</span></span>
+	</span>
+}
+
+templ transcriptPanel(prefix, csrf, bookID, provider, generation string, passages int, canUpload bool) {
+	if passages > 0 && canUpload {
+		<details>
+			<summary class="audiobook-status-row">
+				@transcriptStatus(passages)
+				<span class="audiobook-change-btn">Replace transcript</span>
+			</summary>
+			@transcriptForm(prefix, csrf, bookID, provider, generation)
+		</details>
+	} else if passages > 0 {
+		@transcriptStatus(passages)
+	} else if canUpload {
+		@transcriptForm(prefix, csrf, bookID, provider, generation)
+	}
+}
+
+templ transcriptForm(prefix, csrf, bookID, provider, generation string) {
+	if provider == "local" {
+		<p class="muted">Passage timings apply to everyone with access to this audiobook.</p>
+	} else {
+		<p class="muted">Choose the .transcribe file for this recording. Audiobookshelf only provides the duration for verification.</p>
+	}
 	<form class="upload" method="post" enctype="multipart/form-data" action={ prefix + "books/" + bookID + "/transcript?provider=" + provider + "&generation=" + generation + "&csrf=" + csrf }>
-		<label>Passage timings <input type="file" name="file" accept=".transcribe" required/></label>
-		<button class="btn" type="submit">
-			if active {
-				Replace transcript
-			} else {
-				Upload transcript
-			}
-		</button>
+		<label>Transcript (.transcribe) <input type="file" name="file" accept=".transcribe" required/></label>
+		<button class="btn" type="submit">Upload transcript</button>
 	</form>
 }
 
@@ -189,8 +211,11 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 				</div>
 			</div>
 			if !item.AudioMissing && link.State != store.AudiobookLinkSuspended {
-				<p class="muted">Use the .transcribe file for this recording. Audiobookshelf provides its duration but no file hash.</p>
-				@transcriptForm(prefix, csrf, v.BookID, "audiobookshelf", link.Generation, item.Mapping.Transcribed)
+				{{ passages := 0 }}
+				if item.Mapping.Transcribed {
+					{{ passages = len(item.Mapping.Segments) }}
+				}
+				@transcriptPanel(prefix, csrf, v.BookID, "audiobookshelf", link.Generation, passages, true)
 			}
 			if link.State == store.AudiobookLinkNeedsMapping && !item.AudioMissing {
 				<div class="audiobook-confirm-bar">
@@ -410,10 +435,7 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 					</p>
 				</div>
 			</div>
-			if b.Audio.CanMap {
-				<p class="muted">Upload a .transcribe file to sync passages for everyone with access to this audiobook.</p>
-				@transcriptForm(prefix, csrf, b.ID, "local", "", b.Audio.Transcribed)
-			}
+			@transcriptPanel(prefix, csrf, b.ID, "local", "", b.Audio.TranscriptPassages, b.Audio.CanMap)
 			if b.Audio.Playable {
 				@audioPlayer(audioPlayerView{Inline: true, Src: prefix + "books/" + b.ID + "/audio", Seconds: b.Audio.Seconds, Chapters: b.Audio.Chapters})
 				<script type="module" src={ prefix + "static/book-audio.js" }></script>

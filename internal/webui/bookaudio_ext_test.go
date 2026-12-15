@@ -284,7 +284,7 @@ func TestBookTranscriptUpload(t *testing.T) {
 		t.Fatal("mapped past end of passage")
 	}
 	_, page := f.get(t, "/ui/books/"+id, f.cookie)
-	if !strings.Contains(page, "Replace transcript") || !strings.Contains(page, `id="listen"`) {
+	if !strings.Contains(page, "Transcript attached") || !strings.Contains(page, "1 synced passage") || !strings.Contains(page, "Replace transcript") || !strings.Contains(page, `id="listen"`) {
 		t.Fatal("missing player or transcript form")
 	}
 

@@ -3185,6 +3185,15 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	gap: .5rem 1rem;
 	margin: .5rem 0 0;
 }
+summary.audiobook-status-row { cursor: pointer; }
+summary.audiobook-status-row::-webkit-details-marker { display: none; }
+.transcript-count { white-space: nowrap; }
+@media (min-width: 32rem) {
+	.transcript-count::before { content: "· "; }
+}
+@media (max-width: 31.99rem) {
+	.transcript-count { display: block; }
+}
 .audiobook-linked-badge {
 	display: inline-flex;
 	align-items: center;
