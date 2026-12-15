@@ -33,7 +33,7 @@ type transcriptionJobs struct {
 
 type generationView struct {
 	Enabled, Running bool
-	Message          string
+	Message, Percent string
 	Owner            string
 }
 
@@ -89,7 +89,7 @@ func (s *Server) StartTranscription(ctx context.Context, cache string) error {
 			continue
 		}
 		if !p.Cleanup {
-			jobs.update(p, "Checking transcription…", true)
+			jobs.update(p, generationView{Running: true, Message: "Checking transcription…"})
 		}
 		go s.pollTranscript(p)
 	}
@@ -130,10 +130,11 @@ func (jobs *transcriptionJobs) save(p pendingTranscript) error {
 	return os.Rename(path+".tmp", path)
 }
 
-func (jobs *transcriptionJobs) update(p pendingTranscript, msg string, running bool) {
+func (jobs *transcriptionJobs) update(p pendingTranscript, v generationView) {
 	jobs.mu.Lock()
 	defer jobs.mu.Unlock()
-	jobs.views[p.key()] = generationView{Owner: p.User, Running: running, Message: msg}
+	v.Owner = p.User
+	jobs.views[p.key()] = v
 }
 
 func (s *Server) generation(user, book, provider string) generationView {
@@ -255,14 +256,14 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 			return "", "", err
 		}
 		defer audio.Close()
-		jobs.update(p, "Sending files…", true)
+		jobs.update(p, generationView{Running: true, Message: "Sending files…"})
 		job, err := server.Submit(ctx, epub, audio)
 		return server.URL, job.ID, err
 	}
 	var err error
 	p.URL, p.ID, err = submit()
 	if err != nil {
-		jobs.update(p, err.Error(), false)
+		jobs.update(p, generationView{Message: err.Error()})
 		return
 	}
 	if err := jobs.save(p); err != nil {
@@ -271,21 +272,37 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 	s.pollTranscript(p)
 }
 
-func describeJob(j transcribe.Job) string {
-	msg := j.State
-	if j.Position > 0 {
-		msg += fmt.Sprintf(" · queue position %d", j.Position)
+func describeJob(j transcribe.Job) generationView {
+	v := generationView{Running: true}
+	switch {
+	case j.State == "queued":
+		v.Message = "Transcription queued"
+		if j.Position > 0 {
+			v.Message += fmt.Sprintf(" · position %d", j.Position)
+		}
+	case j.State == "paused":
+		v.Message = "Transcription paused"
+	case j.State == "pausing":
+		v.Message = "Pausing transcription…"
+	case j.WaitReason != "":
+		v.Message = "Transcription waiting · " + j.WaitReason
+	case j.Stage == "checking":
+		v.Message = "Checking recording…"
+	case j.Stage == "aligning":
+		v.Message = "Aligning passages…"
+		return v
+	case j.Stage == "transcribing":
+		v.Message = "Transcribing audio"
+		if j.ETA != nil && *j.ETA > 0 {
+			v.Message += " · " + readingDuration(time.Duration(*j.ETA)*time.Second) + " remaining"
+		}
+	default:
+		v.Message = "Preparing transcription…"
 	}
-	if j.Stage != "" {
-		msg += " · " + j.Stage
+	if j.Progress != nil && (j.Stage == "transcribing" || *j.Progress > 0) {
+		v.Percent = fmt.Sprint(*j.Progress)
 	}
-	if j.Progress != nil {
-		msg += fmt.Sprintf(" · %.1f%%", *j.Progress)
-	}
-	if j.ETA != nil {
-		msg += fmt.Sprintf(" · %s remaining", time.Duration(*j.ETA)*time.Second)
-	}
-	return msg
+	return v
 }
 
 func (s *Server) pollTranscript(p pendingTranscript) {
@@ -310,21 +327,22 @@ func (s *Server) pollTranscript(p pendingTranscript) {
 			case errors.Is(err, transcribe.ErrGone):
 				msg = err.Error()
 			case err != nil:
-				jobs.update(p, "Waiting for transcription server…", true)
+				jobs.update(p, generationView{Running: true, Message: "Waiting for transcription server…"})
 			case job.State == "failed":
 				msg = "Transcription failed. Check the model and recording."
 			case job.State == "mismatch":
 				msg = "The recording does not match the book."
 			case job.State == "done":
+				jobs.update(p, generationView{Running: true, Message: "Importing transcript…"})
 				msg, err = s.collectTranscript(ctx, p, server)
 				if err != nil {
-					jobs.update(p, "Waiting to retrieve the transcript…", true)
+					jobs.update(p, generationView{Running: true, Message: "Waiting to retrieve the transcript…"})
 				}
 			default:
-				jobs.update(p, describeJob(job), true)
+				jobs.update(p, describeJob(job))
 			}
 			if msg != "" && jobs.ctx.Err() == nil {
-				jobs.update(p, msg, false)
+				jobs.update(p, generationView{Message: msg})
 				p.Cleanup = true
 				if err := jobs.save(p); err != nil {
 					slog.Warn("could not record transcription cleanup", "error", err)

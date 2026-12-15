@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/transcribe"
 )
 
 func TestTranscribeAdminSettings(t *testing.T) {
@@ -85,5 +86,35 @@ func TestTranscriptionRestart(t *testing.T) {
 	}
 	if v := s.generation("u1", "b1", "local"); v.Running || !strings.Contains(v.Message, "does not match") {
 		t.Fatal(v)
+	}
+}
+
+func TestGenerationProgress(t *testing.T) {
+	percent, eta := 42.75, 3900
+	for _, tc := range []struct {
+		job            transcribe.Job
+		message, value string
+	}{
+		{transcribe.Job{State: "queued", Position: 2}, "Transcription queued · position 2", ""},
+		{transcribe.Job{State: "running", Stage: "transcribing", Progress: &percent, ETA: &eta}, "Transcribing audio · 1 h 5 min remaining", "42.75"},
+		{transcribe.Job{State: "running", Stage: "transcribing", Progress: &percent, WaitReason: "GPU busy"}, "Transcription waiting · GPU busy", "42.75"},
+		{transcribe.Job{State: "running", Stage: "aligning", Progress: &percent}, "Aligning passages", ""},
+	} {
+		var out strings.Builder
+		view := describeJob(tc.job)
+		if err := generationStatus("/ui/", "b1", "local", view).Render(t.Context(), &out); err != nil {
+			t.Fatal(err)
+		}
+		html := out.String()
+		if !strings.Contains(html, tc.message) || !strings.Contains(html, "<progress") {
+			t.Errorf("missing progress status: %s", html)
+		}
+		if tc.value == "" {
+			if strings.Contains(html, "value=") {
+				t.Errorf("expected indeterminate progress: %s", html)
+			}
+		} else if !strings.Contains(html, `value="`+tc.value+`"`) || !strings.Contains(html, tc.value+"%") {
+			t.Errorf("wrong progress: %s", html)
+		}
 	}
 }

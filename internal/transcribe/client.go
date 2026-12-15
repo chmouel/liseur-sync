@@ -38,12 +38,13 @@ type Server struct {
 }
 
 type Job struct {
-	ID       string
-	State    string
-	Stage    string
-	Progress *float64 `json:"progress_percent"`
-	Position int      `json:"queue_position"`
-	ETA      *int     `json:"eta_seconds"`
+	ID         string
+	State      string
+	Stage      string
+	WaitReason string   `json:"wait_reason"`
+	Progress   *float64 `json:"progress_percent"`
+	Position   int      `json:"queue_position"`
+	ETA        *int     `json:"eta_seconds"`
 }
 
 var validID = regexp.MustCompile("^[0-9a-f]{32}$")

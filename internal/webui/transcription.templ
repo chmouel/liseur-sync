@@ -1,9 +1,19 @@
 package webui
 
 templ generationStatus(prefix, book, provider string, v generationView) {
-	<p role="status" hx-get={ prefix + "books/" + book + "/generate?provider=" + provider } hx-trigger="every 3s" hx-swap="outerHTML">
-		{ v.Message }
-	</p>
+	<div class="transcription-progress" role="status" hx-get={ prefix + "books/" + book + "/generate?provider=" + provider } hx-trigger="every 3s" hx-swap="outerHTML">
+		<span>{ v.Message }</span>
+		if v.Percent != "" {
+			<strong>{ v.Percent }%</strong>
+		}
+		<progress
+			aria-label="Transcription progress"
+			max="100"
+			if v.Percent != "" {
+				value={ v.Percent }
+			}
+		></progress>
+	</div>
 }
 
 templ generateTranscript(prefix, csrf, book, provider, generation string, passages int, v generationView) {

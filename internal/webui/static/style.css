@@ -3239,7 +3239,16 @@ details[open] > .audiobook-status-row { margin-bottom: 1rem; }
 	grid-column: 1 / -1;
 	font-size: .8rem;
 }
-.transcript-row progress { width: 100%; accent-color: var(--primary); }
+.audio-transcript progress { width: 100%; accent-color: var(--primary); }
+.transcription-progress {
+	display: grid;
+	grid-template-columns: 1fr auto;
+	gap: .25rem .75rem;
+	margin-top: 1rem;
+	font-variant-numeric: tabular-nums;
+}
+.transcription-progress strong { color: var(--primary); }
+.transcription-progress progress { grid-column: 1 / -1; }
 .transcript-row .uploadstatus:empty { display: none; }
 .audio-transcript .audiobook-secondary-toggle { margin: .45rem 0 0 2.9rem; }
 .audio-transcript .audiobook-secondary-toggle summary { color: var(--primary); }
