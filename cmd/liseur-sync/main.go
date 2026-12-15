@@ -264,7 +264,7 @@ func cmdServe(args []string) error {
 	// entry gets its own worker, because each is scoped to the one
 	// account it names and keeps its own bookkeeping.
 	mirrorRunners := mirrorRunners(st, cfg)
-	absService := audiobookshelf.NewService(st, cfg.Audiobookshelf, cfg.SpeechToText)
+	absService := audiobookshelf.NewService(st, cfg.Audiobookshelf)
 	absRunner := &audiobookshelf.Runner{Service: absService, Log: slog.Default()}
 	spotifySrv, err := spotify.NewService(st, cfg.Spotify)
 	if err != nil {
@@ -292,7 +292,7 @@ func cmdServe(args []string) error {
 	bgCtx, bgStop := context.WithCancel(context.Background())
 	defer bgStop()
 	if os.Getenv("LISEUR_ALIGNMENT_LISTEN") != "" {
-		svc := &alignment.Service{St: st, Files: content.NewFiles(st), ABS: absService}
+		svc := &alignment.Service{St: st, Files: content.NewFiles(st)}
 		if err := svc.Listen(bgCtx); err != nil {
 			return fmt.Errorf("alignment: %w", err)
 		}

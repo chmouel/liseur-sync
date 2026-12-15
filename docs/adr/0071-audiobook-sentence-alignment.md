@@ -2,8 +2,7 @@
 
 Accepted. Extends ADRs 55 and 57.
 
-A reader chooses an active native recording or an active Audiobookshelf
-link on the book page. Preparation never creates a playback session,
+A reader chooses an active local M4B on the book page. Preparation never creates a playback session,
 advances a cursor or changes either file. The Go server owns authorization,
 the canonical EPUB text and the durable queue. A private worker receives
 only that text and the selected audio. It returns sentence indexes and

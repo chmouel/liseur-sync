@@ -240,6 +240,7 @@ var registeredRouteGates = map[string]routeGate{
 	"GET /v1/books/{id}/audio/alignments/{job}":                        gateLibraryRead,
 	"GET /v1/books/{id}/audio/alignments/{job}/result":                 gateLibraryRead,
 	"DELETE /v1/books/{id}/audio/alignments/{job}":                     gatePreparation,
+	"POST /v1/books/{id}/audio/activity":                               gateResolveBoth,
 	"GET /v1/books/{id}/audio/info":                                    gateLibraryRead,
 	"POST /v1/books/{id}/audio/ticket":                                 gateLibraryRead,
 	"POST /v1/books/{id}/audio/locate":                                 gateLibraryRead,

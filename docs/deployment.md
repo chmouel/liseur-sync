@@ -909,8 +909,31 @@ Administrators see job status in the overview. Only the configured reader
 sees the audiobook list.
 
 Positions follow matching chapter numbers, including a recording that
-covers only part of an ebook. The chapter preview shows coverage and
-approximate ebook anchors. The web reader follows named chapter fragments;
+covers only part of an ebook. Listening 37.25% into a matched chapter
+opens the EPUB at 37.25% of that chapter. The reverse uses the reading
+position inside the EPUB resource when available. The calculation keeps
+fractional seconds. Narration speed and pauses can shift the exact phrase.
+This sync needs no worker and sends no audio for transcription.
+
+On the book page, open **Audiobookshelf → Audio offset**. Use **+** if
+audio starts too early, or **−** if it starts too late. Choose **Save**
+to apply the correction to future syncs for this recording. **Reset**
+sets the field to zero. Save again to remove the correction.
+
+For example, +2 moves the audio 36 seconds later in a 30-minute chapter.
+The reverse conversion undoes the same correction. The offset ranges from
+−10 to +10 percentage points and fades to zero over the first and last
+12.5% so that chapter boundaries stay fixed. For a confirmed whole-book
+link, the percentage refers to the entire recording.
+
+For automatic adjustment, sync a reading position inside the chapter, then
+choose **Calibrate here**. Pause Audiobookshelf at the same passage and
+choose **Use current audio position** once the player has saved it. Only
+position exchange for this book pauses, for up to ten minutes. **Cancel**
+resumes the previous setting. Relinking clears the offset.
+
+The chapter preview shows coverage and approximate ebook anchors.
+The web reader follows named chapter fragments.
 Android currently restores the approximate position within the resource.
 A partial recording cannot mark the ebook
 finished, even if it narrates the final chapter. Finishing an ebook can
@@ -970,9 +993,7 @@ links; already imported history stays.
 
 Run this optional worker alongside liseur-sync to match English or French
 narration to the sentences in an EPUB. The web reader uses the timings for
-a linked M4B. For Audiobookshelf, the server prepares a timing map for
-clients that play the recording directly. The existing Audiobookshelf
-integration still handles progress and listening statistics.
+a linked local M4B.
 
 From the liseur-sync source checkout on the Docker host, create the shared
 secret once. Both containers run as a non-root user. The private directory
@@ -994,25 +1015,31 @@ docker compose -f compose.yaml -f compose.alignment.yaml \
 
 Replace `sqlite` with `postgres` or `external` for those installations.
 The override builds the local server and worker. Keep using both Compose
-files and profiles for updates. The database migration adds two tables
-on both backends. As with other upgrades, back up the database first.
+files and profiles for updates. Back up the database before upgrading. The database migration adds a scheduling
+table and queue priorities to both backends. Rebuild the worker with the
+server. Older workers only claim full preparations.
 
 1. Check **Admin → Audiobookshelf → Audiobook preparation**. The first
    start downloads Whisper small from Hugging Face into the model volume.
    Wait for the worker to come online. For a local M4B you can leave the
    Audiobookshelf integration disabled.
-2. Open the book page. The EPUB needs an active M4B pairing or a confirmed
-   [Audiobookshelf link](#following-an-audiobook-on-audiobookshelf).
-   Select the narration language under the recording you want and choose
-   **Prepare audiobook**. Confirm that the worker can receive the book
-   text and that recording.
-3. You can close the page. Return to check progress, cancel or retry.
-   A partial result reports the percentage of sentences matched. Open or
-   reload the web reader and play the M4B. During credits and other gaps
-   the highlight clears and the page stays put.
+2. Open the book page. The EPUB needs an active local M4B pairing.
+   The worker automatically matches a short passage after five minutes
+   of activity, after a chapter change or jump, and once after 90 seconds
+   without movement. The check runs every 15 seconds. The worker receives
+   the EPUB text and audio clips. No external transcription API is needed.
+3. Choose **Sync now** to match the current passage immediately. The
+   matched sentence and audio time appear here when ready. This does
+   not move your bookmarks. Progressive matching requires a seekable
+   recording with reliable timing tables, such as M4B.
+4. For continuous highlighting, open **Advanced**, choose a language and
+   select **Prepare**. You can close the page. Return to check progress,
+   cancel or retry. Reload the web reader to use prepared M4B timings.
 
-The CPU worker runs one book at a time. Preparation can take hours.
-One job per reader and eight jobs in total can be pending or running.
+Each worker processes one request at a time. Manual matches have priority
+over automatic matches and then full preparations. A running preparation
+can take hours and finishes before the next request starts. The queue
+allows one active full preparation per reader and eight active jobs total.
 The server accepts at most 32 GiB of audio, 100 hours, 4,096 tracks,
 16 MiB of normalized EPUB text and 250,000 sentences. The worker holds
 one compressed track at a time in a temporary filesystem, 4 GiB by
@@ -1035,10 +1062,8 @@ in the database.
 
 ## Speech-to-text for audiobooks
 
-When an audiobook position is turned into a reading position, the server
-can transcribe the few seconds just before it and match the words to the
-text, rather than interpolating within the chapter. This applies to
-audiobooks in watched folders and to Audiobookshelf alike. Any
+When converting a local M4B position to a reading position, the server
+can transcribe a short clip and match its words to the text. Any
 OpenAI-compatible transcription API works, hosted or local; the server
 sends it short slices of the audio.
 

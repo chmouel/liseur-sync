@@ -37,6 +37,14 @@ class AlignmentTest(unittest.TestCase):
             [], align([repeated], [(w, a, b, 0.1) for w, a, b, _ in speech(repeated)])
         )
 
+    def test_window_keeps_only_the_timed_suffix(self):
+        sentence = (
+            "Nevertheless we decided to continue up the steep hill before sunset."
+        )
+        words = speech("we decided to continue up the steep hill before sunset")
+        self.assertEqual([[0, 0, 4900, 90]], align([sentence], words, excerpt=True))
+        self.assertFalse(align([sentence], words[:-2], excerpt=True))
+
     def test_french_accents_and_apostrophes(self):
         text = "Le matin, à l’entrée du village, on a enfin retrouvé la petite chèvre."
         cues = align(
@@ -125,3 +133,44 @@ class WorkerTest(unittest.TestCase):
                             worker.Progress("en", Mock()), path, 0, 5000, 5000
                         )
                     )
+
+
+class WindowTest(unittest.TestCase):
+    def search(self, window, responses):
+        api = Mock()
+        api.get.return_value.raise_for_status.return_value.json.return_value = [
+            {"start_ms": 15000, "duration_ms": 15000, "data": "YQ=="},
+            {"start_ms": 30000, "duration_ms": 15000, "data": "Yg=="},
+        ]
+        data = {
+            "window": window,
+            "tracks": [30000, 90000],
+            "sentences": ["one", "two", "the last"],
+        }
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(worker, "transcribe", return_value=[]) as transcribe,
+            patch.object(worker, "align", side_effect=responses),
+        ):
+            result = worker.align_window(api, "/jobs/a", Mock(), data, tmp)
+            self.assertEqual(
+                [15000, 30000], [c.args[2] for c in transcribe.call_args_list[:2]]
+            )
+            self.assertFalse(list(Path(tmp).iterdir()))
+        return result, [
+            call.kwargs["params"]["center"] for call in api.get.call_args_list
+        ]
+
+    def test_correct_drift_toward_requested_sentence(self):
+        target = [[1, 57000, 59000, 97]]
+        cues, centers = self.search(
+            {"center_ms": 30000, "sentence": 1}, [[[0, 30000, 31000, 95]], target]
+        )
+        self.assertEqual(target, cues)
+        self.assertGreater(centers[1], centers[0])
+
+    def test_silence_never_selects_neighbor(self):
+        cues, centers = self.search({"center_ms": 30000}, [[[0, 26000, 28000, 90]]] * 5)
+        self.assertFalse(cues)
+        self.assertLessEqual(len(centers), 5)
+        self.assertEqual(len(set(centers)), len(centers))

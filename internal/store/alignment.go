@@ -26,18 +26,41 @@ CREATE UNIQUE INDEX alignment_user_active ON alignment_jobs(user_id) WHERE state
 CREATE INDEX alignment_lookup ON alignment_jobs(user_id,book_id,source,updated);
 `
 
+const AlignmentWindowsSchema = `
+ALTER TABLE alignment_jobs ADD COLUMN clips INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE alignment_jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
+DROP INDEX alignment_user_active;
+CREATE UNIQUE INDEX alignment_user_full ON alignment_jobs(user_id) WHERE priority=0 AND state IN ('queued','running');
+CREATE INDEX alignment_history ON alignment_jobs(user_id,book_id,source,revision,state);
+CREATE TABLE alignment_activity (
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+ source TEXT NOT NULL, generation TEXT NOT NULL, observed BIGINT NOT NULL,
+ due BIGINT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(user_id,book_id,source));
+CREATE INDEX alignment_due ON alignment_activity(due);
+CREATE INDEX alignment_recent_positions ON ops(received_at) WHERE kind='position';
+`
+
+type Window struct {
+	Center    int64 `json:"center_ms"`
+	Sentence  *int  `json:"sentence,omitempty"`
+	Automatic bool  `json:"automatic,omitempty"`
+}
+
 type AlignmentQueue struct {
 	DB       *sql.DB
 	Postgres bool
 }
 
 type AlignmentSpec struct {
+	Window                                                                                            *Window `json:",omitempty"`
 	User, Book, Source, Recording, Edition, Revision, Generation, Peer, Manifest, Language, Algorithm string
 	Duration                                                                                          int64
 	Count                                                                                             int
 }
 
 type AlignmentJob struct {
+	Mode     string        `json:"mode"`
 	ID       string        `json:"id"`
 	Spec     AlignmentSpec `json:"-"`
 	State    string        `json:"state"`
@@ -62,23 +85,31 @@ func scanJob(row interface{ Scan(...any) error }) (j AlignmentJob, err error) {
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(data), &j.Spec)
+		j.Mode = "full"
+		if j.Spec.Window != nil {
+			j.Mode = "window"
+		}
 	}
 	return
 }
 
 func (q *AlignmentQueue) Find(ctx context.Context, user, book, source, id string) (AlignmentJob, error) {
-	j, e := scanJob(q.DB.QueryRowContext(ctx, "SELECT "+columns+" FROM alignment_jobs WHERE user_id=$1 AND book_id=$2 AND (source=$3 OR $3='') AND (id=$4 OR $4='') ORDER BY CASE WHEN state IN ('queued','running') THEN 0 ELSE 1 END,updated DESC,created DESC,id DESC LIMIT 1", user, book, source, id))
+	j, e := scanJob(q.DB.QueryRowContext(ctx, "SELECT "+columns+" FROM alignment_jobs WHERE user_id=$1 AND book_id=$2 AND (source=$3 OR $3='') AND (id=$4 OR ($4='' AND priority=0)) ORDER BY CASE WHEN state IN ('queued','running') THEN 0 ELSE 1 END,updated DESC,created DESC,id DESC LIMIT 1", user, book, source, id))
 	if e == nil && j.State == "queued" {
-		e = q.DB.QueryRowContext(ctx, "SELECT count(*) FROM alignment_jobs WHERE state='queued' AND created<=$1", j.Created).Scan(&j.Place)
+		e = q.DB.QueryRowContext(ctx, "SELECT count(*) FROM alignment_jobs WHERE state='queued' AND (priority>$1 OR (priority=$1 AND created<=$2))", j.Spec.priority(), j.Created).Scan(&j.Place)
 	}
 	return j, e
 }
 
 func (q *AlignmentQueue) Prepared(ctx context.Context, user, book, source, edition, recording, revision, peer string) (AlignmentJob, error) {
-	return scanJob(q.DB.QueryRowContext(ctx, "SELECT "+columns+" FROM alignment_jobs WHERE user_id=$1 AND book_id=$2 AND source=$3 AND edition=$4 AND recording=$5 AND revision=$6 AND peer=$7 AND state IN ('partial','ready') ORDER BY updated DESC LIMIT 1", user, book, source, edition, recording, revision, peer))
+	return scanJob(q.DB.QueryRowContext(ctx, "SELECT "+columns+" FROM alignment_jobs WHERE user_id=$1 AND book_id=$2 AND source=$3 AND edition=$4 AND recording=$5 AND revision=$6 AND peer=$7 AND priority=0 AND state IN ('partial','ready') ORDER BY updated DESC LIMIT 1", user, book, source, edition, recording, revision, peer))
 }
 
 func (q *AlignmentQueue) Submit(ctx context.Context, id string, s AlignmentSpec) (AlignmentJob, error) {
+	return q.SubmitWithHit(ctx, id, s, nil)
+}
+
+func (q *AlignmentQueue) SubmitWithHit(ctx context.Context, id string, s AlignmentSpec, hit *[4]int64) (AlignmentJob, error) {
 	var empty AlignmentJob
 	tx, e := q.DB.BeginTx(ctx, nil)
 	if e != nil {
@@ -90,9 +121,20 @@ func (q *AlignmentQueue) Submit(ctx context.Context, id string, s AlignmentSpec)
 	}
 	data, _ := json.Marshal(s)
 	keySpec := s
-	keySpec.Generation = ""
+	if s.Window == nil {
+		keySpec.Generation = ""
+	} else {
+		window := *s.Window
+		window.Automatic = false
+		keySpec.Window = &window
+	}
 	keyData, _ := json.Marshal(keySpec)
 	key := fmt.Sprintf("%x", sha256.Sum256(keyData))
+	if s.Window != nil {
+		if _, e = tx.ExecContext(ctx, "UPDATE alignment_jobs SET state='cancelled',lease='' WHERE user_id=$1 AND book_id=$2 AND source=$3 AND priority=1 AND state='queued' AND cache_key<>$4", s.User, s.Book, s.Source, key); e != nil {
+			return empty, e
+		}
+	}
 	j, e := scanJob(tx.QueryRowContext(ctx, "SELECT "+columns+" FROM alignment_jobs WHERE user_id=$1 AND cache_key=$2 AND state IN ('ready','partial','queued','running') ORDER BY created DESC LIMIT 1", s.User, key))
 	if e == nil && (j.State == "running" || j.State == "queued") && j.Spec.Generation != s.Generation {
 		if _, e = tx.ExecContext(ctx, "UPDATE alignment_jobs SET state='cancelled',lease='' WHERE id=$1 AND state IN ('queued','running')", j.ID); e != nil {
@@ -108,22 +150,42 @@ func (q *AlignmentQueue) Submit(ctx context.Context, id string, s AlignmentSpec)
 			}
 			return j, tx.Commit()
 		}
-		return j, nil
+		if j.State == "queued" && s.priority() > j.Spec.priority() {
+			_, e = tx.ExecContext(ctx, "UPDATE alignment_jobs SET priority=2,spec=$1 WHERE id=$2 AND state='queued'", string(data), j.ID)
+			if e != nil {
+				return empty, e
+			}
+			return j, tx.Commit()
+		}
+		return j, tx.Commit()
 	}
 	if !errors.Is(e, ErrNotFound) {
 		return empty, e
 	}
-	var total, mine int
-	if e = tx.QueryRowContext(ctx, "SELECT count(*),count(CASE WHEN user_id=$1 THEN 1 END) FROM alignment_jobs WHERE state IN ('queued','running')", s.User).Scan(&total, &mine); e != nil {
+	var durable, windows, mine int
+	if e = tx.QueryRowContext(ctx, "SELECT count(CASE WHEN priority=0 THEN 1 END),count(CASE WHEN priority>0 THEN 1 END),count(CASE WHEN user_id=$1 AND priority=0 THEN 1 END) FROM alignment_jobs WHERE state IN ('queued','running')", s.User).Scan(&durable, &windows, &mine); e != nil {
 		return empty, e
 	}
-	if total >= 8 || mine > 0 {
+	// Each lane has its own ceiling: readers moving through a book must not
+	// deny the full preparation they are reading against, and passive windows
+	// must not grow without bound. A cached window still lands.
+	if hit == nil && (durable >= 8 || s.priority() > 0 && windows >= 8) || s.Window == nil && mine > 0 {
 		return empty, ErrQueueFull
 	}
 	now := time.Now().UnixMilli()
-	_, e = tx.ExecContext(ctx, `INSERT INTO alignment_jobs(id,user_id,book_id,source,cache_key,spec,state,created,updated,edition,recording,revision,generation,peer) VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$7,$8,$9,$10,$11,$12)`, id, s.User, s.Book, s.Source, key, string(data), now, s.Edition, s.Recording, s.Revision, s.Generation, s.Peer)
+	_, e = tx.ExecContext(ctx, `INSERT INTO alignment_jobs(id,user_id,book_id,source,cache_key,spec,state,created,updated,edition,recording,revision,generation,peer,priority) VALUES($1,$2,$3,$4,$5,$6,'queued',$7,$7,$8,$9,$10,$11,$12,$13)`, id, s.User, s.Book, s.Source, key, string(data), now, s.Edition, s.Recording, s.Revision, s.Generation, s.Peer, s.priority())
 	if e != nil {
 		return empty, e
+	}
+	if hit != nil {
+		data, _ := json.Marshal([][4]int64{*hit})
+		res, err := tx.ExecContext(ctx, "UPDATE alignment_jobs SET state='ready',stage='cached',percent=100,result=$1 WHERE id=$2 AND "+alignmentAuthorized, string(data), id)
+		if err != nil {
+			return empty, err
+		}
+		if n, _ := res.RowsAffected(); n != 1 {
+			return empty, ErrNotFound
+		}
 	}
 	if e = tx.Commit(); e != nil {
 		return empty, e
@@ -132,12 +194,19 @@ func (q *AlignmentQueue) Submit(ctx context.Context, id string, s AlignmentSpec)
 }
 
 func (q *AlignmentQueue) Claim(ctx context.Context, hash string) (AlignmentJob, error) {
+	return q.ClaimAvailable(ctx, hash, true)
+}
+func (q *AlignmentQueue) ClaimAvailable(ctx context.Context, hash string, windows bool) (AlignmentJob, error) {
 	tx, e := q.DB.BeginTx(ctx, nil)
 	if e != nil {
 		return AlignmentJob{}, e
 	}
 	defer tx.Rollback()
-	query := "SELECT " + columns + " FROM alignment_jobs WHERE state='queued' ORDER BY created,id LIMIT 1"
+	query := "SELECT " + columns + " FROM alignment_jobs WHERE state='queued'"
+	if !windows {
+		query += " AND priority=0"
+	}
+	query += " ORDER BY priority DESC,created,id LIMIT 1"
 	if q.Postgres {
 		query += " FOR UPDATE SKIP LOCKED"
 	}
@@ -211,6 +280,12 @@ func (q *AlignmentQueue) Maintain(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
+	// A worker that never comes back must not hold a window forever. Manual
+	// windows and durable preparations wait for a person, not a schedule.
+	_, e = q.DB.ExecContext(ctx, "UPDATE alignment_jobs SET state='cancelled',lease='',updated=$1 WHERE state='queued' AND priority=1 AND lease='' AND created<$2", now, now-600000)
+	if e != nil {
+		return e
+	}
 	_, e = q.DB.ExecContext(ctx, "DELETE FROM alignment_jobs WHERE state IN ('cancelled','failed') AND updated<$1", now-7*86400000)
 	return e
 }
@@ -230,4 +305,67 @@ func (q *AlignmentQueue) Active(ctx context.Context) ([]AlignmentJob, error) {
 		jobs = append(jobs, j)
 	}
 	return jobs, rows.Err()
+}
+
+func (s AlignmentSpec) priority() int {
+	if s.Window == nil {
+		return 0
+	}
+	if s.Window.Automatic {
+		return 1
+	}
+	return 2
+}
+
+func (q *AlignmentQueue) LastWindow(ctx context.Context, user, book, source string) (AlignmentJob, error) {
+	return scanJob(q.DB.QueryRowContext(ctx, "SELECT "+columns+" FROM alignment_jobs WHERE user_id=$1 AND book_id=$2 AND source=$3 AND priority>0 ORDER BY CASE WHEN state IN ('queued','running') THEN 0 ELSE 1 END,updated DESC,created DESC,priority DESC,id DESC LIMIT 1", user, book, source))
+}
+
+// Timings combines immutable results without rewriting a full preparation.
+func (q *AlignmentQueue) Timings(ctx context.Context, s AlignmentSpec) ([][4]int64, error) {
+	rows, e := q.DB.QueryContext(ctx, `SELECT spec,result FROM alignment_jobs WHERE user_id=$1 AND book_id=$2 AND source=$3 AND edition=$4 AND recording=$5 AND revision=$6 AND peer=$7 AND (priority=0 OR generation=$8) AND state IN ('ready','partial') ORDER BY priority,updated DESC`, s.User, s.Book, s.Source, s.Edition, s.Recording, s.Revision, s.Peer, s.Generation)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	best := map[int64][4]int64{}
+	for rows.Next() {
+		var raw, data string
+		if e = rows.Scan(&raw, &data); e != nil {
+			return nil, e
+		}
+		var spec AlignmentSpec
+		if e = json.Unmarshal([]byte(raw), &spec); e != nil {
+			return nil, e
+		}
+		if spec.Manifest != s.Manifest || spec.Language != s.Language || spec.Algorithm != s.Algorithm {
+			continue
+		}
+		var cues [][4]int64
+		if e = json.Unmarshal([]byte(data), &cues); e != nil {
+			return nil, e
+		}
+		for _, c := range cues {
+			if c[3] > best[c[0]][3] {
+				best[c[0]] = c
+			}
+		}
+	}
+	out := make([][4]int64, 0, len(best))
+	for _, c := range best {
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ReserveClip keeps reconnects and retries within the same five-clip budget.
+func (q *AlignmentQueue) ReserveClip(ctx context.Context, id, lease string) error {
+	res, e := q.DB.ExecContext(ctx, "UPDATE alignment_jobs SET clips=clips+1 WHERE id=$1 AND lease=$2 AND state='running' AND deadline>$3 AND priority>0 AND clips<5 AND "+alignmentAuthorized, id, lease, time.Now().UnixMilli())
+	if e != nil {
+		return e
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return ErrNotFound
+	}
+	return nil
 }

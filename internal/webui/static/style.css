@@ -3215,6 +3215,103 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	color: var(--danger);
 	text-decoration: underline;
 }
+.abs-offset {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 1rem 2rem;
+	margin: 1.25rem 0 0;
+	padding-top: 1.25rem;
+	border-top: 1px solid var(--line-soft);
+	font-size: .875rem;
+}
+.abs-offset-info {
+	flex: 1 1 20rem;
+	overflow-wrap: anywhere;
+}
+.abs-offset-info label, .abs-offset-info strong {
+	margin: 0;
+	color: var(--ink);
+	font-size: 1rem;
+	font-weight: 600;
+}
+.card .abs-offset-info p {
+	display: block;
+	margin: .25rem 0 0;
+	max-width: 53ch;
+}
+.abs-offset-preview output {
+	white-space: nowrap;
+	color: var(--primary-dim);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
+.abs-offset-options {
+	display: grid;
+	gap: .5rem;
+}
+.abs-offset-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: .625rem;
+}
+.abs-offset-options .abs-offset-actions:last-child {
+	justify-content: space-between;
+}
+.abs-offset-actions .linkish {
+	font-size: .875rem;
+}
+.abs-offset-stepper {
+	display: inline-flex;
+	align-items: center;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	color: var(--ink);
+	background: var(--surface);
+	font-variant-numeric: tabular-nums;
+}
+.abs-offset-stepper button {
+	background: transparent;
+	border: 0;
+	color: var(--primary-dim);
+	font: inherit;
+	font-size: 1.25rem;
+	cursor: pointer;
+	width: 2.5rem;
+	height: 2.5rem;
+}
+.abs-offset-stepper button:hover {
+	background: var(--surface-2);
+}
+.abs-offset-stepper input[type="number"] {
+	appearance: textfield;
+	font-size: 1rem;
+	font-weight: 600;
+	color: inherit;
+	padding: .375rem .125rem;
+	text-align: right;
+	border: 0;
+	width: 4rem;
+	min-width: 0;
+	background: transparent;
+}
+.abs-offset-stepper input::-webkit-inner-spin-button,
+.abs-offset-stepper input::-webkit-outer-spin-button {
+	appearance: none;
+}
+.abs-offset-stepper span {
+	padding: 0 .45rem 0 .125rem;
+}
+@media (max-width: 38rem) {
+	.abs-offset-options {
+		width: 100%;
+	}
+	.abs-offset-actions .btn {
+		flex-grow: 1;
+	}
+}
 .audiobook-confirm-bar {
 	margin-top: 1rem;
 	padding-top: 1rem;

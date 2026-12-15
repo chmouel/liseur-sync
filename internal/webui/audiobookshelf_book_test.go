@@ -17,6 +17,7 @@ import (
 )
 
 type bookPageABSFake struct {
+	adjustment   audiobookshelf.AdjustmentRequest
 	linked       *audiobookshelf.ItemView
 	searchItems  []audiobookshelf.Item
 	linkCalls    []string
@@ -95,6 +96,11 @@ func (f *bookPageABSFake) ReplaceLink(_ context.Context, _, oldItemID, oldGenera
 	}
 	return store.ErrNotFound
 }
+func (f *bookPageABSFake) Adjust(_ context.Context, _ string, r audiobookshelf.AdjustmentRequest) error {
+	f.adjustment = r
+	return nil
+}
+
 func (f *bookPageABSFake) Mutate(_ context.Context, _, itemID, gen, action string) error {
 	f.mutateCalls = append(f.mutateCalls, action+":"+itemID+":"+gen)
 	if action == "unlink" && f.linked != nil && f.linked.Link != nil && f.linked.Link.ItemID == itemID {
@@ -206,13 +212,16 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		`tab-indicator-linked`,
 		"Vincent Schmitt · French · 16h 42m",
 		"Change recording",
-		"books/" + bookID + "/alignment?source=audiobookshelf",
+		"Positive values start the audio later in each chapter.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("book page missing %q", want)
 		}
 	}
 
+	if strings.Contains(body, "/alignment?source=audiobookshelf") {
+		t.Fatal("Audiobookshelf still loads sentence preparation")
+	}
 	csrf := extractCSRF(t, body)
 
 	// 2. Non-Audiobookshelf user gets 404 on book Audiobookshelf endpoints.
@@ -248,6 +257,17 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
+	}
+
+	params := url.Values{"csrf": {csrf}, "item_id": {"abs-1"}, "generation": {"g1"}, "action": {"offset"}, "offset": {"NaN"}}
+	path := "/ui/books/" + bookID + "/audiobookshelf/action"
+	if code, b := postHTMX(path, "audiobookshelf-panel", params); code != 200 || !strings.Contains(b, "Use an offset between") || absFake.adjustment.Action != "" {
+		t.Fatalf("invalid offset: %d %v", code, absFake.adjustment)
+	}
+	params.Set("offset", "2.25")
+	if code, b := postHTMX(path, "audiobookshelf-panel", params); code != 200 || !strings.Contains(b, "Audio offset saved") ||
+		absFake.adjustment != (audiobookshelf.AdjustmentRequest{Book: bookID, Item: "abs-1", Generation: "g1", Action: "offset", Points: 2.25}) {
+		t.Fatalf("save offset: %d %v", code, absFake.adjustment)
 	}
 
 	// 4. HTMX search returns matching recordings inline.

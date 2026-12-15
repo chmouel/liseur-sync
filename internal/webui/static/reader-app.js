@@ -5823,6 +5823,23 @@ async function loadPrepared(data) {
   if (!audioBar.hidden && audioEl.src) followPrepared(true);
 }
 
+let lastAudioReport = 0;
+function reportAudioTime(force = false) {
+  if (!audioInfo?.alignment_enabled || !audioEl?.src || audioSwappingSrc ||
+      audioEl.seeking || audioEl.error || audioEl.ended || cfg.offline) return;
+  if (!force && performance.now() - lastAudioReport < 15000) return;
+  const audio_ms = Math.round(audioEl.currentTime * 1000);
+  if (!Number.isFinite(audio_ms)) return;
+  lastAudioReport = performance.now();
+  const { id, content_sha256 } = audioInfo.audiobook;
+  void api("v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/activity", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recording_id: id, source_revision: content_sha256, audio_ms }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
 function rememberAudioTime() {
   if (!prepared || audioSwappingSrc || audioEl.seeking || !audioEl.src) return;
   try {
@@ -6193,6 +6210,7 @@ if (audioToggleBtn && audioBar && audioEl) {
       audioPlayBtn.setAttribute("data-playing", "false");
       audioPlayBtn.setAttribute("aria-label", "Play audiobook");
     }
+    reportAudioTime(true);
     pauseListeningInterval();
     // The close pauses the element first and empties the panel, and the
     // pause event arrives afterwards. Reporting "paused" then would
@@ -6217,6 +6235,9 @@ if (audioToggleBtn && audioBar && audioEl) {
 
   audioEl.addEventListener("pause", rememberAudioTime);
   audioEl.addEventListener("seeked", rememberAudioTime);
+  audioEl.addEventListener("seeked", () => {
+    if (!audioEl.paused) reportAudioTime(true);
+  });
   audioEl.addEventListener("ended", rememberAudioTime);
 
   audioEl.addEventListener("seeked", followAudioAtPlayhead);
@@ -6253,6 +6274,7 @@ if (audioToggleBtn && audioBar && audioEl) {
       if (now - audioLastCheckpointAt >= 5000) {
         checkpointSession();
         rememberAudioTime();
+        reportAudioTime();
         audioLastCheckpointAt = now;
       }
     }

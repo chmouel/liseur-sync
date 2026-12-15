@@ -7,34 +7,32 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"math"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/chmouel/liseur-sync/internal/content"
-	"github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/reading"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
 type Report struct {
-	Considered int
-	Pushed     int
-	Pulled     int
-	Imported   int
-	Skipped    int
-	Malformed  int
-	Failed     int
-	FirstError error
+	Considered      int
+	Pushed          int
+	Pulled          int
+	Imported        int
+	Skipped         int
+	Malformed       int
+	Failed          int
+	FirstError      error
+	FirstFailedItem string
 }
 
-func (r *Report) fail(err error) {
+func (r *Report) fail(itemID string, err error) {
 	r.Failed++
 	if r.FirstError == nil {
 		r.FirstError = err
+		r.FirstFailedItem = itemID
 	}
 }
 
@@ -73,7 +71,7 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 		}
 		seen[listed.ID] = true
 		if err := s.processItem(ctx, u.ID, peer, listed, progress, me.MediaProgress, now, &rep); err != nil {
-			rep.fail(err)
+			rep.fail(listed.ID, err)
 		}
 	}
 
@@ -84,7 +82,7 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 				return rep, err
 			}
 			if err := s.Store.UpdateAudiobookLink(ctx, u.ID, l); err != nil {
-				rep.fail(err)
+				rep.fail(id, err)
 			}
 			s.unlock()
 		}
@@ -105,13 +103,17 @@ func coverageOf(m Mapping) store.Coverage {
 	return store.CoveragePartial
 }
 
-func (s *Service) exchange(ctx context.Context, userID string, l *store.AudiobookLink, item Item, m Mapping, head workHead, remote Progress, have bool) (string, error) {
+func (s *Service) exchange(ctx context.Context, userID string, l *store.AudiobookLink, m Mapping, head workHead, remote Progress, have bool) (string, error) {
 	local, localSeq, localStatus := head.position, head.seq, head.status
 	if s.Cfg.ActiveDays > 0 {
 		cutoff := time.Now().AddDate(0, 0, -s.Cfg.ActiveDays)
 		if local.ClientTS.Before(cutoff) && (!have || remote.LastUpdate < cutoff.UnixMilli()) {
 			return "skipped", nil
 		}
+	}
+	// Changing an offset doesn't make an already exchanged pair new.
+	if have && localSeq > 0 && localSeq == l.PushedSeq && remote.LastUpdate == l.RemoteUpdatedMs {
+		return "skipped", nil
 	}
 	sameEdition := local.EditionSHA == nil || *local.EditionSHA == l.EditionSHA
 	remoteTime := remote.CurrentTime
@@ -125,7 +127,7 @@ func (s *Service) exchange(ctx context.Context, userID string, l *store.Audioboo
 	}
 	localAudioTime, localMapped, usedLocator := 0.0, false, false
 	if local.Seq > 0 && sameEdition && !strings.HasPrefix(local.DeviceID, peerPrefix(l.PeerIdentity)) {
-		localAudioTime, localMapped, usedLocator = s.toAudioTime(ctx, userID, *l, m, local)
+		localAudioTime, localMapped, usedLocator = m.ToAudioLocator(local.Progression, local.LocatorJSON)
 	}
 	if have && mapped && local.Seq > 0 && sameEdition {
 		tolerance := (seg.BookEnd - seg.BookStart) / (seg.AudioEnd - seg.AudioStart)
@@ -160,9 +162,6 @@ func (s *Service) exchange(ctx context.Context, userID string, l *store.Audioboo
 		}
 		if err := s.ready(ctx, userID, *l, localSeq); err != nil {
 			return "", err
-		}
-		if !remote.IsFinished && remoteTime > seg.AudioStart {
-			p = s.refinePositionWithSTT(ctx, userID, *l, item, m, remoteTime, p, seg)
 		}
 		loc, err := m.LocatorAt(p, seg, remoteTime == seg.AudioStart)
 		if err != nil {
@@ -220,46 +219,6 @@ func (s *Service) exchange(ctx context.Context, userID string, l *store.Audioboo
 	return "pushed", nil
 }
 
-func (s *Service) toAudioTime(ctx context.Context, userID string, l store.AudiobookLink, m Mapping, local store.Op) (float64, bool, bool) {
-	var (
-		pubOnce sync.Once
-		pub     *epub.Publication
-		closer  io.Closer
-	)
-	defer func() {
-		if closer != nil {
-			_ = closer.Close()
-		}
-	}()
-	readResource := func(href string) ([]byte, error) {
-		pubOnce.Do(func() {
-			if s.Store == nil || l.BookID == "" {
-				return
-			}
-			book, err := s.Store.CatalogBookByID(ctx, userID, l.BookID)
-			if err != nil || book.Status != store.BookActive {
-				return
-			}
-			f, size, err := content.NewFiles(s.Store).OpenBook(ctx, book)
-			if err != nil {
-				return
-			}
-			p, err := epub.OpenPublication(ctx, f, size, epub.DefaultLimits())
-			if err != nil {
-				_ = f.Close()
-				return
-			}
-			closer = f
-			pub = p
-		})
-		if pub == nil {
-			return nil, errors.New("publication unavailable")
-		}
-		return pub.Resource(ctx, href)
-	}
-	return m.ToAudioLocator(local.Progression, local.LocatorJSON, readResource)
-}
-
 func nearProgress(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
 
 func (s *Service) processItem(ctx context.Context, userID, peer string, listed Item, progress map[string]Progress, rawProgress []Progress, now time.Time, rep *Report) error {
@@ -299,12 +258,12 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 			return nil
 		}
 		if err != nil {
-			rep.fail(err)
+			rep.fail(listed.ID, err)
 			return nil
 		}
 		work, err := ResolveWork(ctx, s.Store, u.ID, book, now)
 		if err != nil {
-			rep.fail(err)
+			rep.fail(listed.ID, err)
 			return nil
 		}
 		if reserved[work] || rejected[store.AudiobookRejection{WorkID: work, ItemID: listed.ID}] {
@@ -313,23 +272,23 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 		}
 		item, err := s.Client.Item(ctx, listed.ID)
 		if err != nil {
-			rep.fail(err)
+			rep.fail(listed.ID, err)
 			return nil
 		}
 		l, err = s.newLink(ctx, u.ID, peer, book, item, "auto")
 		if err != nil {
-			rep.fail(err)
+			rep.fail(listed.ID, err)
 			return nil
 		}
 		if _, err := s.account(ctx, u.ID); err != nil {
 			return err
 		}
 		if _, err := s.Store.CatalogBookByID(ctx, u.ID, book.ID); err != nil {
-			rep.fail(err)
+			rep.fail(listed.ID, err)
 			return nil
 		}
 		if err := s.Store.CreateAudiobookLink(ctx, u.ID, l); err != nil {
-			rep.fail(err)
+			rep.fail(listed.ID, err)
 			return nil
 		}
 		current, err := s.links(ctx, u.ID, peer)
@@ -340,12 +299,12 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 	}
 	item, err := s.Client.Item(ctx, l.ItemID)
 	if err != nil {
-		rep.fail(err)
+		rep.fail(listed.ID, err)
 		return nil
 	}
 	l, err = s.revalidate(ctx, u.ID, l, item)
 	if err != nil {
-		rep.fail(err)
+		rep.fail(listed.ID, err)
 		return nil
 	}
 	if l.State != store.AudiobookLinkActive {
@@ -354,7 +313,7 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 	}
 	var m Mapping
 	if err := json.Unmarshal(l.Mapping, &m); err != nil {
-		rep.fail(err)
+		rep.fail(listed.ID, err)
 		return nil
 	}
 	p, have := progress[l.ItemID]
@@ -372,15 +331,15 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 	}
 	local, err := s.head(ctx, u.ID, l.WorkID)
 	if err != nil {
-		rep.fail(err)
+		rep.fail(listed.ID, err)
 		return nil
 	}
 	outcome := "skipped"
-	if !skipPosition {
-		outcome, err = s.exchange(ctx, u.ID, &l, item, m, local, p, have)
+	if !skipPosition && m.HoldUntil <= now.UnixMilli() {
+		outcome, err = s.exchange(ctx, u.ID, &l, m, local, p, have)
 	}
 	if err != nil {
-		rep.fail(err)
+		rep.fail(listed.ID, err)
 	} else {
 		switch outcome {
 		case "pushed":
@@ -394,7 +353,7 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 	if err == nil {
 		err = s.importSessions(ctx, u.ID, &l, m, now, rep)
 		if err != nil {
-			rep.fail(err)
+			rep.fail(listed.ID, err)
 		}
 	}
 	if err != nil {
@@ -403,7 +362,7 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 		l.LastError = ""
 	}
 	if e := s.Store.UpdateAudiobookCursor(ctx, u.ID, l); e != nil {
-		rep.fail(e)
+		rep.fail(listed.ID, e)
 	}
 
 	return nil

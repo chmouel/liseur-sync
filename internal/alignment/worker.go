@@ -65,6 +65,20 @@ func (s *Service) Listen(ctx context.Context) error {
 		ticker := time.NewTicker(15 * time.Second)
 		defer ticker.Stop()
 		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				if err := s.Schedule(ctx, now); err != nil && ctx.Err() == nil {
+					slog.Warn("alignment scheduling failed", "error", err)
+				}
+			}
+		}
+	}()
+	go func() {
+		ticker := time.NewTicker(15 * time.Second)
+		defer ticker.Stop()
+		for {
 			if e := s.St.AlignmentQueue().Maintain(ctx); e != nil && ctx.Err() == nil {
 				slog.Warn("alignment queue maintenance failed")
 			}
@@ -83,6 +97,7 @@ func (s *Service) WorkerHandler(secret string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /claim", s.claim)
 	mux.HandleFunc("GET /jobs/{id}/input", s.work)
+	mux.HandleFunc("GET /jobs/{id}/clip", s.work)
 	mux.HandleFunc("GET /jobs/{id}/tracks/{track}", s.work)
 	mux.HandleFunc("POST /jobs/{id}/{action}", s.work)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +106,9 @@ func (s *Service) WorkerHandler(secret string) http.Handler {
 			return
 		}
 		s.seen.Store(time.Now().Unix())
+		if r.Header.Get("X-Alignment-Windows") == "1" {
+			s.windows.Store(time.Now().Unix())
+		}
 		w.Header().Set("Cache-Control", "no-store")
 		mux.ServeHTTP(w, r)
 	})
@@ -100,7 +118,7 @@ func (s *Service) claim(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := s.St.AlignmentQueue()
 	token := rand.Text()
-	j, e := q.Claim(ctx, hash(token))
+	j, e := q.ClaimAvailable(ctx, hash(token), r.Header.Get("X-Alignment-Windows") == "1")
 	if errors.Is(e, store.ErrNotFound) {
 		w.WriteHeader(204)
 		return
@@ -110,25 +128,11 @@ func (s *Service) claim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, e = s.verify(ctx, j); e != nil {
-		s.reject(ctx, j, hash(token), e)
+		_ = q.Reject(ctx, j.ID, hash(token))
 		w.WriteHeader(409)
 		return
 	}
 	_ = json.NewEncoder(w).Encode(map[string]string{"id": j.ID, "lease": token})
-}
-
-func (s *Service) reject(ctx context.Context, j store.AlignmentJob, lease string, e error) {
-	q := s.St.AlignmentQueue()
-	if errors.Is(e, ErrTemporary) {
-		j.State = "failed"
-		if j.Attempt < 3 {
-			j.State = "queued"
-		}
-		j.Stage = "download"
-		_ = q.Update(ctx, j, lease, "")
-		return
-	}
-	_ = q.Reject(ctx, j.ID, lease)
 }
 
 func (s *Service) work(w http.ResponseWriter, r *http.Request) {
@@ -172,8 +176,12 @@ func (s *Service) work(w http.ResponseWriter, r *http.Request) {
 	case "", "publish":
 		v, err := s.verify(ctx, j)
 		if err != nil {
-			s.reject(ctx, j, lease, err)
+			_ = q.Reject(ctx, j.ID, lease)
 			w.WriteHeader(409)
+			return
+		}
+		if r.Method == "GET" && r.Pattern == "GET /jobs/{id}/clip" {
+			s.serveClip(w, r, v, j)
 			return
 		}
 		if action == "publish" {
@@ -190,36 +198,41 @@ func (s *Service) work(w http.ResponseWriter, r *http.Request) {
 				w.WriteHeader(422)
 				return
 			}
+			if j.Spec.Window != nil {
+				if findHit(cues, j.Spec.Window) == nil {
+					w.WriteHeader(422)
+					return
+				}
+				j.State = "ready"
+			}
 			j.Stage = "complete"
 		} else if index := r.PathValue("track"); index != "" {
-			n, err := strconv.Atoi(index)
-			if err != nil || n < 0 || n >= len(v.tracks) {
+			if j.Spec.Window != nil {
 				w.WriteHeader(404)
 				return
 			}
-			track := v.tracks[n]
-			w.Header().Set("Content-Length", strconv.FormatInt(track.Size, 10))
+			if index != "0" {
+				w.WriteHeader(404)
+				return
+			}
+			w.Header().Set("Content-Length", strconv.FormatInt(v.native.SizeBytes, 10))
 			w.Header().Set("Content-Type", "application/octet-stream")
-			if v.Name == "native" {
-				f, size, err := s.Files.OpenAudiobook(ctx, v.native)
-				if err != nil {
-					w.WriteHeader(409)
-					return
-				}
-				defer f.Close()
-				if size != track.Size {
-					w.WriteHeader(409)
-					return
-				}
-				sum := sha256.New()
-				if _, err = io.CopyN(io.MultiWriter(w, sum), f, size); err != nil {
-					panic(http.ErrAbortHandler)
-				}
-				if fmt.Sprintf("%x", sum.Sum(nil)) != v.Revision {
-					_ = q.Reject(ctx, j.ID, lease)
-					panic(http.ErrAbortHandler)
-				}
-			} else if err = s.ABS.Client.StreamTrack(ctx, v.ID, track.Ino, track.Size, w); err != nil {
+			f, size, err := s.Files.OpenAudiobook(ctx, v.native)
+			if err != nil {
+				w.WriteHeader(409)
+				return
+			}
+			defer f.Close()
+			if size != v.native.SizeBytes {
+				w.WriteHeader(409)
+				return
+			}
+			sum := sha256.New()
+			if _, err = io.CopyN(io.MultiWriter(w, sum), f, size); err != nil {
+				panic(http.ErrAbortHandler)
+			}
+			if fmt.Sprintf("%x", sum.Sum(nil)) != v.Revision {
+				_ = q.Reject(ctx, j.ID, lease)
 				panic(http.ErrAbortHandler)
 			}
 			return
@@ -231,14 +244,10 @@ func (s *Service) work(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			var texts []string
-			var durations []int64
 			for _, p := range m.Sentences {
 				texts = append(texts, p.Text)
 			}
-			for _, t := range v.tracks {
-				durations = append(durations, int64(t.Duration*1000))
-			}
-			_ = json.NewEncoder(w).Encode(map[string]any{"sentences": texts, "language": j.Spec.Language, "tracks": durations, "algorithm": Algorithm})
+			_ = json.NewEncoder(w).Encode(map[string]any{"sentences": texts, "language": j.Spec.Language, "tracks": []int64{v.Duration}, "window": j.Spec.Window, "algorithm": Algorithm})
 			return
 		}
 	default:

@@ -142,6 +142,16 @@ func (s *Store) UpdateAudiobookLink(ctx context.Context, userID string, l store.
 	})
 }
 
+func (s *Store) AdjustAudiobookMapping(ctx context.Context, userID string, l store.AudiobookLink) error {
+	res, err := s.db.ExecContext(ctx, q(`UPDATE audiobook_links
+ SET mapping = ?, generation = ?, updated_at = ?
+ WHERE user_id = ? AND peer_identity = ? AND abs_item_id = ? AND book_id = ?
+ AND generation = ? AND state = 'active'`),
+		string(l.Mapping), uuid.NewString(), time.Now().UTC(),
+		userID, l.PeerIdentity, l.ItemID, l.BookID, l.Generation)
+	return audiobookUpdated(res, err)
+}
+
 func (s *Store) UpdateAudiobookCursor(ctx context.Context, userID string, l store.AudiobookLink) error {
 	res, err := s.db.ExecContext(ctx, q(`UPDATE audiobook_links SET pushed_seq = ?, pushed_mark = ?, remote_updated_ms = ?,
  sessions_watermark_ms = ?, last_error = ?, updated_at = ?

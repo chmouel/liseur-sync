@@ -185,6 +185,10 @@ func (f *fakeAudiobookshelf) ReplaceLink(context.Context, string, string, string
 	f.calls++
 	return store.ErrConflict
 }
+func (f *fakeAudiobookshelf) Adjust(context.Context, string, audiobookshelf.AdjustmentRequest) error {
+	return store.ErrInvalidInput
+}
+
 func (f *fakeAudiobookshelf) Mutate(context.Context, string, string, string, string) error {
 	f.calls++
 	return store.ErrConflict

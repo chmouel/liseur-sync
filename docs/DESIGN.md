@@ -665,8 +665,9 @@ derived from the capability credential and one in the payload is ignored.
 Not an adapter: an egress integration, like the mirror, that follows an
 audiobook on one Audiobookshelf server. Audiobooks are synced, never
 served. A link joins an Audiobookshelf item to a work; positions cross
-through numbered chapters, only inside what the recording covers, and
-listening sessions are imported with origin `audiobookshelf`. They count
+by percentage within matched chapters. Only a confirmed whole-book
+link uses a single percentage across the entire recording. The bridge
+never fetches audio or runs sentence preparation. Sessions are imported with origin `audiobookshelf`. They count
 in statistics but not in reading pace
 ([ADR-0055](adr/0055-following-an-audiobook-on-audiobookshelf.md)).
 It is configured in the `[audiobookshelf]` section or, for the settings
@@ -676,12 +677,13 @@ change needs a restart ([ADR-0062](adr/0062-configuring-audiobookshelf-from-the-
 ### 7.5 Prepared sentence timings
 
 [ADR-0071](adr/0071-audiobook-sentence-alignment.md) adds an optional
-private preparation service for active M4B and Audiobookshelf links.
+private preparation service for active local M4B links.
 The server rechecks folder grants and recording identity for each map
-request. Only the leased worker receives recording bytes from the
-Audiobookshelf bridge. It sends back ordered intervals and sentence
+request. Only the leased worker receives M4B audio for preparation. It sends back ordered intervals and sentence
 indexes. The server regenerates quotes from the current EPUB.
 Preparation leaves both progress authorities and session history untouched.
+[ADR-0072](adr/0072-progressive-audiobook-alignment.md) adds short automatic
+searches around reading and listening activity and a manual Sync now action.
 
 ## 8. Security and auth
 

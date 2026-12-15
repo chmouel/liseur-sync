@@ -3,11 +3,9 @@ package webui
 templ adminSpeechToTextBody(prefix string, csrf string, v speechToTextAdminView, flash Flash) {
 	<h2>Speech-to-text</h2>
 	<p class="muted">
-		When an audiobook position becomes a reading position, a
-		transcription service can hear the few seconds before it and match
-		the words to the text, instead of guessing within the chapter. This
-		covers audiobooks in watched folders and on Audiobookshelf. The
-		service receives those short slices of audio.
+		For local M4B files, a transcription service can match a short
+		audio clip to the text to refine the reading position. Audiobookshelf
+		uses percentage sync and sends no audio to this service.
 	</p>
 	@adminFlash(flash)
 	<section class="card">

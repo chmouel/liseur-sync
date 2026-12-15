@@ -3617,6 +3617,36 @@ paths:
         '409': { description: Stale positions }
         '429': { description: Spotify rate limit }
         '502': { description: Spotify unavailable }
+  /v1/books/{id}/audio/activity:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [library]
+      operationId: reportAudioActivity
+      summary: Report a local M4B playhead for progressive alignment
+      description: Requires sync and library-read. Does not write a reading position or listening session. The body is at most 4 KiB.
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [recording_id, source_revision, audio_ms]
+              properties:
+                recording_id: { type: string }
+                source_revision: { type: string }
+                audio_ms: { type: integer, format: int64, minimum: 0 }
+      responses:
+        "204": { description: Activity recorded }
+        "400": { description: Invalid position or stale revision }
+        "401": { description: Authentication required }
+        "403": { description: Missing scope }
+        "404": { description: Alignment or recording unavailable }
+        "413": { description: Request body over 4 KiB }
   /v1/books/{id}/audio/alignments:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string } }
@@ -3627,7 +3657,7 @@ paths:
       security: [{ deviceToken: [] }]
       description: Requires library-read. Available when audiobook preparation is configured.
       parameters:
-        - { name: source, in: query, schema: { type: string, enum: [native, audiobookshelf] } }
+        - { name: source, in: query, schema: { type: string, enum: [native] } }
       responses:
         "200":
           description: Discover available recording revisions and preparation status
@@ -3653,7 +3683,10 @@ paths:
               type: object
               required: [source, recording_id, source_revision, language]
               properties:
-                source: { type: string, enum: [native, audiobookshelf] }
+                mode: { type: string, enum: [full, window], default: full }
+                audio_ms: { type: integer, format: int64, minimum: 0, description: Window only. Exclusive with locator. }
+                locator: { type: object, description: EPUB locator for a window. Omit both targets to use recent activity. }
+                source: { type: string, enum: [native] }
                 recording_id: { type: string }
                 source_revision: { type: string }
                 language: { type: string, enum: [en, fr] }
@@ -3778,6 +3811,7 @@ paths:
                             start: { type: number }
                             end: { type: number }
                   stt_enabled: { type: boolean }
+                  alignment_enabled: { type: boolean }
                   mapping:
                     type: object
                     required: [source, segments, resources, full_narrative]
@@ -4511,6 +4545,7 @@ components:
       required: [id, state, stage, percent, attempt, coverage, created_ms, updated_ms]
       properties:
         id: { type: string, format: uuid }
+        mode: { type: string, enum: [full, window] }
         state: { type: string, enum: [queued, running, ready, partial, failed, cancelled] }
         stage: { type: string }
         percent: { type: integer, minimum: 0, maximum: 100 }
@@ -4524,6 +4559,7 @@ components:
       required: [version, online, languages, sources]
       properties:
         version: { type: integer, const: 1 }
+        windows_online: { type: boolean }
         online: { type: boolean }
         languages: { type: array, items: { type: string } }
         sources:
@@ -4532,13 +4568,15 @@ components:
             type: object
             required: [source, recording_id, source_revision, duration_ms, language]
             properties:
-              source: { type: string, enum: [native, audiobookshelf] }
+              source: { type: string, enum: [native] }
               recording_id: { type: string }
               source_revision: { type: string }
               duration_ms: { type: integer, format: int64 }
               language: { type: string }
               unavailable: { type: string }
               job: { $ref: "#/components/schemas/AlignmentJob" }
+              window: { $ref: "#/components/schemas/AlignmentJob" }
+              match: { $ref: "#/components/schemas/AlignmentCue" }
               prepared: { $ref: "#/components/schemas/AlignmentJob" }
     AlignmentPage:
       type: object
@@ -4548,7 +4586,7 @@ components:
         algorithm: { type: string }
         manifest: { type: string, description: Sentence manifest SHA-256 }
         epub: { type: string, description: EPUB SHA-256 }
-        source: { type: string, enum: [native, audiobookshelf] }
+        source: { type: string, enum: [native] }
         recording_id: { type: string }
         source_revision: { type: string }
         duration_ms: { type: integer, format: int64 }
@@ -4558,19 +4596,21 @@ components:
           type: array
           maxItems: 500
           items:
-            type: object
-            required: [sentence, href, start_offset, end_offset, text, before, after, start_ms, end_ms, confidence]
-            properties:
-              sentence: { type: integer }
-              href: { type: string }
-              start_offset: { type: integer, description: UTF-16 offset in normalized resource text }
-              end_offset: { type: integer, description: Exclusive UTF-16 end }
-              text: { type: string }
-              before: { type: string }
-              after: { type: string }
-              start_ms: { type: integer, format: int64 }
-              end_ms: { type: integer, format: int64 }
-              confidence: { type: integer, minimum: 80, maximum: 100 }
+            $ref: "#/components/schemas/AlignmentCue"
+    AlignmentCue:
+      type: object
+      required: [sentence, href, start_offset, end_offset, text, before, after, start_ms, end_ms, confidence]
+      properties:
+        sentence: { type: integer }
+        href: { type: string }
+        start_offset: { type: integer, description: UTF-16 offset in normalized resource text }
+        end_offset: { type: integer, description: Exclusive UTF-16 end }
+        text: { type: string }
+        before: { type: string }
+        after: { type: string }
+        start_ms: { type: integer, format: int64 }
+        end_ms: { type: integer, format: int64 }
+        confidence: { type: integer, minimum: 80, maximum: 100 }
     OAuthError:
       type: object
       required: [error]

@@ -217,6 +217,26 @@ func TestLinearMappingCoversEverything(t *testing.T) {
 	}
 }
 
+func TestToAudioLocatorUsesResourcePercentage(t *testing.T) {
+	m := Mapping{
+		Resources: []Resource{{Href: "Text/Été 1.xhtml", Start: .1, End: .3}},
+		Segments: []Segment{
+			{BookStart: .1, BookEnd: .2, AudioStart: 10, AudioEnd: 200},
+			{BookStart: .2, BookEnd: .3, AudioStart: 200, AudioEnd: 1200},
+		},
+		FullNarrative: true,
+	}
+	loc := []byte(`{"href":"/Text/%C3%89t%C3%A9%201.xhtml#part","locations":{"progression":0.623456789},"text":{"highlight":"a repeated phrase"}}`)
+	at, ok, used := m.ToAudioLocator(.25, loc)
+	if !ok || !used || !near(at, 446.913578) {
+		t.Fatalf("got %v, mapped=%v locator=%v", at, ok, used)
+	}
+	p, _, ok := m.ToBook(at)
+	if !ok || !near(p, .2246913578) {
+		t.Fatalf("round trip: %v, mapped=%v", p, ok)
+	}
+}
+
 func TestChapterNumber(t *testing.T) {
 	for title, want := range map[string]int{
 		"Chapter 01":               1,

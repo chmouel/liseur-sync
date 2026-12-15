@@ -62,7 +62,7 @@ const (
 	maxWindowSamples  = 65_536
 	maxSnippetSamples = 4096
 	maxStsdBytes      = 16 << 10
-	maxSttsBytes      = 512 << 10
+	maxSttsBytes      = 4 << 20
 	maxStscBytes      = 512 << 10
 	maxStcoBytes      = 1 << 20
 	maxStszWinBytes   = 256 << 10

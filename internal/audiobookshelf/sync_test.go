@@ -106,7 +106,7 @@ func newABSFixture(t *testing.T, bookTitles, audioTitles []string) *absFixture {
 	})
 	cfg := config.Default().Audiobookshelf
 	cfg.Enabled, cfg.Account, cfg.BaseURL = true, f.user.Name, client.BaseURL()
-	f.service = NewService(f.st, cfg, config.SpeechToTextConfig{})
+	f.service = NewService(f.st, cfg)
 	f.service.Client = client
 	f.service.loadBook = func(context.Context, store.CatalogBook) ([]BookChapter, []Resource, error) {
 		chapters, resources := evenBook(bookTitles...)
@@ -216,6 +216,32 @@ func TestPositionExchange(t *testing.T) {
 			t.Fatalf("head: %+v %v", head, err)
 		}
 	})
+}
+
+func TestPullUsesUnroundedChapterPercentage(t *testing.T) {
+	f := newABSFixture(t, []string{"Preface", "Chapter 1", "Chapter 2", "Notes"}, []string{"Chapter 1", "Chapter 2", "Credits"})
+	l := f.link(t)
+	const fraction = 0.173456789
+	f.remote(time.Now().Add(-time.Minute), (1+fraction)/3, false)
+	if report := f.pass(t); report.Pulled != 1 {
+		t.Fatal(report)
+	}
+	head, err := f.service.head(t.Context(), f.user.ID, l.WorkID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var loc locator
+	if err := json.Unmarshal(head.position.LocatorJSON, &loc); err != nil {
+		t.Fatal(err)
+	}
+	want := (2 + fraction) / 4
+	if loc.Href != "c02.xhtml" || !near(loc.Locations.Progression, fraction) ||
+		!near(loc.Locations.TotalProgression, want) || !near(head.position.Progression, want) {
+		t.Fatalf("unexpected position: %+v, %v", loc, head.position.Progression)
+	}
+	if report := f.pass(t); report.Pulled != 0 || report.Pushed != 0 {
+		t.Fatalf("replayed the same position: %+v", report)
+	}
 }
 
 func TestPartialRecordingNeverCompletesEbook(t *testing.T) {
@@ -395,7 +421,7 @@ func TestFutureSessionIsRetriedAcrossRestart(t *testing.T) {
 	if err := f.st.UpdateAudiobookCursor(t.Context(), f.user.ID, l); err != nil {
 		t.Fatal(err)
 	}
-	restarted := NewService(f.st, f.service.Cfg, f.service.STT)
+	restarted := NewService(f.st, f.service.Cfg)
 	restarted.Client = f.service.Client
 	restarted.loadBook = f.service.loadBook
 	l = f.linked(t)

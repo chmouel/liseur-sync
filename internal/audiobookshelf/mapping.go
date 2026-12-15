@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -49,6 +50,8 @@ type Segment struct {
 // Mapping is a link's alignment. Positions outside its segments are not
 // exchanged: nothing is clamped onto the nearest chapter.
 type Mapping struct {
+	Offset        float64    `json:"offset,omitempty"`
+	HoldUntil     int64      `json:"hold_until,omitempty"`
 	Duration      float64    `json:"duration"`
 	Segments      []Segment  `json:"segments"`
 	Resources     []Resource `json:"resources"`
@@ -234,7 +237,8 @@ func (m Mapping) ToBook(t float64) (float64, Segment, bool) {
 		return 0, Segment{}, false
 	}
 	t = math.Min(t, s.AudioEnd)
-	p := lerp(t, s.AudioStart, s.AudioEnd, s.BookStart, s.BookEnd)
+	f := lerp(t, s.AudioStart, s.AudioEnd, 0, 1)
+	p := lerp(m.bookFraction(f), 0, 1, s.BookStart, s.BookEnd)
 	if !m.FullNarrative {
 		// Reading completion starts at 0.999, even without an explicit finish
 		p = math.Min(p, 0.998)
@@ -248,48 +252,24 @@ func (m Mapping) ToAudio(p float64) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	return lerp(p, s.BookStart, s.BookEnd, s.AudioStart, s.AudioEnd), true
+	f := lerp(p, s.BookStart, s.BookEnd, 0, 1)
+	return lerp(m.audioFraction(f), 0, 1, s.AudioStart, s.AudioEnd), true
 }
 
-// ToAudioLocator maps a book reading position to an audio time, preferring
-// the locator's chapter href, highlighted text snippet, and intra-chapter
-// progression over whole-book totalProgression subtraction. Whole-book
-// totalProgression denominators can differ slightly across clients, which
-// otherwise gets amplified by 50x-100x when divided by one chapter's width.
-func (m Mapping) ToAudioLocator(p float64, locatorJSON []byte, readResource func(href string) ([]byte, error)) (audioTime float64, mapped bool, usedLocator bool) {
-	if len(locatorJSON) > 0 {
-		var loc struct {
-			Href      string `json:"href"`
-			Locations struct {
-				Progression *float64 `json:"progression"`
-			} `json:"locations"`
-			Text struct {
-				Before    string `json:"before"`
-				Highlight string `json:"highlight"`
-				After     string `json:"after"`
-			} `json:"text"`
-		}
-		if err := json.Unmarshal(locatorJSON, &loc); err == nil {
-			href := cleanLocatorHref(loc.Href)
-			if href != "" {
-				chapterFrac := -1.0
-				if loc.Locations.Progression != nil && finite(*loc.Locations.Progression) && *loc.Locations.Progression >= 0 && *loc.Locations.Progression <= 1 {
-					chapterFrac = *loc.Locations.Progression
-				}
-				if (loc.Text.Before != "" || loc.Text.Highlight != "" || loc.Text.After != "") && readResource != nil {
-					if doc, err := readResource(href); err == nil && len(doc) > 0 {
-						if textFrac, conf, ok := MatchLocatorTextInXHTML(doc, loc.Text.Before, loc.Text.Highlight, loc.Text.After); ok && conf >= 0.65 {
-							if chapterFrac < 0 || math.Abs(textFrac-chapterFrac) <= 0.15 {
-								chapterFrac = textFrac
-							}
-						}
-					}
-				}
-				if chapterFrac >= 0 {
-					at, ok := m.toAudioInHref(href, chapterFrac)
-					return at, ok, ok
-				}
-			}
+// ToAudioLocator prefers the fraction in the EPUB resource. Readers can
+// disagree on the whole-book denominator, especially in short chapters.
+func (m Mapping) ToAudioLocator(p float64, locatorJSON []byte) (audioTime float64, mapped bool, usedLocator bool) {
+	var loc struct {
+		Href      string `json:"href"`
+		Locations struct {
+			Progression *float64 `json:"progression"`
+		} `json:"locations"`
+	}
+	if json.Unmarshal(locatorJSON, &loc) == nil {
+		href, frac := cleanLocatorHref(loc.Href), loc.Locations.Progression
+		if href != "" && frac != nil && *frac >= 0 && *frac <= 1 {
+			at, ok := m.toAudioInHref(href, *frac)
+			return at, ok, ok
 		}
 	}
 	at, ok := m.ToAudio(p)
@@ -317,7 +297,7 @@ func (m Mapping) toAudioInHref(href string, chapterFrac float64) (float64, bool)
 		}
 	}
 	if matched != nil && matched.AudioEnd > matched.AudioStart {
-		return lerp(chapterFrac, 0, 1, matched.AudioStart, matched.AudioEnd), true
+		return lerp(m.audioFraction(chapterFrac), 0, 1, matched.AudioStart, matched.AudioEnd), true
 	}
 	return 0, false
 }
@@ -326,6 +306,9 @@ func cleanLocatorHref(href string) string {
 	href = strings.TrimSpace(href)
 	if idx := strings.IndexAny(href, "#?"); idx >= 0 {
 		href = href[:idx]
+	}
+	if decoded, err := url.PathUnescape(href); err == nil {
+		href = decoded
 	}
 	return strings.TrimPrefix(href, "/")
 }

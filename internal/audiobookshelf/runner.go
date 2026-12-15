@@ -78,14 +78,12 @@ func (r *Runner) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if err == nil {
-			err = report.FirstError
-		}
 		if report.Malformed > 0 {
 			log.Warn("audiobookshelf skipped malformed records", "count", report.Malformed)
 		}
 		r.mu.Lock()
 		r.status.LastReport = report
+		// Only a failure of the pass itself should slow unrelated books.
 		if err != nil {
 			r.status.LastError = strings.ReplaceAll(err.Error(), cfg.APIKey, "[redacted]")
 			r.status.Consecutive++
@@ -99,6 +97,11 @@ func (r *Runner) Run(ctx context.Context) error {
 		} else {
 			done := time.Now().UTC()
 			r.status.LastSuccess, r.status.LastError, r.status.Consecutive = &done, "", 0
+			if report.FirstError != nil {
+				r.status.Errors += report.Failed
+				r.status.LastError = strings.ReplaceAll(report.FirstError.Error(), cfg.APIKey, "[redacted]")
+				log.Warn("audiobookshelf item failed", "item_id", report.FirstFailedItem, "errors", report.Failed, "error", r.status.LastError)
+			}
 			wait = poll
 		}
 		r.mu.Unlock()

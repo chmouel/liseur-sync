@@ -2,7 +2,9 @@ package webui
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/chmouel/liseur-sync/internal/alignment"
 	"github.com/chmouel/liseur-sync/internal/store"
@@ -36,8 +38,9 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request, a store
 			sourceFilter = r.PostFormValue("filter_source")
 		}
 	}
-	if sourceFilter != "native" && sourceFilter != "audiobookshelf" {
-		sourceFilter = ""
+	if sourceFilter != "" && sourceFilter != "native" {
+		http.NotFound(w, r)
+		return
 	}
 	problem := ""
 	if r.Method == "POST" {
@@ -51,9 +54,15 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request, a store
 				e = s.St.AlignmentQueue().Cancel(ctx, job, u.ID)
 			}
 		} else {
-			_, e = s.Alignment.Submit(ctx, u.ID, id, alignment.Request{Source: r.PostFormValue("source"), Recording: r.PostFormValue("recording"), Revision: r.PostFormValue("revision"), Language: r.PostFormValue("language")})
+			_, e = s.Alignment.Submit(ctx, u.ID, id, alignment.Request{
+				Mode: r.PostFormValue("mode"), Source: r.PostFormValue("source"),
+				Recording: r.PostFormValue("recording"), Revision: r.PostFormValue("revision"),
+				Language: r.PostFormValue("language"),
+			})
 		}
-		if errors.Is(e, store.ErrQueueFull) {
+		if errors.Is(e, alignment.ErrNoPosition) {
+			problem = "Read or listen to a mapped passage first."
+		} else if errors.Is(e, store.ErrQueueFull) {
 			problem = "Another audiobook is being prepared right now. Try again in a moment."
 		} else if e != nil {
 			problem = "Could not start preparation. Choose a narration language and try again."
@@ -62,12 +71,12 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request, a store
 	sources := s.Alignment.List(ctx, u.ID, id, sourceFilter)
 	polling := false
 	for _, v := range sources {
-		if v.Job != nil && (v.Job.State == "queued" || v.Job.State == "running") {
+		if alignmentBusy(v.Job) || alignmentBusy(v.Window) {
 			polling = true
 		}
 	}
 	fragmentHTML(w)
-	alignmentPanel(id, csrfFor(a), sourceFilter, sources, s.Alignment.Online(), polling, problem).Render(ctx, w)
+	alignmentPanel(id, csrfFor(a), sourceFilter, sources, s.Alignment.WindowOnline(), polling, problem).Render(ctx, w)
 }
 
 func alignmentPanelID(sourceFilter string) string {
@@ -110,4 +119,26 @@ func preparationError(stage string) string {
 	default:
 		return "Could not prepare this audiobook. Check the audio file and try again."
 	}
+}
+
+func alignmentBusy(j *store.AlignmentJob) bool {
+	return j != nil && (j.State == "running" || j.State == "queued")
+}
+
+func alignmentStamp(v alignment.Source) string {
+	t := v.Match.StartMS / 1000
+	age := time.Since(time.UnixMilli(v.Window.Updated))
+	when := "just now"
+	if age >= time.Minute {
+		when = compactDuration(age) + " ago"
+	}
+	return fmt.Sprintf("Matched at %02d:%02d:%02d · %s", t/3600, t/60%60, t%60, when)
+}
+
+func shortPassage(s string) string {
+	r := []rune(s)
+	if len(r) > 180 {
+		return string(r[:179]) + "…"
+	}
+	return s
 }

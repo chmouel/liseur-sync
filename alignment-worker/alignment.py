@@ -65,7 +65,7 @@ def matches(book, speech):
     return aligned, [i for i, _ in points]
 
 
-def align(sentences, words):
+def align(sentences, words, *, excerpt=False):
     book, boundaries = [], [0]
     for sentence in sentences:
         book.extend(tokens(sentence))
@@ -98,7 +98,18 @@ def align(sentences, words):
         ):
             continue
         score = int(100 * len(hits) / max(b - a, last - first + 1))
-        if left != a or score < 80:
+        # In a short clip Whisper can omit the first word of a sentence.
+        # Keep only the timed suffix when every remaining word is anchored.
+        timed_suffix = (
+            excerpt
+            and left == a + 1
+            and right == b - 1
+            and len(hits) == b - left == last - first + 1
+            and len(hits) >= 7
+            and score >= 85
+            and any(left <= i <= right - 4 for i in points)
+        )
+        if (left != a and not timed_suffix) or score < 80:
             # Small ASR spelling/word-boundary errors within a supported
             # passage. Do not extrapolate into an unrecognized passage.
             if b - a < 5 or left - a > 3 or b - right > 4 or len(hits) < (b - a) / 3:

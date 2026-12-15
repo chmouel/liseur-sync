@@ -102,7 +102,7 @@ func TestALegacyAddressKeepsItsStoredHistory(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	})
-	service := NewService(f.st, loaded.Audiobookshelf, loaded.SpeechToText)
+	service := NewService(f.st, loaded.Audiobookshelf)
 	service.Client = client
 	service.loadBook = func(context.Context, store.CatalogBook) ([]BookChapter, []Resource, error) {
 		chapters, resources := evenBook("Chapter 1", "Chapter 2", "Chapter 3")

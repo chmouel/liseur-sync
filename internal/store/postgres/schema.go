@@ -1193,6 +1193,7 @@ var migrations = []string{
 	spotifyAudiobooks,
 	spotifySync,
 	store.AlignmentSchema,
+	store.AlignmentWindowsSchema,
 }
 
 // migrationsThrough returns the migrations up to but not including the

@@ -3,15 +3,13 @@ package api
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/chmouel/liseur-sync/internal/alignment"
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
-	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/store"
 	"github.com/chmouel/liseur-sync/internal/store/storetest"
 )
@@ -49,11 +47,15 @@ func checkAlignment(t *testing.T, s *Server, url, book, user, reader, other stri
 		t.Fatalf("anonymous claim: %d", w.Code)
 	}
 	lease := ""
+	windows := false
 	call := func(method, path, body string, want int) []byte {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		r.Header.Set("Authorization", "Bearer test")
 		r.Header.Set("X-Lease", lease)
+		if windows {
+			r.Header.Set("X-Alignment-Windows", "1")
+		}
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		if w.Code != want {
@@ -106,62 +108,131 @@ func checkAlignment(t *testing.T, s *Server, url, book, user, reader, other stri
 	}
 	call("POST", "/jobs/"+id+"/publish", publish, 409)
 
-	var revision atomic.Int64
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer abs-key" {
-			t.Error("wrong request to Audiobookshelf")
-			w.WriteHeader(403)
-			return
+	// A window worker cannot download whole tracks or publish a nearby guess.
+	handler = (&alignment.Service{St: s.St, Files: s.Alignment.Files}).WorkerHandler("test")
+	req["mode"] = "window"
+	req["audio_ms"] = 45000
+	if c, _ := post(t, base, reader, req); c != 403 {
+		t.Fatalf("read-only window %d", c)
+	}
+	code, j = post(t, base, manager, req)
+	if code != 200 || j["mode"] != "window" {
+		t.Fatal(code, j)
+	}
+	id = j["id"].(string)
+	call("POST", "/claim", "", 204)
+	windows = true
+	claim()
+	path = "/jobs/" + id
+	call("GET", path+"/tracks/0", "", 404)
+	var clips []struct {
+		Start    int64 `json:"start_ms"`
+		Duration int64 `json:"duration_ms"`
+		Data     []byte
+	}
+	if err = json.Unmarshal(call("GET", path+"/clip?center=45000", "", 200), &clips); err != nil || len(clips) != 1 || clips[0].Start != 30000 || clips[0].Duration != 30000 || len(clips[0].Data) >= len(audio) {
+		t.Fatal(err, len(clips))
+	}
+	call("POST", path+"/publish", publish, 422)
+	call("POST", path+"/publish", `{"cues":[[1,44000,46000,98]]}`, 204)
+	if c, d := get(t, base+"?source=native", reader); c != 200 || d["sources"].([]any)[0].(map[string]any)["match"] == nil {
+		t.Fatal(c, d)
+	}
+	delete(req, "audio_ms")
+	req["locator"] = map[string]any{"href": "OEBPS/ch1.xhtml", "text": map[string]string{"highlight": "By noon the travelers"}}
+	if c, d := post(t, base, manager, req); c != 200 || d["stage"] != "cached" {
+		t.Fatal(c, d)
+	}
+	locate := url + "/v1/books/" + book + "/audio/locate"
+	if c, d := post(t, locate, reader, map[string]any{"audio_time": 45}); c != 200 || d["stt_matched"] != true {
+		t.Fatal(c, d)
+	}
+	if c, d := post(t, locate, reader, map[string]any{"locator": map[string]any{"href": "OEBPS/ch1.xhtml", "locations": map[string]float64{"progression": .5}}}); c != 200 || d["audio_time"] != float64(44) {
+		t.Fatal(c, d)
+	}
+	delete(req, "locator")
+	activityURL := url + "/v1/books/" + book + "/audio/activity"
+	signal := map[string]any{"recording_id": req["recording_id"], "source_revision": req["source_revision"], "audio_ms": 45001}
+	if c, _ := post(t, activityURL, other, signal); c != 404 {
+		t.Fatalf("foreign activity %d", c)
+	}
+	if c, _ := post(t, activityURL, reader, signal); c != 204 {
+		t.Fatalf("activity %d", c)
+	}
+	if c, d := post(t, base, manager, req); c != 200 || d["stage"] != "cached" {
+		t.Fatal(c, d)
+	}
+	signal["audio_ms"] = 51000
+	time.Sleep(2 * time.Millisecond)
+	if c, _ := post(t, activityURL, reader, signal); c != 204 {
+		t.Fatalf("activity %d", c)
+	}
+	// Automatic windows wait for a worker that can align an excerpt: with
+	// none seen, a due activity queues nothing and keeps its due time.
+	scheduler := &alignment.Service{St: s.St, Files: s.Alignment.Files}
+	if err := scheduler.Schedule(t.Context(), time.Now().Add(91*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if jobs, err := s.St.AlignmentQueue().Active(t.Context()); err != nil || len(jobs) != 0 {
+		t.Fatalf("scheduled without a window worker: %v %v", jobs, err)
+	}
+	if due, err := s.St.AlignmentQueue().Due(t.Context(), time.Now().Add(10*time.Minute)); err != nil || len(due) != 1 {
+		t.Fatalf("due activity lost: %v %v", due, err)
+	}
+	windowWorker := scheduler.WorkerHandler("test")
+	mark := httptest.NewRequest("POST", "/claim", nil)
+	mark.Header.Set("Authorization", "Bearer test")
+	mark.Header.Set("X-Alignment-Windows", "1")
+	windowWorker.ServeHTTP(httptest.NewRecorder(), mark)
+	if !scheduler.WindowOnline() {
+		t.Fatal("window worker not registered")
+	}
+	now := time.Now()
+	for _, after := range []time.Duration{80 * time.Second, 91 * time.Second, 10 * time.Minute} {
+		if err := scheduler.Schedule(t.Context(), now.Add(after)); err != nil {
+			t.Fatal(err)
 		}
-		switch r.URL.Path {
-		case "/api/me":
-			fmt.Fprint(w, `{"id":"owner"}`)
-		case "/api/items/recording":
-			fmt.Fprintf(w, `{"id":"recording","updatedAt":%d,"media":{"audioFiles":[{"index":2,"ino":"12","duration":4,"metadata":{"size":3}},{"exclude":true},{"index":1,"ino":"11","duration":2,"metadata":{"size":3}}]}}`, revision.Load())
-		case "/api/items/recording/file/11":
-			fmt.Fprint(w, "one")
-		case "/api/items/recording/file/12":
-			fmt.Fprint(w, "two")
-		default:
-			t.Errorf("unexpected path %s", r.URL.Path)
-			w.WriteHeader(404)
+		jobs, err := s.St.AlignmentQueue().Active(t.Context())
+		if err != nil {
+			t.Fatal(err)
 		}
-	}))
-	defer upstream.Close()
-	cfg := config.AudiobookshelfConfig{Enabled: true, BaseURL: upstream.URL, Account: "alice", APIKey: "abs-key"}
-	s.Alignment.ABS = audiobookshelf.NewService(s.St, cfg, config.SpeechToTextConfig{})
+		if after < 90*time.Second {
+			if len(jobs) != 0 {
+				t.Fatal("scheduled too early")
+			}
+			continue
+		}
+		if after > 2*time.Minute {
+			if len(jobs) != 0 {
+				t.Fatal("repeated inactive job")
+			}
+			continue
+		}
+		if len(jobs) != 1 || jobs[0].Spec.Window == nil || jobs[0].Spec.Window.Center != 51000 || !jobs[0].Spec.Window.Automatic {
+			t.Fatal(jobs)
+		}
+		if err = s.St.AlignmentQueue().Cancel(t.Context(), jobs[0].ID, user); err != nil {
+			t.Fatal(err)
+		}
+	}
 	ctx := t.Context()
 	work := storetest.MkWork(t, s.St, store.User{ID: user}, "linked-abs", "linked-sha")
 	b, err := s.St.CatalogBookByID(ctx, user, book)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.St.CreateAudiobookLink(ctx, user, store.AudiobookLink{PeerIdentity: audiobookshelf.PeerIdentity(upstream.URL, "owner"), ItemID: "recording", WorkID: work.ID, BookID: book, EditionSHA: b.ContentSHA256, Source: "manual", State: store.AudiobookLinkActive}); err != nil {
+	if err = s.St.CreateAudiobookLink(ctx, user, store.AudiobookLink{PeerIdentity: audiobookshelf.PeerIdentity("https://abs.example", "owner"), ItemID: "recording", WorkID: work.ID, BookID: book, EditionSHA: b.ContentSHA256, Source: "manual", State: store.AudiobookLinkActive}); err != nil {
 		t.Fatal(err)
 	}
 	code, v = get(t, base+"?source=audiobookshelf", reader)
-	if code != 200 || len(v["sources"].([]any)) != 1 {
-		t.Fatal(code, v)
+	if code != 200 || len(v["sources"].([]any)) != 0 {
+		t.Fatalf("Audiobookshelf should have no preparation sources: %d %v", code, v)
 	}
-	req = v["sources"].([]any)[0].(map[string]any)
-	if req["duration_ms"] != float64(6000) {
-		t.Fatal(req)
-	}
-	req["language"] = "fr"
-	code, j = post(t, base, manager, req)
-	if code != 200 {
-		t.Fatal(code, j)
-	}
-	id = j["id"].(string)
-	claim()
-	path = "/jobs/" + id
-	if string(call("GET", path+"/tracks/0", "", 200)) != "one" || string(call("GET", path+"/tracks/1", "", 200)) != "two" {
-		t.Fatal("incorrect track order")
-	}
-	revision.Add(1)
-	call("POST", path+"/publish", publish, 409)
-	if c, _ := post(t, base, manager, req); c != 409 {
-		t.Fatalf("submitted stale revision: %d", c)
+	for _, mode := range []string{"full", "window"} {
+		body := map[string]any{"source": "audiobookshelf", "mode": mode, "recording_id": "recording", "language": "fr"}
+		if c, _ := post(t, base, manager, body); c != 404 {
+			t.Fatalf("Audiobookshelf %s preparation: got %d", mode, c)
+		}
 	}
 
 	// A revoked grant hides the book, so cancelling a preparation through

@@ -64,6 +64,7 @@ func Run(t *testing.T, open OpenFunc) {
 		testMirrorCursorsFollowTheWorkOut(t, open)
 	})
 	t.Run("AlignmentQueue", func(t *testing.T) { testAlignmentQueue(t, open) })
+	t.Run("AlignmentQueueAdmission", func(t *testing.T) { testAlignmentQueueAdmission(t, open) })
 	t.Run("AlignmentFenceOnGrantChange", func(t *testing.T) {
 		testAlignmentFenceOnGrantChange(t, open)
 	})

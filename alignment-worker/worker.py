@@ -1,5 +1,6 @@
 """Single-job worker. A supervisor owns the lease while a child decodes audio."""
 
+import base64
 import multiprocessing as mp
 import os
 import signal
@@ -132,11 +133,63 @@ def client():
     secret = Path(os.environ["ALIGNMENT_SECRET_FILE"]).read_text().strip()
     return httpx.Client(
         base_url=url,
-        headers={"Authorization": "Bearer " + secret},
+        headers={"Authorization": "Bearer " + secret, "X-Alignment-Windows": "1"},
         follow_redirects=False,
         trust_env=False,
         timeout=60,
     )
+
+
+def align_window(api, path, job, data, scratch):
+    window = data["window"]
+    sentences = data["sentences"]
+    total = sum(data["tracks"])
+    center = target = window["center_ms"]
+    index = window.get("sentence")
+    # Character distances work better than sentence counts across dialogue.
+    offsets = [0]
+    for sentence in sentences:
+        offsets.append(offsets[-1] + len(sentence) + 1)
+    tried = set()
+    # For audio targets every retry must still contain the playhead.
+    deltas = (
+        (0, 5000, -5000, 9000, -9000)
+        if index is None
+        else (0, 24000, -24000, 48000, -48000)
+    )
+    candidates = [target + delta for delta in deltas]
+    while candidates and len(tried) < 5:
+        center = max(0, min(total - 1, candidates.pop(0)))
+        start = max(0, min(total - 30000, center - 15000))
+        if any(abs(start - old) < 1000 for old in tried):
+            continue
+        tried.add(start)
+        job.tick("download")
+        parts = (
+            api.get(path + "/clip", params={"center": center}).raise_for_status().json()
+        )
+        words = []
+        for part in parts:
+            with tempfile.NamedTemporaryFile(dir=scratch) as audio:
+                audio.write(base64.b64decode(part["data"], validate=True))
+                audio.flush()
+                words.extend(
+                    transcribe(
+                        job, audio.name, part["start_ms"], part["duration_ms"], total
+                    )
+                )
+        job.tick("matching")
+        cues = align(sentences, words, excerpt=True)
+        if any(
+            (i == index if index is not None else a <= target < b)
+            for i, a, b, _ in cues
+        ):
+            return cues
+        if index is not None and cues:
+            i, at, _, _ = min(cues, key=lambda cue: abs(cue[0] - index))
+            estimate = at + round((offsets[index] - offsets[i]) * total / offsets[-1])
+            candidates.insert(0, estimate)
+    return []
 
 
 def process(task, pipe, scratch):
@@ -150,20 +203,25 @@ def process(task, pipe, scratch):
             if data["algorithm"] != "small-int8-v1":
                 raise ValueError("algorithm")
             job = Progress(data["language"], pipe)
-            total = sum(data["tracks"])
-            offset, words = 0, []
-            for index, duration in enumerate(data["tracks"]):
-                with tempfile.NamedTemporaryFile(dir=scratch) as audio:
-                    with api.stream("GET", f"{path}/tracks/{index}") as response:
-                        response.raise_for_status()
-                        for block in response.iter_bytes(256 * 1024):
-                            audio.write(block)
-                            job.tick("download")
-                    audio.flush()
-                    words.extend(transcribe(job, audio.name, offset, duration, total))
-                offset += duration
-            job.tick("matching")
-            cues = align(data["sentences"], words)
+            if data.get("window"):
+                cues = align_window(api, path, job, data, scratch)
+            else:
+                total = sum(data["tracks"])
+                offset, words = 0, []
+                for index, duration in enumerate(data["tracks"]):
+                    with tempfile.NamedTemporaryFile(dir=scratch) as audio:
+                        with api.stream("GET", f"{path}/tracks/{index}") as response:
+                            response.raise_for_status()
+                            for block in response.iter_bytes(256 * 1024):
+                                audio.write(block)
+                                job.tick("download")
+                        audio.flush()
+                        words.extend(
+                            transcribe(job, audio.name, offset, duration, total)
+                        )
+                    offset += duration
+                job.tick("matching")
+                cues = align(data["sentences"], words)
             if not cues:
                 pipe.send(("error", "no_matches"))
                 return

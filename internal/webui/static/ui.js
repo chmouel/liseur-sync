@@ -543,6 +543,16 @@
         return;
       }
 
+      const shift = e.target.closest && e.target.closest('.abs-offset [data-shift]');
+      if (shift) {
+        const input = shift.form.elements.offset;
+        const delta = Number(shift.dataset.shift);
+        const value = delta ? (input.valueAsNumber || 0) + delta : 0;
+        input.value = String(Math.round(Math.min(10, Math.max(-10, value)) * 100) / 100);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        return;
+      }
+
       const toggle = e.target.closest && e.target.closest('[data-toggle-target]');
       if (toggle) {
         const panel = document.getElementById(toggle.dataset.toggleTarget);
@@ -555,6 +565,16 @@
           if (input) input.focus();
         }
       }
+    });
+
+    document.addEventListener('input', function (e) {
+      if (e.target.id !== 'abs-offset-points') return;
+      const preview = e.target.form.querySelector('output[data-seconds]');
+      if (!preview) return;
+      const seconds = e.target.valueAsNumber * Number(preview.dataset.seconds);
+      preview.value = !e.target.validity.valid ? 'Enter −10 to +10'
+        : Math.abs(seconds) < 0.05 ? 'No shift'
+        : Math.abs(seconds).toFixed(1) + ' s ' + (seconds < 0 ? 'earlier' : 'later');
     });
 
     document.addEventListener('keydown', function (e) {

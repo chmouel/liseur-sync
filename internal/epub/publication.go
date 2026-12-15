@@ -130,6 +130,15 @@ func OpenPublication(ctx context.Context, source io.ReaderAt, size int64, limits
 	if len(builder.Manifest.TableOfContents) == 0 && details.ncxPath != "" {
 		if ncxURL, err := rurl.FromEPUBHref(details.ncxPath); err == nil {
 			if doc, rerr := fetcher.ReadResourceAsXML(ctx, a.Get(ctx, manifest.Link{Href: manifest.NewHREF(ncxURL)})); rerr == nil {
+				// Readium matches expanded names. Repair only the in-memory
+				// navigation tree so the original archive and its digest stay intact.
+				if root := doc.SelectElement("/*"); root != nil && root.NamespaceURI == shortenedNCXNamespace {
+					for _, node := range doc.SelectElements("//*") {
+						if node.NamespaceURI == shortenedNCXNamespace {
+							node.NamespaceURI = readium.NamespaceNCX
+						}
+					}
+				}
 				if nav := readium.ParseNCX(doc, ncxURL); len(nav["toc"]) > 0 {
 					builder.Manifest.TableOfContents = nav["toc"]
 				}

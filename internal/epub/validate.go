@@ -925,6 +925,9 @@ func unqualifiedAttribute(attributes []xml.Attr, name string) string {
 	return ""
 }
 
+// Some NCX producers omit the specification path in the DAISY namespace.
+const shortenedNCXNamespace = "http://www.daisy.org//ncx/"
+
 func validateXMLDocument(
 	value []byte,
 	maxDepth int,
@@ -950,8 +953,8 @@ func validateXMLDocument(
 		case xml.StartElement:
 			if depth == 0 {
 				roots++
-				if roots != 1 || typed.Name.Local != root ||
-					typed.Name.Space != namespace {
+				shortNCX := root == "ncx" && typed.Name.Space == shortenedNCXNamespace
+				if roots != 1 || typed.Name.Local != root || (typed.Name.Space != namespace && !shortNCX) {
 					return validationError(
 						CodeInvalidEPUB,
 						fmt.Errorf("invalid %s document root", name))

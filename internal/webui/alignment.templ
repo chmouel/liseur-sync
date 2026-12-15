@@ -27,82 +27,123 @@ templ alignmentPanel(id, csrf, sourceFilter string, sources []alignment.Source, 
 					<h3>Follow along</h3>
 					if sourceFilter == "" {
 						<span class="muted">
-							if v.Name == "native" {
-								Local M4B
-							} else {
-								Audiobookshelf
-							}
+							Local M4B
 						</span>
 					}
 				</div>
 				if v.Problem != "" && v.Job == nil {
 					<p class="muted">{ v.Problem }</p>
 				} else {
-					if v.Job != nil {
-						switch v.Job.State {
-							case "ready", "partial":
-								<p class="follow-along-status">{ strconv.Itoa(v.Job.Coverage) + "% of sentences matched. Gaps play without highlighting." }</p>
-							case "running":
-								<div class="follow-along-progress-row">
-									<progress class="follow-along-bar" aria-label="Follow along preparation" max="100" value={ strconv.Itoa(v.Job.Percent) }></progress>
-									<span class="follow-along-pct muted" role="status">{ preparationStage(v.Job.Stage) + " · " + strconv.Itoa(v.Job.Percent) + "%" }</span>
-								</div>
-							case "queued":
-								<p class="follow-along-status muted" role="status">{ "Queued · position " + strconv.Itoa(v.Job.Place) }</p>
-							case "failed":
-								<p class="error" role="alert">{ preparationError(v.Job.Stage) }</p>
-							case "cancelled":
-								<p class="muted">Preparation cancelled.</p>
-						}
-					} else {
-						<p class="muted follow-along-desc">
-							Highlight sentences as you listen.
-						</p>
+					if !online {
+						<p class="muted follow-along-note">Alignment worker offline. Queued requests will start when it reconnects.</p>
 					}
-					if !online && (v.Job == nil || v.Job.Percent < 100) {
-						<p class="muted follow-along-note">Follow-along preparation is currently unavailable. Queued requests start automatically once it’s back.</p>
-					}
-					<form
-						class={ "follow-along-form", templ.KV("follow-along-cancel-form", v.Job != nil && (v.Job.State == "queued" || v.Job.State == "running")) }
-						method="post"
-						action={ templ.SafeURL(actionURL) }
-						hx-post={ actionURL }
-						hx-target={ "#" + panelID }
-						hx-swap="outerHTML"
-						if v.Job == nil || (v.Job.State != "queued" && v.Job.State != "running") {
-							hx-confirm="Prepare follow-along for this recording? You can close this page while it runs."
-						}
-					>
-						<input type="hidden" name="csrf" value={ csrf }/>
-						if sourceFilter != "" {
-							<input type="hidden" name="filter_source" value={ sourceFilter }/>
-						}
-						if v.Job != nil && (v.Job.State == "queued" || v.Job.State == "running") {
-							<input type="hidden" name="cancel" value={ v.Job.ID }/>
-							<button class="btn" type="submit">Cancel</button>
+					<div role="status">
+						if v.Window == nil {
+							<p class="muted follow-along-desc">Match a short clip to the text as you read or listen. Your bookmarks stay where they are.</p>
 						} else {
+							switch v.Window.State {
+								case "queued":
+									<p class="muted follow-along-status">Queued for matching…</p>
+								case "running":
+									<p class="follow-along-status">Matching narration to your book…</p>
+								case "failed":
+									<p class="error">{ preparationError(v.Window.Stage) }</p>
+								case "cancelled":
+									<p class="muted follow-along-status">Matching cancelled.</p>
+								case "ready":
+									if v.Match != nil {
+										<p class="follow-along-status">{ alignmentStamp(v) }</p>
+										<p class="muted follow-along-desc">{ shortPassage(v.Match.Text) }</p>
+									}
+							}
+						}
+					</div>
+					<form class="follow-along-form" method="post" action={ templ.SafeURL(actionURL) } hx-post={ actionURL } hx-target={ "#" + panelID } hx-swap="outerHTML">
+						<input type="hidden" name="csrf" value={ csrf }/>
+						if alignmentBusy(v.Window) {
+							<button class="btn" type="submit" name="cancel" value={ v.Window.ID }>Cancel</button>
+						} else {
+							<input type="hidden" name="mode" value="window"/>
 							<input type="hidden" name="source" value={ v.Name }/>
 							<input type="hidden" name="recording" value={ v.ID }/>
 							<input type="hidden" name="revision" value={ v.Revision }/>
-							<label class="follow-along-lang">
-								<span>Narration language</span>
-								<select name="language" required>
-									<option value="">Choose language</option>
-									<option value="en" selected?={ v.Language == "en" }>English</option>
-									<option value="fr" selected?={ v.Language == "fr" }>French</option>
-								</select>
-							</label>
-							<button class="btn" type="submit">
-								if v.Job != nil && v.Job.State == "failed" {
-									Retry
-								} else if v.Job != nil && v.Job.Percent == 100 {
-									Update language
-								} else {
-									Prepare
-								}
-							</button>
+							if v.Language == "fr" || v.Language == "en" {
+								<input type="hidden" name="language" value={ v.Language }/>
+							} else {
+								<label class="follow-along-lang">
+									Narration language
+									<select name="language" required>
+										<option value="">Choose language</option>
+										<option value="en">English</option>
+										<option value="fr">French</option>
+									</select>
+								</label>
+							}
+							<button class="btn" type="submit">Sync now</button>
 						}
 					</form>
+					<details class="audiobook-secondary-toggle" open?={ alignmentBusy(v.Job) }>
+						<summary>Advanced</summary>
+						<p class="muted follow-along-desc">Prepare the entire recording for continuous sentence highlighting. This can take hours.</p>
+						if v.Job != nil {
+							switch v.Job.State {
+								case "ready", "partial":
+									<p class="follow-along-status">{ strconv.Itoa(v.Job.Coverage) + "% of sentences matched. Gaps play without highlighting." }</p>
+								case "running":
+									<div class="follow-along-progress-row">
+										<progress class="follow-along-bar" aria-label="Follow along preparation" max="100" value={ strconv.Itoa(v.Job.Percent) }></progress>
+										<span class="follow-along-pct muted" role="status">{ preparationStage(v.Job.Stage) + " · " + strconv.Itoa(v.Job.Percent) + "%" }</span>
+									</div>
+								case "queued":
+									<p class="follow-along-status muted" role="status">{ "Queued · position " + strconv.Itoa(v.Job.Place) }</p>
+								case "failed":
+									<p class="error" role="alert">{ preparationError(v.Job.Stage) }</p>
+								case "cancelled":
+									<p class="muted">Preparation cancelled.</p>
+							}
+						}
+						<form
+							class={ "follow-along-form", templ.KV("follow-along-cancel-form", alignmentBusy(v.Job)) }
+							method="post"
+							action={ templ.SafeURL(actionURL) }
+							hx-post={ actionURL }
+							hx-target={ "#" + panelID }
+							hx-swap="outerHTML"
+							if !alignmentBusy(v.Job) {
+								hx-confirm="Prepare follow-along for this recording? You can close this page while it runs."
+							}
+						>
+							<input type="hidden" name="csrf" value={ csrf }/>
+							if sourceFilter != "" {
+								<input type="hidden" name="filter_source" value={ sourceFilter }/>
+							}
+							if alignmentBusy(v.Job) {
+								<input type="hidden" name="cancel" value={ v.Job.ID }/>
+								<button class="btn" type="submit">Cancel</button>
+							} else {
+								<input type="hidden" name="source" value={ v.Name }/>
+								<input type="hidden" name="recording" value={ v.ID }/>
+								<input type="hidden" name="revision" value={ v.Revision }/>
+								<label class="follow-along-lang">
+									<span>Narration language</span>
+									<select name="language" required>
+										<option value="">Choose language</option>
+										<option value="en" selected?={ v.Language == "en" }>English</option>
+										<option value="fr" selected?={ v.Language == "fr" }>French</option>
+									</select>
+								</label>
+								<button class="btn" type="submit">
+									if v.Job != nil && v.Job.State == "failed" {
+										Retry
+									} else if v.Job != nil && v.Job.Percent == 100 {
+										Update language
+									} else {
+										Prepare
+									}
+								</button>
+							}
+						</form>
+					</details>
 				}
 			</div>
 		}

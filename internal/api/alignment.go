@@ -34,7 +34,7 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request) {
 				writeError(w, 404, "book unavailable")
 				return
 			}
-			out = map[string]any{"version": 1, "online": s.Alignment.Online(), "languages": []string{"en", "fr"}, "sources": s.Alignment.List(ctx, user, book, r.URL.Query().Get("source"))}
+			out = map[string]any{"version": 1, "online": s.Alignment.Online(), "windows_online": s.Alignment.WindowOnline(), "languages": []string{"en", "fr"}, "sources": s.Alignment.List(ctx, user, book, r.URL.Query().Get("source"))}
 		}
 	} else {
 		var j store.AlignmentJob
@@ -78,6 +78,8 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, out)
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, 404, "recording unavailable")
+	case errors.Is(err, alignment.ErrNoPosition):
+		writeError(w, 409, "no mapped position")
 	case errors.Is(err, store.ErrInvalidInput):
 		writeError(w, 400, "invalid request or unsupported book")
 	case errors.Is(err, store.ErrQueueFull):
@@ -86,5 +88,34 @@ func (s *Server) handleAlignment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "recording changed or result unavailable")
 	default:
 		writeError(w, 503, "preparation unavailable")
+	}
+}
+
+func (s *Server) handleAudioActivity(w http.ResponseWriter, r *http.Request) {
+	t, ok := auth.TokenFrom(r)
+	if !ok || s.Alignment == nil {
+		writeError(w, 404, "alignment unavailable")
+		return
+	}
+	var b struct {
+		Recording string `json:"recording_id"`
+		Revision  string `json:"source_revision"`
+		MS        *int64 `json:"audio_ms"`
+	}
+	if decodeBatch(w, r, 4096, &b) {
+		return
+	}
+	if b.MS == nil {
+		writeError(w, 400, "missing audio time")
+		return
+	}
+	e := s.Alignment.NativeTime(r.Context(), t.UserID, r.PathValue("id"), b.Recording, b.Revision, *b.MS)
+	switch {
+	case e == nil:
+		w.WriteHeader(204)
+	case errors.Is(e, store.ErrInvalidInput):
+		writeError(w, 400, "invalid recording or time")
+	default:
+		writeError(w, 404, "recording unavailable")
 	}
 }

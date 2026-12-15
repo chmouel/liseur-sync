@@ -383,14 +383,26 @@ func TestEPUB3FallsBackToNCXWhenNavDocumentMissing(t *testing.T) {
 		{name: "OPS/one.xhtml", body: `<html xmlns="http://www.w3.org/1999/xhtml"><head/><body>First</body></html>`, method: zip.Deflate},
 		{name: "OPS/two.xhtml", body: `<html xmlns="http://www.w3.org/1999/xhtml"><head/><body>Second</body></html>`, method: zip.Deflate},
 	}
-	data := makeEPUB(t, entries...)
-	p, err := OpenPublication(t.Context(), bytes.NewReader(data), int64(len(data)), DefaultLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer p.Close()
-	if len(p.Manifest.TableOfContents) != 2 || p.Manifest.TableOfContents[0].Title != "CHAPTER 37" || p.Manifest.TableOfContents[0].Href.String() != "OPS/one.xhtml" {
-		t.Fatalf("toc = %+v", p.Manifest.TableOfContents)
+	for _, ns := range []string{readium.NamespaceNCX, "http://www.daisy.org//ncx/", "urn:unknown"} {
+		t.Run(ns, func(t *testing.T) {
+			entries[3].body = strings.Replace(ncx, readium.NamespaceNCX, ns, 1)
+			data := makeEPUB(t, entries...)
+			p, err := OpenPublication(t.Context(), bytes.NewReader(data), int64(len(data)), DefaultLimits())
+			if ns == "urn:unknown" {
+				requireCode(t, err, CodeInvalidEPUB)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			if len(p.Manifest.TableOfContents) != 2 || p.Manifest.TableOfContents[0].Title != "CHAPTER 37" || p.Manifest.TableOfContents[0].Href.String() != "OPS/one.xhtml" {
+				t.Fatalf("toc = %+v", p.Manifest.TableOfContents)
+			}
+			if raw, err := p.Resource(t.Context(), "OPS/toc.ncx"); err != nil || string(raw) != entries[3].body {
+				t.Fatalf("NCX resource changed: %v", err)
+			}
+		})
 	}
 }
 

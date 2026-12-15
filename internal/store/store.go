@@ -2916,6 +2916,8 @@ type Store interface {
 	// UpdateAudiobookLink requires the observed generation and replaces it
 	// on success. It never writes sync cursors. A stale generation conflicts.
 	UpdateAudiobookLink(ctx context.Context, userID string, l AudiobookLink) error
+	// AdjustAudiobookMapping rotates the generation and preserves the sync cursors.
+	AdjustAudiobookMapping(ctx context.Context, userID string, l AudiobookLink) error
 	UpdateAudiobookCursor(ctx context.Context, userID string, l AudiobookLink) error
 	// DeleteAudiobookLink removes one link. With reject set it also
 	// records the pair as one automatic matching must never propose
