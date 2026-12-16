@@ -12,6 +12,17 @@
 (function () {
   'use strict';
 
+  // Keep the links inline when native popovers are unavailable.
+  const sections = document.getElementById('sections');
+  if (sections && 'popover' in sections) {
+    const narrow = window.matchMedia('(max-width: 60em)');
+    function layoutSections() {
+      sections.toggleAttribute('popover', narrow.matches);
+    }
+    layoutSections();
+    narrow.addEventListener('change', layoutSections);
+  }
+
   // Native dialogs provide focus trapping and Escape handling without
   // adding another UI dependency. Keep the inline form visible when a
   // browser cannot provide that primitive.

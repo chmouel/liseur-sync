@@ -68,8 +68,9 @@ templ layout(title string, prefix string, u userCtx, csrf string, body templ.Com
 								<button class="link" type="submit">Log out</button>
 							</form>
 						</div>
+						<button class="section-toggle" type="button" popovertarget="sections">@uiIcon("Menu") Menu</button>
 					</header>
-					<aside class="rail">
+					<aside class="rail" id="sections">
 						<nav aria-label="Sections">
 							@railLink(prefix+"library", "Library", u.Section == "library")
 							if u.Offline {
@@ -143,6 +144,8 @@ templ railLink(href string, label string, current bool) {
 templ uiIcon(name string) {
 	<svg class="ui-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 		switch name {
+			case "Menu":
+				<path d="M3 5h18M3 12h18M3 19h18"/>
 			case "Insights":
 				<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>
 			case "Audiobookshelf":

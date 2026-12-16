@@ -237,6 +237,7 @@ h3 { font-size: .95rem; margin: 0 0 .4rem; }
 }
 .brand .suffix { font-size: .75rem; font-weight: 400; color: var(--muted); }
 
+.section-toggle { display: none; }
 .account { margin-left: auto; display: flex; align-items: center; gap: 1rem; flex: none; }
 .account .who { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .8rem; max-width: 14rem; overflow-wrap: anywhere; }
 .account-avatar { flex: none; display: grid; place-items: center; color: var(--muted); }
@@ -295,15 +296,29 @@ main {
 		grid-template-rows: auto auto 1fr;
 		min-height: 100vh; min-height: 100dvh;
 	}
-	.rail {
-		position: sticky; top: calc(var(--topbar) + env(safe-area-inset-top, 0px));
-		width: auto; height: auto; z-index: 20;
-		padding: .5rem clamp(.75rem, 3vw, 1.5rem);
-		border-right: 0; border-bottom: 1px solid var(--line);
-		box-shadow: none;
+	.topbar { padding-block: env(safe-area-inset-top, 0px) 0; }
+	.account { flex-shrink: 1; min-width: 0; }
+	.account .who { white-space: nowrap; overflow: hidden; }
+	.app:has(.rail[popover]) .section-toggle {
+		display: inline-flex; min-height: 44px; padding: .4rem .65rem;
 	}
-	.rail nav { flex-direction: row; flex-wrap: wrap; justify-content: center; gap: .25rem .1rem; }
-	.rail a { flex: 1 1 auto; min-width: 0; justify-content: center; min-height: 2.5rem; padding: .4rem .4rem; white-space: nowrap; }
+	.section-toggle .ui-icon { color: var(--primary); }
+	.rail { height: auto; padding: .4rem; }
+	.rail a { min-height: 44px; }
+	.rail[popover] {
+		position: fixed; margin: 0;
+		inset: calc(var(--topbar) + env(safe-area-inset-top, 0px)) max(.75rem, env(safe-area-inset-right, 0px)) auto auto;
+		width: min(18rem, 92vw);
+		max-height: calc(100dvh - var(--topbar) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem);
+		overflow-y: auto; overscroll-behavior: contain;
+		border: 1px solid var(--line); border-radius: var(--radius);
+		box-shadow: var(--shadow);
+	}
+	.rail[popover]:not(:popover-open) { display: none; }
+	.rail:not([popover]) {
+		position: static; border: 0; border-bottom: 1px solid var(--line);
+	}
+	.rail:not([popover]) nav { flex-direction: row; flex-wrap: wrap; justify-content: center; }
 	main {
 		padding: 1.75rem 1.25rem calc(3rem + env(safe-area-inset-bottom, 0px));
 		padding-left: max(1.25rem, env(safe-area-inset-left, 0px));
@@ -313,26 +328,20 @@ main {
 @media (max-width: 36em) {
 	:root { --topbar: 3.25rem; --gap: 1.1rem; }
 	.topbar {
-		padding-top: max(.6rem, env(safe-area-inset-top, 0px));
-		padding-bottom: .6rem;
-		padding-left: max(1rem, env(safe-area-inset-left, 0px));
-		padding-right: max(1rem, env(safe-area-inset-right, 0px));
-		gap: .7rem;
+		padding-left: max(.75rem, env(safe-area-inset-left, 0px));
+		padding-right: max(.75rem, env(safe-area-inset-right, 0px));
+		gap: .4rem;
 	}
 	.brand .brand-icon { width: 1.7rem; height: 1.7rem; }
 	.brand .brandmark { font-size: 1.25rem; }
 	.brand .suffix { font-size: .7rem; }
 	.brand, .brand .brand-name { gap: .35rem; }
-	.account { gap: .65rem; }
+	.account { gap: 0; }
 	.account .who { display: none; }
 	.account button { font-size: .72rem; }
-	.rail a {
-		flex-direction: column; gap: .15rem; padding: .2rem 0;
-		font-size: .75rem; white-space: normal; text-align: center; overflow-wrap: anywhere;
-	}
-	.rail nav:has(a:nth-child(5 of :not([hidden]))) a { flex-basis: 30%; }
-	.rail nav:has(a:nth-child(7 of :not([hidden]))) a { flex-basis: 20%; }
-	.rail nav:has(a:nth-child(7 of :not([hidden]))) a[href$="audiobookshelf"] { flex-basis: 32%; }
+}
+@media (max-width: 22em) {
+	.brand .suffix { display: none; }
 }
 
 /* ------------------------------------------------------------ components */
@@ -1616,7 +1625,7 @@ details.danger-zone > summary::before { color: var(--danger); }
 .abs-group { margin: 1.7rem 0; }
 .abs-group h2 { margin: 0 0 .4rem; }
 .abs-item {
-	scroll-margin-top: calc(var(--topbar) + 1rem); overflow-wrap: anywhere;
+	overflow-wrap: anywhere;
 	border-top: 1px solid var(--line); font-size: .86rem; color: var(--ink-dim);
 }
 .abs-item:last-child { border-bottom: 1px solid var(--line); }
@@ -3023,13 +3032,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .book-companion-grid > .card { margin: 0; min-width: 0; }
 .book-companion-grid:has(.audio-add) { grid-template-columns: minmax(0, 1fr); }
 .book-companion-grid #spotify-card { order: -1; }
-#spotify-settings, .book-listen { scroll-margin-top: calc(var(--topbar) + 1rem + env(safe-area-inset-top, 0px)); }
-@media (max-width: 60em) {
-	#spotify-settings, .book-listen, .abs-item { scroll-margin-top: calc(var(--topbar) + 5rem + env(safe-area-inset-top, 0px)); }
-}
-@media (max-width: 36em) {
-	#spotify-settings, .book-listen, .abs-item { scroll-margin-top: calc(var(--topbar) + 8rem + env(safe-area-inset-top, 0px)); }
-}
+#spotify-settings, .book-listen, .abs-item { scroll-margin-top: calc(var(--topbar) + 1rem + env(safe-area-inset-top, 0px)); }
 #listen:has(.audio-add) { padding-block: 1rem; }
 #listen:has(.audio-add) h2 { display: inline-flex; margin: 0 .75rem 0 0; }
 .audio-add:not([open]) { display: inline-block; }

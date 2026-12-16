@@ -172,6 +172,17 @@ const checkWidth = async (view) => {
   check(width <= 320, view + ' widened a 320px page to ' + width + 'px');
 };
 await checkWidth('Library grid');
+check(await evalIn(`document.querySelector('main').getBoundingClientRect().top <= 56 &&
+  document.querySelector('.section-toggle').offsetHeight >= 44`),
+  'mobile navigation should fit in one row with a visible Menu button');
+await evalIn(`document.querySelector('.section-toggle').click()`);
+check(await evalIn(`document.querySelector('.rail [aria-current="page"]').offsetHeight >= 44`),
+  'Menu should reveal the current section with a touch target');
+await checkWidth('Open navigation');
+await S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+await S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+check(await evalIn(`!document.querySelector('.rail').offsetHeight`),
+  'Escape should dismiss the navigation');
 await evalIn(`document.querySelector('.viewtoggle button[value="list"]').click()`);
 await waitFor(`document.querySelector('.libraryshelf table') && document.readyState === 'complete'`,
   'the library list');
