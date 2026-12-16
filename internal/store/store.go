@@ -2187,11 +2187,13 @@ type Store interface {
 	EvaluationHeads(ctx context.Context, userID string) (map[string]map[string]string, error)
 	ReadEvaluation(ctx context.Context, userID, workID string) ([]EvaluationField, error)
 
-	// Metadata overrides are a reader's own title, author, description and
+	// Metadata overrides are a reader's private book details and
 	// cover for one work. Values are canonical JSON: null unsets a field, so
-	// a cleared field leaves no row behind. Reusing a write ID with
+	// a cleared field retains its change marker. Reusing a write ID with
 	// different content is ErrIDMismatch and never rewrites a newer field.
 	WriteWorkMetadata(ctx context.Context, userID, workID string, item WorkMetadataWrite) error
+	EditCatalogMetadata(ctx context.Context, userID string, edits []CatalogMetadataEdit) error
+	CatalogMetadataForBooks(ctx context.Context, userID string, bookIDs []string) (map[string]map[string]string, error)
 	ReadWorkMetadata(ctx context.Context, userID, workID string) (WorkMetadata, error)
 	// PutWorkCover stores an already-rendered image and returns the stamp
 	// the row carries. DeleteWorkCover leaves a tombstone rather than no

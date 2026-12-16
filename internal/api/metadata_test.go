@@ -217,7 +217,7 @@ func TestWorkMetadataRoutes(t *testing.T) {
 		{"write_id": "bad", "writer_id": "installation", "revision": 1, "field": "author", "value": strings.Repeat("é", 257)},
 		{"write_id": "bad", "writer_id": "installation", "revision": 1, "field": "description", "value": strings.Repeat("x", 16385)},
 		{"write_id": "bad", "writer_id": "installation", "revision": 1, "field": "title", "value": "a\x00b"},
-		{"write_id": "bad", "writer_id": "installation", "revision": 1, "field": "subtitle", "value": "Title"},
+		{"write_id": "bad", "writer_id": "installation", "revision": 1, "field": "unknown", "value": "Title"},
 		{"write_id": "bad", "writer_id": "installation", "revision": 0, "field": "title", "value": "Title"},
 		{"write_id": "bad", "writer_id": "", "revision": 1, "field": "title", "value": "Title"},
 		{"write_id": "", "writer_id": "installation", "revision": 1, "field": "title", "value": "Title"},

@@ -1800,13 +1800,12 @@ paths:
       operationId: readWorkMetadata
       description: |
         Overrides are private to the authenticated account and never change
-        the shared catalog row: a title, an author, a description and a chosen
-        cover are opinion about a work, held per account beside its reading
-        state. They survive the catalog file's removal and follow a work
+        the shared catalog row. They include personal book details, tags,
+        genres, collections and cover choices. They survive the catalog file's removal and follow a work
         merge.
 
         `fields` carries one entry per overridden field and never a removal:
-        clearing a field deletes the row. `cover` is absent when no cover
+        a cleared field retains only a change marker in the response. `cover` is absent when no cover
         choice was ever recorded, and carries `sha256: null` for the tombstone
         a delete leaves behind — those two are different answers, and a client
         that has the second one should stop asking.
@@ -1850,8 +1849,9 @@ paths:
 
         `null` clears the field; a string is the new value, and `""` is a
         value somebody typed rather than a clear. Values are UTF-8 without
-        NUL, at most 512 bytes for `title` and `author` and 16384 for
-        `description`. Requires sync scope.
+        NUL. The limit is 16384 bytes for description, tags, genres and
+        collections, and 512 bytes otherwise. Separate multiple tags, genres,
+        collections and languages with newlines. Requires sync scope.
       security: [{ deviceToken: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -6040,7 +6040,7 @@ components:
       type: object
       required: [field, value, write_id, updated_at]
       properties:
-        field: { type: string, enum: [title, author, description] }
+        field: { type: string, enum: [title, author, description, subtitle, publisher, published_date, language, isbn, tags, genres, collections] }
         value:
           type: string
           description: The override as the account wrote it. An empty string is a value, not a removal; a removed field has no entry here at all.
@@ -6065,9 +6065,9 @@ components:
       required: [write_id, field, value, writer_id, revision]
       properties:
         write_id: { type: string, minLength: 1, maxLength: 64 }
-        field: { type: string, enum: [title, author, description] }
+        field: { type: string, enum: [title, author, description, subtitle, publisher, published_date, language, isbn, tags, genres, collections] }
         value:
-          description: The new value, or null to clear the field. Text is UTF-8 without NUL, at most 512 bytes for `title` and `author` and 16384 for `description`.
+          description: The new value, or null to clear the field. UTF-8 without NUL. Limit 16384 bytes for description, tags, genres and collections, 512 for other fields.
           oneOf:
             - { type: "null" }
             - type: string

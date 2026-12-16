@@ -413,3 +413,51 @@ func TestCrossPointUpgradeKeepsInferenceOptIn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExtendedMetadataUpgrade(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "upgrade.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := t.Context()
+	through, ok := migrationsThrough("extendedMetadata")
+	if !ok {
+		t.Fatal("missing migration boundary")
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	for i, m := range through {
+		if _, err := s.db.ExecContext(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)`, i+1, formatTime(now)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.CreateUser(ctx, store.User{ID: "u1", Name: "u1", Argon2Hash: "x", KosyncEnabled: true, CreatedAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ResolveWork(ctx, "u1", store.Work{ID: "w", UserID: "u1", Title: "Book", CreatedAt: now}, nil, []store.Identifier{{Kind: "sha256", Value: "one"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	write := store.WorkMetadataWrite{ID: "one", WriterID: "reader", Revision: 1, Field: "author", Value: `"Ada"`}
+	if err := s.WriteWorkMetadata(ctx, "u1", "w", write); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ReadWorkMetadata(ctx, "u1", "w")
+	if err != nil || len(got.Fields) != 1 || got.Fields[0].Value != write.Value {
+		t.Fatalf("metadata lost: %+v %v", got, err)
+	}
+	write.Value = `"Eve"`
+	if err := s.WriteWorkMetadata(ctx, "u1", "w", write); err != store.ErrIDMismatch {
+		t.Fatalf("lost write receipt: %v", err)
+	}
+	write.ID = "two"
+	write.Field = "subtitle"
+	if err := s.WriteWorkMetadata(ctx, "u1", "w", write); err != nil {
+		t.Fatal(err)
+	}
+}

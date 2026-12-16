@@ -47,3 +47,16 @@ type WorkMetadata struct {
 	Fields []WorkMetadataField
 	Cover  *WorkCoverOverride
 }
+
+// CatalogMetadataEdit binds a private edit to the edition and work seen
+// at preview. A new work and its catalog mapping commit with the edits.
+type CatalogMetadataEdit struct {
+	BookID      string
+	Digest      string
+	WorkID      string
+	Proposed    Work
+	Editions    []Edition
+	Identifiers []Identifier
+	Heads       map[string]string
+	Fields      []WorkMetadataWrite
+}

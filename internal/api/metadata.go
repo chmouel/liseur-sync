@@ -22,9 +22,9 @@ import (
 // a paste accident rather than a correction.
 func metadataFieldLimit(field string) (int, bool) {
 	switch field {
-	case store.MetadataTitle, store.MetadataAuthor:
+	case store.MetadataTitle, store.MetadataAuthor, "subtitle", "publisher", "published_date", "language", "isbn":
 		return 512, true
-	case store.MetadataDescription:
+	case store.MetadataDescription, "tags", "genres", "collections":
 		return 16384, true
 	}
 	return 0, false
@@ -52,7 +52,7 @@ func (s *Server) HandleWriteWorkMetadata(w http.ResponseWriter, r *http.Request)
 	}
 	limit, ok := metadataFieldLimit(body.Field)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "field must be title, author or description")
+		writeError(w, http.StatusBadRequest, "unknown metadata field")
 		return
 	}
 	canonical := "null"

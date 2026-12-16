@@ -406,3 +406,62 @@ func testWorkMetadataMergeResetHeads(t *testing.T, s store.Store) {
 		t.Fatalf("expected cleared author to win merge, got %+v", got2.Fields)
 	}
 }
+
+func testCatalogMetadataBatch(t *testing.T, open OpenFunc) {
+	s := open(t)
+	ctx := t.Context()
+	u := MkUser(t, s, "batch-reader")
+	other := MkUser(t, s, "batch-other")
+	folder := MkFolder(t, s, "batch", store.FolderPlain)
+	now := time.Now().UTC()
+	doReconcile(t, s, folder.ID, []store.ObservedBook{
+		{RelativePath: "a.epub", SizeBytes: 1, MTime: now, ContentSHA256: "a", Title: "Alpha"},
+		{RelativePath: "b.epub", SizeBytes: 1, MTime: now, ContentSHA256: "b", Title: "Bravo"},
+	}, true, now)
+	makeEdit := func(id string) store.CatalogMetadataEdit {
+		return store.CatalogMetadataEdit{
+			BookID: bookIDByPath(t, s, folder.ID, id+".epub"), Digest: id,
+			Proposed:    store.Work{ID: id, UserID: u.ID, Title: id, CreatedAt: now},
+			Identifiers: []store.Identifier{{Kind: "sha256", Value: id}},
+			Fields:      []store.WorkMetadataWrite{{ID: "write-" + id, WriterID: "batch", Revision: 1, Field: "genres", Value: `"Detective"`}},
+		}
+	}
+	a, b := makeEdit("a"), makeEdit("b")
+	b.Heads = map[string]string{"genres": "stale"}
+	if err := s.EditCatalogMetadata(ctx, u.ID, []store.CatalogMetadataEdit{a, b}); !errors.Is(err, store.ErrConflict) {
+		t.Fatal(err)
+	}
+	if _, err := s.UserBookWork(ctx, u.ID, a.BookID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("mapping survived rollback: %v", err)
+	}
+	b.Heads = nil
+	if err := s.EditCatalogMetadata(ctx, u.ID, []store.CatalogMetadataEdit{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{a.BookID, b.BookID}
+	if got, err := s.CatalogMetadataForBooks(ctx, u.ID, ids); err != nil || len(got) != 2 || got[a.BookID]["genres"] != `"Detective"` {
+		t.Fatal(got, err)
+	}
+	if got, err := s.CatalogMetadataForBooks(ctx, other.ID, ids); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	a.WorkID = "a"
+	a.Fields[0].ID = "later"
+	a.Fields[0].Value = "null"
+	if err := s.EditCatalogMetadata(ctx, u.ID, []store.CatalogMetadataEdit{a}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("overwrote concurrent edit: %v", err)
+	}
+	a.Heads = map[string]string{"genres": "write-a"}
+	if err := s.EditCatalogMetadata(ctx, u.ID, []store.CatalogMetadataEdit{a}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UnassignUserFolder(ctx, u.ID, folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.CatalogMetadataForBooks(ctx, u.ID, ids); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	if err := s.EditCatalogMetadata(ctx, u.ID, []store.CatalogMetadataEdit{b}); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+}

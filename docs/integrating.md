@@ -2104,7 +2104,7 @@ That document names the authorization server, whose metadata is at
 | `mcp:insights` | `get_stats_summary`, `get_work_stats`, `get_reading_calendar` |
 | `mcp:vocabulary` | `list_vocabulary` |
 | `mcp:text` | `list_chapters`, `book_outline`, `read_chapter`, `read_at`, `search_text`, `find_mentions` |
-| `mcp:library-write` | `edit_series` (also requires `mcp:library`) |
+| `mcp:library-write` | `edit_books`, `edit_series` (also requires `mcp:library`) |
 | `mcp:shared-write` | `edit_shared_series` (also requires `mcp:library` and administrator status) |
 
 Editing permissions start unchecked. A refresh never adds them. Reconnect
@@ -2112,6 +2112,27 @@ to request new permissions. To preview, omit `confirm`. Show the returned
 `before` and `after` to the reader. On approval repeat the arguments with
 the returned `confirm`. A changed proposal or observed state requires a
 new preview. The assistant client is responsible for obtaining approval.
+
+`edit_books` accepts up to 25 books in a single transaction. Include each
+work once. The server links unopened books only on apply, using the
+native resolver. A conflicting or title-only match stops the batch.
+
+```json
+{"edits":[{"book_id":"…","fields":{"author":"Ada Lovelace","collections":"Summer\nHistory","subtitle":null}}]}
+```
+
+Fields use the [private metadata](#private-metadata-and-cover-overrides)
+format. Use null to return to the catalog value. A successful edit
+returns an `undo_id`. Send that instead of `edits` to preview a reversal,
+then confirm as usual. Another write to an affected field blocks undo.
+The server keeps up to 32 receipts per connection in memory for up to 30
+minutes. It drops the oldest receipt at 128 across all connections.
+Only the connection that made the edit can use its receipt.
+
+With library editing enabled, book details, browsing and audits reflect
+private metadata. Filter `list_library` by `query` (displayed title,
+subtitle, author or ISBN), `tag`, `genre` or `collection`. The catalog
+search index still uses the original metadata.
 
 `edit_series` changes the personal layer. Use `action: "set"` with a
 `book_id` and the complete `series` array. Each entry takes a name or
@@ -2230,8 +2251,8 @@ their receipts. They have no effect on positions, sessions or reading status.
 
 ## Private metadata and cover overrides
 
-`GET /v1/works/{id}/metadata` returns the account’s own `title`, `author`
-and `description` for a work, plus whether it has chosen a cover:
+`GET /v1/works/{id}/metadata` returns the account’s private metadata
+for a work, plus whether it has chosen a cover:
 
 ```json
 {
@@ -2257,10 +2278,12 @@ evaluation:
 {"write_id":"device-work-title-revision","writer_id":"installation-id","revision":42,"field":"title","value":"Dune"}
 ```
 
-`field` is `title`, `author` or `description`. Values are UTF-8 without NUL,
-at most 512 bytes for `title` and `author` and 16384 for `description`.
-`null` clears the field, which removes the row; `""` is a value somebody
-typed and is kept. The write-id, `writer_id`, `revision`, superseding and
+Text is UTF-8 without NUL. The limit for `title`, `author`, `subtitle`,
+`publisher`, `published_date`, `language` and `isbn` is 512 bytes. For
+`description`, `tags`, `genres` and `collections` it is 16384 bytes.
+Separate multiple tags, genres, collections and languages with newlines.
+`null` clears the field but keeps its change marker in `heads`.
+An empty string is kept. The write-id, `writer_id`, `revision`, superseding and
 idempotency rules are exactly the ones above for ratings and reviews:
 replay a persisted request until acknowledged, let a newer revision from
 the same writer win, and expect 409 for a reused ID with different content.

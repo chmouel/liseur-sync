@@ -52,7 +52,7 @@ var Scopes = []ScopeInfo{
 	{ScopeInsights, "Your statistics", "See your reading time, pace, streaks and calendar."},
 	{ScopeVocabulary, "Your vocabulary", "See saved words, definitions, notes and example sentences."},
 	{ScopeText, "Book text", "Read any chapter or passage from your books, including text beyond your reading position."},
-	{ScopeLibraryWrite, "Edit your library", "Create, reorder and rename your series. Requires library access."},
+	{ScopeLibraryWrite, "Edit your library", "View and edit your private book details, collections and series. Requires library access."},
 	{ScopeSharedWrite, "Change shared series", "Edit, merge or split series for everyone. Requires library access and an administrator account."},
 }
 

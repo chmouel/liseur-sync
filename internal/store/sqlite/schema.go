@@ -1666,6 +1666,38 @@ ALTER TABLE user_spotify_tokens ADD COLUMN client_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE user_book_spotify ADD COLUMN sync_state TEXT NOT NULL DEFAULT '';
 `
 
+const extendedMetadata = `
+ALTER TABLE work_metadata_overrides RENAME TO old_metadata;
+ALTER TABLE metadata_override_receipts RENAME TO old_receipts;
+DROP INDEX metadata_override_receipts_revision;
+CREATE TABLE work_metadata_overrides (
+ user_id TEXT NOT NULL,
+ work_id TEXT NOT NULL,
+ field TEXT NOT NULL CHECK (field IN ('title', 'author', 'description', 'subtitle', 'publisher', 'published_date', 'language', 'isbn', 'tags', 'genres', 'collections')),
+ value TEXT NOT NULL,
+ write_id TEXT NOT NULL,
+ updated_at TEXT NOT NULL,
+ PRIMARY KEY (user_id, work_id, field),
+ FOREIGN KEY (user_id, work_id) REFERENCES works(user_id, id) ON DELETE CASCADE
+);
+CREATE TABLE metadata_override_receipts (
+ user_id TEXT NOT NULL,
+ write_id TEXT NOT NULL,
+ work_id TEXT NOT NULL,
+ fingerprint TEXT NOT NULL,
+ writer_id TEXT NOT NULL,
+ field TEXT NOT NULL CHECK (field IN ('title', 'author', 'description', 'subtitle', 'publisher', 'published_date', 'language', 'isbn', 'tags', 'genres', 'collections')),
+ revision BIGINT NOT NULL CHECK (revision > 0),
+ PRIMARY KEY (user_id, write_id),
+ FOREIGN KEY (user_id, work_id) REFERENCES works(user_id, id) ON DELETE CASCADE
+);
+CREATE INDEX metadata_override_receipts_revision ON metadata_override_receipts(user_id, work_id, writer_id, field, revision);
+INSERT INTO work_metadata_overrides SELECT * FROM old_metadata;
+INSERT INTO metadata_override_receipts SELECT * FROM old_receipts;
+DROP TABLE old_metadata;
+DROP TABLE old_receipts;
+`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1696,6 +1728,7 @@ var migrations = []string{
 	spotifySync,
 	store.AlignmentSchema,
 	store.AlignmentWindowsSchema,
+	extendedMetadata,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1727,6 +1760,7 @@ func migrationsThrough(name string) ([]string, bool) {
 		"crosspointSessions":       crosspointSessions,
 		"opKinds":                  opKinds,
 		"workMetadataOverrides":    workMetadataOverrides,
+		"extendedMetadata":         extendedMetadata,
 		"vocabularySync":           vocabularySync,
 		"oauthAssistants":          oauthAssistants,
 		"oauthClientGenerations":   oauthClientGenerations,

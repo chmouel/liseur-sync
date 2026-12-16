@@ -1185,6 +1185,12 @@ been granted. Readers see and revoke their connections under
 **Settings → Devices & integrations → AI assistants**, and an administrator sees every
 connection on the admin page.
 
+The extended metadata migration expands the fields allowed in private
+overrides and their write receipts. SQLite rebuilds those two tables
+inside the migration transaction. Allow space for a second copy.
+Existing fields and cover choices are preserved. Sync clients should
+tolerate additional field names before readers start using them.
+
 Existing grants remain read-only. Reconnect to opt in to editing.
 Leave the extra permissions unchecked for lookup-only use. Shared series
 changes require an administrator and a separate grant. Treat book text

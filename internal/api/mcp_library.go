@@ -24,13 +24,17 @@ func (m *mcpService) libraryTools() []mcp.Tool {
 		{Name: "list_library", Title: "Browse the library", Scope: oauth.ScopeLibrary,
 			Description: "Page through active books newest first. Repeat filters with next_cursor even after an empty page. Reading status requires mcp:reading. Unopened books are ready_to_read.",
 			InputSchema: objectSchema(map[string]any{
-				"cursor":   strProp("next_cursor from the preceding page.", 512),
-				"limit":    intProp("Maximum results (default 25).", 1, 100),
-				"language": strProp("Language tag, e.g. fr.", 35),
-				"year":     intProp("Publication year.", 1, 9999),
-				"format":   strProp("File extension or media type, e.g. epub.", 100),
-				"status":   enumProp("Exact reading status.", "ready_to_read", "reading", "paused", "finished", "want_to_read", "did_not_finish", "unread"),
-				"missing":  enumProp("Return books lacking this field.", "title", "author", "description", "publisher", "published_date", "language", "isbn", "series", "subjects"),
+				"cursor":     strProp("next_cursor from the preceding page.", 512),
+				"limit":      intProp("Maximum results (default 25).", 1, 100),
+				"query":      strProp("Substring of the displayed title, subtitle, author or ISBN.", 200),
+				"collection": strProp("Personal collection.", 512),
+				"genre":      strProp("Genre.", 512),
+				"tag":        strProp("Subject tag.", 512),
+				"language":   strProp("Language tag, e.g. fr.", 35),
+				"year":       intProp("Publication year.", 1, 9999),
+				"format":     strProp("File extension or media type, e.g. epub.", 100),
+				"status":     enumProp("Exact reading status.", "ready_to_read", "reading", "paused", "finished", "want_to_read", "did_not_finish", "unread"),
+				"missing":    enumProp("Return books lacking this field.", "title", "author", "description", "publisher", "published_date", "language", "isbn", "series", "subjects"),
 			}), Call: m.listLibrary},
 		{Name: "audit_library", Title: "Check duplicates and series numbering", Scope: oauth.ScopeLibrary,
 			Description: "Find identical files, possible alternate editions by title and author, and series with repeated, missing or unspecified positions. Gaps are suggestions, never evidence to merge or delete books.",
@@ -42,13 +46,14 @@ func (m *mcpService) libraryTools() []mcp.Tool {
 }
 
 type libraryFilter struct {
-	Cursor   string
-	Limit    int
-	Language string
-	Year     int
-	Format   string
-	Status   reading.Status
-	Missing  string
+	Query, Collection, Genre, Tag string
+	Cursor                        string
+	Limit                         int
+	Language                      string
+	Year                          int
+	Format                        string
+	Status                        reading.Status
+	Missing                       string
 }
 
 func bookISBN(ids []store.BookIdentifier) string {
@@ -85,7 +90,13 @@ func bookFormat(b store.CatalogBook) string {
 	return strings.TrimPrefix(path.Ext(name), ".")
 }
 
-func (in libraryFilter) matches(b store.CatalogBook, rel store.CatalogBookRelations) bool {
+func (in libraryFilter) matches(b store.CatalogBook, rel libraryRelations) bool {
+	if !matchesName(rel.Tags[b.ID], in.Tag) || !matchesName(metadataList(rel.personal[b.ID]["collections"]), in.Collection) || !matchesName(metadataList(rel.personal[b.ID]["genres"]), in.Genre) {
+		return false
+	}
+	if in.Query != "" && !strings.Contains(strings.ToLower(strings.Join([]string{b.Title, b.Subtitle, bookAuthors(rel.Contributors[b.ID]), bookISBN(rel.Identifiers[b.ID])}, " ")), strings.ToLower(in.Query)) {
+		return false
+	}
 	if in.Year != 0 && !strings.HasPrefix(b.PublishedDate, fmt.Sprintf("%04d", in.Year)) {
 		return false
 	}
@@ -118,16 +129,12 @@ func (in libraryFilter) matches(b store.CatalogBook, rel store.CatalogBookRelati
 	return true
 }
 
-func (m *mcpService) libraryPage(ctx context.Context, userID string, cursor *store.CatalogBookCursor, n int) ([]store.CatalogBook, store.CatalogBookRelations, error) {
+func (m *mcpService) libraryPage(ctx context.Context, userID string, cursor *store.CatalogBookCursor, n int) ([]store.CatalogBook, libraryRelations, error) {
 	page, err := m.s.St.ListRecentLibraryBooks(ctx, userID, cursor, n)
 	if err != nil {
-		return nil, store.CatalogBookRelations{}, err
+		return nil, libraryRelations{}, err
 	}
-	ids := make([]string, len(page))
-	for i, b := range page {
-		ids[i] = b.ID
-	}
-	rel, err := m.s.St.CatalogBookRelationsForBooks(ctx, userID, ids)
+	rel, err := m.libraryRelations(ctx, userID, page)
 	return page, rel, err
 }
 
@@ -144,11 +151,14 @@ func (m *mcpService) listLibrary(ctx context.Context, raw json.RawMessage) (any,
 	if err != nil || len(in.Cursor) > 512 || (cursor != nil && (len(cursor.ID) > maxIDLen || strings.ContainsRune(cursor.ID, 0))) {
 		return nil, mcp.Errorf("invalid cursor")
 	}
-	if in.Year < 0 || in.Year > 9999 || len(in.Language) > 35 || len(in.Format) > 100 ||
+	if len(in.Query) > 200 || len(in.Genre) > 512 || len(in.Tag) > 512 || len(in.Collection) > 512 || in.Year < 0 || in.Year > 9999 || len(in.Language) > 35 || len(in.Format) > 100 ||
 		!slices.Contains([]string{"", "author", "title", "language", "series", "description", "subjects", "isbn", "publisher", "published_date"}, in.Missing) {
 		return nil, mcp.Errorf("invalid filter")
 	}
 	a, _ := oauth.AccessFrom(ctx)
+	if (in.Genre != "" || in.Collection != "") && !oauth.HasScope(a, oauth.ScopeLibraryWrite) {
+		return nil, mcp.Errorf("personal filters require mcp:library-write")
+	}
 	if in.Status != "" && (!oauth.HasScope(a, oauth.ScopeReading) || !slices.Contains(mcpStatuses, in.Status)) {
 		return nil, mcp.Errorf("status requires a valid reading status and mcp:reading")
 	}

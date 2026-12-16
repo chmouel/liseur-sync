@@ -29,6 +29,7 @@ import (
 type mcpService struct {
 	s       *Server
 	texts   *BookTextCache
+	undo    undoHistory
 	budget  *textBudget
 	perCall int
 	now     func() time.Time
@@ -142,7 +143,7 @@ func (m *mcpService) tools() []mcp.Tool {
 	tools := []mcp.Tool{
 		{
 			Name: "search_library", Title: "Search the library", Scope: oauth.ScopeLibrary,
-			Description: "Find books in the reader's library by title, author, series or subject. Returns book IDs for the other tools.",
+			Description: "Find books by catalog title, author, series or subject. For private edits use list_library with query. Returns book IDs for the other tools.",
 			InputSchema: objectSchema(map[string]any{
 				"query": strProp("Words to look for.", 200),
 				"limit": intProp("Most books to return (default 10).", 1, 50),
@@ -236,7 +237,7 @@ func (m *mcpService) tools() []mcp.Tool {
 		},
 	}
 	tools = append(tools, m.libraryTools()...)
-	tools = append(tools, m.seriesTool(false), m.seriesTool(true))
+	tools = append(tools, m.seriesTool(false), m.seriesTool(true), m.metadataTool())
 	return append(tools, m.textTools()...)
 }
 
@@ -254,7 +255,7 @@ func mcpErr(err error, what string) error {
 
 // mcpBook is the book shape assistants see: what the book is, never
 // where it lives or how to fetch it.
-func mcpBook(b store.CatalogBook, rel store.CatalogBookRelations) map[string]any {
+func mcpBook(b store.CatalogBook, rel libraryRelations) map[string]any {
 	out := map[string]any{"book_id": b.ID, "folder_id": b.FolderID, "title": b.Title, "media_type": b.MediaType, "format": bookFormat(b)}
 	if isbn := bookISBN(rel.Identifiers[b.ID]); isbn != "" {
 		out["isbn"] = isbn
@@ -292,15 +293,16 @@ func mcpBook(b store.CatalogBook, rel store.CatalogBookRelations) map[string]any
 	if b.Status != store.BookActive {
 		out["available"] = false
 	}
+	for _, field := range []string{"genres", "collections"} {
+		if names := metadataList(rel.personal[b.ID][field]); len(names) > 0 {
+			out[field] = names
+		}
+	}
 	return out
 }
 
 func (m *mcpService) books(ctx context.Context, userID string, list []store.CatalogBook) ([]map[string]any, error) {
-	ids := make([]string, len(list))
-	for i, b := range list {
-		ids[i] = b.ID
-	}
-	rel, err := m.s.St.CatalogBookRelationsForBooks(ctx, userID, ids)
+	rel, err := m.libraryRelations(ctx, userID, list)
 	if err != nil {
 		return nil, err
 	}

@@ -22,37 +22,89 @@ func (s *Store) WriteWorkMetadata(ctx context.Context, userID, workID string, it
 		} else if !exists {
 			return store.ErrNotFound
 		}
-		sum := sha256.Sum256([]byte(item.WriterID + "\x00" + strconv.FormatInt(item.Revision, 10) + "\x00" + item.Field + "\x00" + item.Value))
-		fingerprint := hex.EncodeToString(sum[:])
-		var priorWork, priorFingerprint string
-		err := tx.QueryRowContext(ctx, q(`SELECT work_id, fingerprint FROM metadata_override_receipts WHERE user_id = ? AND write_id = ?`), userID, item.ID).Scan(&priorWork, &priorFingerprint)
-		switch {
-		case err == nil:
-			if priorWork != workID || priorFingerprint != fingerprint {
-				return store.ErrIDMismatch
-			}
-			return nil
-		case !errors.Is(err, sql.ErrNoRows):
-			return err
+		return writeWorkMetadataTx(ctx, tx, userID, workID, item)
+	})
+}
+
+func writeWorkMetadataTx(ctx context.Context, tx *sql.Tx, userID, workID string, item store.WorkMetadataWrite) error {
+	sum := sha256.Sum256([]byte(item.WriterID + "\x00" + strconv.FormatInt(item.Revision, 10) + "\x00" + item.Field + "\x00" + item.Value))
+	fingerprint := hex.EncodeToString(sum[:])
+	var priorWork, priorFingerprint string
+	err := tx.QueryRowContext(ctx, q(`SELECT work_id, fingerprint FROM metadata_override_receipts WHERE user_id = ? AND write_id = ?`), userID, item.ID).Scan(&priorWork, &priorFingerprint)
+	switch {
+	case err == nil:
+		if priorWork != workID || priorFingerprint != fingerprint {
+			return store.ErrIDMismatch
 		}
-		var superseded bool
-		if err = tx.QueryRowContext(ctx, q(`SELECT EXISTS (SELECT 1 FROM metadata_override_receipts WHERE user_id = ? AND work_id = ? AND writer_id = ? AND field = ? AND revision > ?)`), userID, workID, item.WriterID, item.Field, item.Revision).Scan(&superseded); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, q(`INSERT INTO metadata_override_receipts (user_id, write_id, work_id, fingerprint, writer_id, field, revision) VALUES (?, ?, ?, ?, ?, ?, ?)`), userID, item.ID, workID, fingerprint, item.WriterID, item.Field, item.Revision); err != nil {
-			return err
-		}
-		// A request may first arrive after a newer edit, even after their works merge.
-		if superseded {
-			return nil
-		}
-		stamped, err := stampWorkTranslationTx(ctx, tx, userID, time.Now())
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, q(`INSERT INTO work_metadata_overrides (user_id, work_id, field, value, write_id, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-   ON CONFLICT (user_id, work_id, field) DO UPDATE SET value = excluded.value, write_id = excluded.write_id, updated_at = excluded.updated_at`), userID, workID, item.Field, item.Value, item.ID, stamped)
+		return nil
+	case !errors.Is(err, sql.ErrNoRows):
 		return err
+	}
+	var superseded bool
+	if err = tx.QueryRowContext(ctx, q(`SELECT EXISTS (SELECT 1 FROM metadata_override_receipts WHERE user_id = ? AND work_id = ? AND writer_id = ? AND field = ? AND revision > ?)`), userID, workID, item.WriterID, item.Field, item.Revision).Scan(&superseded); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, q(`INSERT INTO metadata_override_receipts (user_id, write_id, work_id, fingerprint, writer_id, field, revision) VALUES (?, ?, ?, ?, ?, ?, ?)`), userID, item.ID, workID, fingerprint, item.WriterID, item.Field, item.Revision); err != nil {
+		return err
+	}
+	// A request may first arrive after a newer edit, even after their works merge.
+	if superseded {
+		return nil
+	}
+	stamped, err := stampWorkTranslationTx(ctx, tx, userID, time.Now())
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, q(`INSERT INTO work_metadata_overrides (user_id, work_id, field, value, write_id, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+   ON CONFLICT (user_id, work_id, field) DO UPDATE SET value = excluded.value, write_id = excluded.write_id, updated_at = excluded.updated_at`), userID, workID, item.Field, item.Value, item.ID, stamped)
+	return err
+}
+
+// EditCatalogMetadata compares each changed field under the same work
+// graph lock as ordinary sync writes. A stale field rolls back the batch.
+func (s *Store) EditCatalogMetadata(ctx context.Context, userID string, edits []store.CatalogMetadataEdit) error {
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		if err := lockWorkGraph(ctx, tx, userID); err != nil {
+			return err
+		}
+		seen := map[string]bool{}
+		for _, edit := range edits {
+			var digest string
+			err := tx.QueryRowContext(ctx, q(`SELECT b.content_sha256 FROM books b JOIN user_folders uf ON uf.folder_id=b.folder_id
+     WHERE uf.user_id=? AND b.id=? AND b.status='active' `), userID, edit.BookID).Scan(&digest)
+			if errors.Is(err, sql.ErrNoRows) {
+				return store.ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if digest != edit.Digest {
+				return store.ErrConflict
+			}
+			resolved, err := resolveCatalogBookWorkTx(ctx, tx, userID, edit.BookID, edit.Proposed, edit.Editions, edit.Identifiers, false, time.Now())
+			if err != nil {
+				return err
+			}
+			if resolved.Confidence != "high" || resolved.WorkID == "" || seen[resolved.WorkID] ||
+				(resolved.Created && edit.WorkID != "") || (!resolved.Created && resolved.WorkID != edit.WorkID) {
+				return store.ErrConflict
+			}
+			seen[resolved.WorkID] = true
+			for _, item := range edit.Fields {
+				var head string
+				err := tx.QueryRowContext(ctx, q(`SELECT write_id FROM work_metadata_overrides WHERE user_id=? AND work_id=? AND field=?`), userID, resolved.WorkID, item.Field).Scan(&head)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+				if head != edit.Heads[item.Field] {
+					return store.ErrConflict
+				}
+				if err := writeWorkMetadataTx(ctx, tx, userID, resolved.WorkID, item); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	})
 }
 
@@ -242,4 +294,34 @@ func (s *Store) MetadataHeads(ctx context.Context, userID string) (map[string]ma
 		heads[work][field] = id
 	}
 	return heads, rows.Err()
+}
+
+// CatalogMetadataForBooks reads private overrides for one granted page.
+// The values are canonical JSON, just like ReadWorkMetadata.
+func (s *Store) CatalogMetadataForBooks(ctx context.Context, userID string, bookIDs []string) (map[string]map[string]string, error) {
+	out := map[string]map[string]string{}
+	if len(bookIDs) == 0 {
+		return out, nil
+	}
+	placeholders, args := inArgs(bookIDs)
+	rows, err := s.db.QueryContext(ctx, q(`SELECT l.book_id, m.field, m.value
+ FROM user_book_works l
+ JOIN user_folders uf ON uf.user_id=l.user_id AND uf.folder_id=l.folder_id
+ JOIN work_metadata_overrides m ON m.user_id=l.user_id AND m.work_id=l.work_id
+ WHERE l.book_id IN (`+placeholders+`) AND l.user_id=? AND m.value <> 'null'`), append(args, userID)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var book, field, value string
+		if err := rows.Scan(&book, &field, &value); err != nil {
+			return nil, err
+		}
+		if out[book] == nil {
+			out[book] = map[string]string{}
+		}
+		out[book][field] = value
+	}
+	return out, rows.Err()
 }

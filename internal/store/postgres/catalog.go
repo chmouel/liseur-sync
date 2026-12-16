@@ -599,8 +599,19 @@ func (s *Store) ResolveCatalogBookWork(
 	if err := lockWorkGraph(ctx, tx, userID); err != nil {
 		return store.WorkResolution{}, err
 	}
+	result, err := resolveCatalogBookWorkTx(ctx, tx, userID, bookID, proposed, editions, ids, confirmed, at)
+	if err != nil || len(result.ConflictingWorkIDs) > 0 || result.Confidence == "low" {
+		return result, err
+	}
+	if err := tx.Commit(); err != nil {
+		return store.WorkResolution{}, err
+	}
+	return result, nil
+}
+
+func resolveCatalogBookWorkTx(ctx context.Context, tx *sql.Tx, userID, bookID string, proposed store.Work, editions []store.Edition, ids []store.Identifier, confirmed bool, at time.Time) (store.WorkResolution, error) {
 	var folderID string
-	err = tx.QueryRowContext(ctx, q(`SELECT b.folder_id FROM books b
+	err := tx.QueryRowContext(ctx, q(`SELECT b.folder_id FROM books b
 		WHERE b.id = ? AND EXISTS (SELECT 1 FROM user_folders uf
 			WHERE uf.folder_id = b.folder_id AND uf.user_id = ?)`), bookID, userID).Scan(&folderID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -631,9 +642,6 @@ func (s *Store) ResolveCatalogBookWork(
 	}
 	if existing != result.WorkID {
 		return store.WorkResolution{}, store.ErrConflict
-	}
-	if err := tx.Commit(); err != nil {
-		return store.WorkResolution{}, err
 	}
 	return result, nil
 }
