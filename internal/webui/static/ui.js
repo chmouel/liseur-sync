@@ -508,6 +508,23 @@
     });
   })();
 
+  const description = document.getElementById('book-description');
+  if (description) {
+    const toggle = description.nextElementSibling;
+    function expand(open) {
+      description.classList.toggle('collapsed', !open);
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? 'Show less' : 'Read more';
+      toggle.hidden = !open && description.scrollHeight <= description.clientHeight;
+    }
+    expand(false);
+    toggle.addEventListener('click', () => expand(toggle.getAttribute('aria-expanded') !== 'true'));
+    description.addEventListener('focusin', () => expand(true));
+    window.addEventListener('resize', () => {
+      if (description.classList.contains('collapsed')) expand(false);
+    });
+  }
+
   // Book page: unified Audiobook tabs and inline panel toggles.
   (function () {
     function selectAudiobookTab(section, name, moveFocus) {
@@ -592,8 +609,28 @@
           + (minutes ? ' (' + (tenths / 10).toFixed(1) + ' s)' : '');
     }
 
+    // Mirror the same recording and transcription fragments the tabs receive.
+    function updateAudioLinks() {
+      document.querySelectorAll('.book-audio-links a').forEach(link => {
+        const panel = document.getElementById('audiobook-panel-' + link.dataset.audiobookSelect);
+        const recording = panel.querySelector('.audiobook-recording-info');
+        link.hidden = !recording;
+        if (!recording) return;
+        const progress = panel.querySelector('.transcription-progress');
+        const status = recording.querySelector('.abs-warning, .audiobook-linked-badge');
+        const parts = [status.textContent.trim()];
+        if (progress) {
+          parts.push(...Array.from(progress.querySelectorAll('span, strong'), el => el.textContent));
+        } else if (panel.querySelector('.transcript-count')) {
+          parts.push('Transcript ready');
+        }
+        link.querySelector('span').textContent = ' · ' + parts.join(' · ');
+      });
+    }
+    updateAudioLinks();
     document.querySelectorAll('#abs-offset-points').forEach(updateOffset);
     document.addEventListener('htmx:afterSwap', function (e) {
+      if (e.target.closest('#audiobook')) updateAudioLinks();
       if (!e.target.matches('.audiobook-provider-body')) return;
       const panel = e.target.closest('[data-audiobook-panel]');
       if (!panel) return;

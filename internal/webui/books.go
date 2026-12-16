@@ -14,10 +14,13 @@ package webui
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/insights"
+	"github.com/chmouel/liseur-sync/internal/reading"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
@@ -136,8 +139,8 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	v := BookView{
 		ID: book.ID, Title: book.Title, Subtitle: book.Subtitle,
 		Description: book.Description, Publisher: book.Publisher,
-		Published: book.PublishedDate, FolderID: book.FolderID,
-		Added:    book.CreatedAt.In(userLoc(u)).Format("Jan 2, 2006"),
+		Published: publicationDate(book.PublishedDate), FolderID: book.FolderID,
+		Added:    book.CreatedAt.In(userLoc(u)).Format("2 Jan 2006"),
 		Filename: book.OriginalFilename,
 		// A book whose file the last pass could not find stays in the
 		// catalog and stops being downloadable: the row is a record of
@@ -160,6 +163,7 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 			v.Progression = &rd.Progression
 		}
 		v.Status = rd.Resolve()
+		v.Activity = s.bookActivity(r.Context(), u, link.WorkID, rd)
 	}
 	// Retiring a missing row is the one write this page offers, and
 	// only where it would stick: a Calibre folder's metadata.db is
@@ -186,11 +190,18 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	if rel, err := s.St.CatalogBookRelationsForBooks(
 		r.Context(), readerID(u), []string{book.ID},
 	); err == nil {
-		v.Authors, v.Byline = contributorChips(rel.Contributors[book.ID])
+		v.Contributors, v.Authors = contributorChips(rel.Contributors[book.ID])
+		v.Byline = chipNames(v.Authors)
+		var languages []string
+		for _, lang := range rel.Languages[book.ID] {
+			languages = append(languages, formatAudioLanguage(lang))
+		}
+		v.Language = strings.Join(languages, ", ")
 		for _, ser := range rel.Series[book.ID] {
-			v.Series = append(v.Series, ChipLink{
-				Name: ser.Name,
-				URL:  uiEntity("series", ser.SeriesID),
+			v.Series = append(v.Series, BookSeriesLine{
+				Position: formatSeriesPosition(ser.Position),
+				Name:     ser.Name,
+				URL:      uiEntity("series", ser.SeriesID),
 			})
 		}
 	}
@@ -217,14 +228,67 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	return v, true
 }
 
+func publicationDate(raw string) string {
+	for _, layout := range []string{time.RFC3339, time.DateOnly} {
+		if date, err := time.Parse(layout, raw); err == nil {
+			return date.Format("2 Jan 2006")
+		}
+	}
+	return raw
+}
+
+// Use the same sitting and pace rules as Insights, reading only this work.
+func (s *Server) bookActivity(ctx context.Context, u *store.User, workID string, rd store.WorkReading) *WorkDetail {
+	sessions, err := s.St.CurrentSessionsForWork(ctx, u.ID, workID, math.MaxInt32)
+	if err != nil {
+		return nil
+	}
+	rollups, err := s.St.RollupsForWork(ctx, u.ID, workID)
+	if err != nil || len(sessions)+len(rollups) == 0 {
+		return nil
+	}
+	editions, err := s.St.EditionsBySHA(ctx, u.ID, store.EditionSHAsNeedingPages(sessions))
+	if err != nil {
+		return nil
+	}
+	snap := store.StatsSnapshot{Timezone: u.Timezone, Sessions: sessions, Rollups: rollups, Editions: editions}
+	if rd.HasPosition {
+		snap.Positions = map[string]store.Op{workID: {Progression: rd.Progression}}
+	}
+	stats, err := insights.Build(snap, insights.Window{}, time.Now())
+	if err != nil {
+		return nil
+	}
+	stat := stats.ByWork[workID]
+	if stat.LastReadAt == nil || stat.TotalActiveMinutes <= 0 {
+		return nil
+	}
+	d := &WorkDetail{
+		Duration: readingMinutes(stat.TotalActiveMinutes),
+		Sessions: stat.Sessions,
+		LastRead: stat.LastReadAt.In(userLoc(u)).Format("2 Jan 2006"),
+	}
+	if seconds := stat.ETASeconds; seconds != nil && rd.Resolve() == reading.StatusReading {
+		d.ETAHuman = readingDuration(asDuration(*seconds, time.Second))
+	}
+	return d
+}
+
+func chipNames(chips []ChipLink) string {
+	names := make([]string, len(chips))
+	for i, chip := range chips {
+		names[i] = chip.Name
+	}
+	return strings.Join(names, ", ")
+}
+
 // contributorChips returns the links and the byline. The byline names
 // authors only when the file said who they are, and falls back to every
 // contributor when it did not: a book credited solely to a translator
 // should still say so rather than say nothing.
-func contributorChips(rows []store.BookContributor) ([]ChipLink, string) {
+func contributorChips(rows []store.BookContributor) ([]ChipLink, []ChipLink) {
 	chips := make([]ChipLink, 0, len(rows))
-	var authors []string
-	var everyone []string
+	var authors []ChipLink
 	seenContributors := make(map[string]struct{}, len(rows))
 	seenAuthors := make(map[string]struct{}, len(rows))
 	for _, c := range rows {
@@ -232,12 +296,9 @@ func contributorChips(rows []store.BookContributor) ([]ChipLink, string) {
 		if key == "" {
 			key = c.Name
 		}
+		chip := ChipLink{Name: c.Name, URL: uiEntity("contributors", c.ContributorID)}
 		if _, seen := seenContributors[key]; !seen {
-			chips = append(chips, ChipLink{
-				Name: c.Name,
-				URL:  uiEntity("contributors", c.ContributorID),
-			})
-			everyone = append(everyone, c.Name)
+			chips = append(chips, chip)
 			seenContributors[key] = struct{}{}
 		}
 		if c.Role != "" && !strings.EqualFold(c.Role, store.ContributorRoleAuthor) &&
@@ -248,12 +309,12 @@ func contributorChips(rows []store.BookContributor) ([]ChipLink, string) {
 			continue
 		}
 		seenAuthors[key] = struct{}{}
-		authors = append(authors, c.Name)
+		authors = append(authors, chip)
 	}
 	if len(authors) == 0 {
-		authors = everyone
+		authors = chips
 	}
-	return chips, strings.Join(authors, ", ")
+	return chips, authors
 }
 
 // handleBookDownload hands off to the API's download, which owns the

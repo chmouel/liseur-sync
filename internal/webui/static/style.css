@@ -1338,19 +1338,37 @@ button.linkish:hover, button.linkish:focus-visible {
 	color: var(--ink); text-decoration: none;
 }
 .hero .herotext .title:hover { color: var(--primary); text-decoration: underline; }
-.book-head { margin-bottom: .9rem; }
+.book-hero { align-items: center; }
+.book-hero .art { box-shadow: var(--book-shadow); flex-basis: clamp(11rem, 19vw, 14rem); }
+.book-head { margin-bottom: 1.4rem; }
+.book-series { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-bottom: .45rem; font-size: .88rem; font-weight: 500; }
+.book-head a, .book-audio-links a { text-decoration: none; }
+.book-head a:hover, .book-audio-links a:hover { text-decoration: underline; }
 .hero .facts h1 {
 	font-size: clamp(1.85rem, 3.4vw, 2.75rem);
-	line-height: 1.1; margin: 0 0 .4rem;
+	line-height: 1.1; margin: 0 0 .4rem; text-wrap: balance;
 }
 .hero .subtitle { color: var(--ink-dim); font-size: 1.05rem; margin: 0 0 .35rem; }
-.hero .byline { color: var(--muted); font-size: 1rem; margin: 0; }
+.hero .byline { color: var(--ink-dim); font-size: 1.05rem; margin: 0; }
+.hero .byline a { color: inherit; }
 
 .reading-state {
-	display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
-	margin: 0 0 1rem;
+	display: flex; align-items: center; justify-content: space-between;
+	gap: .55rem; flex-wrap: wrap; margin: 0 0 1.2rem; font-size: .87rem;
 }
-.reading-state .bar { margin: 0; width: 11rem; height: 6px; border-radius: 999px; }
+.reading-state strong { font-variant-numeric: tabular-nums; }
+.reading-state .bar { margin: 0; width: 100%; height: .45rem; border-radius: 999px; }
+.reading-status-picker, .reading-status-picker label { display: inline-flex; gap: .5rem; align-items: center; margin: 0; }
+.reading-status-picker .tag { padding: .3rem .6rem; font-size: .85rem; font-weight: 500; }
+@media (scripting: enabled) {
+	.reading-status-picker label { position: relative; }
+	.reading-status-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+	.reading-status-picker .tag::after {
+		content: ""; width: .38rem; height: .38rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+		transform: rotate(45deg); margin: -.2rem .15rem 0 .3rem;
+	}
+	.reading-status-picker label:focus-within .tag { outline: 2px solid var(--primary); outline-offset: 3px; }
+}
 .tag.done { background: color-mix(in srgb, var(--ok) 16%, var(--surface-2)); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); color: var(--ink); }
 .tag.reading { background: color-mix(in srgb, var(--primary) 13%, var(--surface-2)); border-color: color-mix(in srgb, var(--primary) 40%, var(--line)); color: var(--ink); }
 .tag.paused { background: color-mix(in srgb, var(--warn) 14%, var(--surface-2)); border-color: color-mix(in srgb, var(--warn) 42%, var(--line)); color: var(--ink); }
@@ -1363,34 +1381,23 @@ button.linkish:hover, button.linkish:focus-visible {
 .hero .cta .btn.primary { padding-inline: 1.35rem; }
 .hero .cta .offline-status { font-size: .82rem; }
 
-.book-status-row { margin-top: .75rem; }
-.reading-status-picker {
-	display: inline-flex; align-items: center; flex-wrap: wrap; gap: .5rem;
-	margin: 0; padding: .42rem .6rem;
-	background: var(--surface-2); border: 1px solid var(--line-soft);
-	border-radius: var(--radius-sm);
+.book-hero .bookmenu { position: relative; }
+.book-hero .bookmenu summary {
+	margin: 0; width: 2.5rem; height: 2.5rem; font-size: 1.25rem;
+	color: var(--ink); border: 1px solid var(--line);
 }
-.reading-status-picker label {
-	display: inline-flex; align-items: center; gap: .5rem;
-	margin: 0; font-size: .82rem; color: var(--muted);
+.book-hero .cta .btn { min-height: 2.5rem; }
+.book-audio-links { display: flex; gap: .5rem 1.2rem; flex-wrap: wrap; }
+.book-audio-links a { margin-top: .85rem; font-size: .875rem; }
+.book-audio-links span { color: var(--ink-dim); }
+.book-activity {
+	display: flex; flex-wrap: wrap; gap: .7rem clamp(1.25rem, 3vw, 3rem);
+	margin: 1.25rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line-soft);
 }
-.reading-status-picker select {
-	padding: .34rem .55rem; font-size: .84rem;
-	background: var(--surface);
-}
-.reading-status-picker .btn { padding: .36rem .75rem; font-size: .82rem; }
-
-.book-meta {
-	margin-top: 1.35rem; padding-top: 1.15rem;
-	border-top: 1px solid var(--line-soft);
-	display: grid; gap: 1rem;
-}
-.bookrelations { display: flex; flex-wrap: wrap; gap: .85rem 2.25rem; margin: 0; }
-.bookrelations .eyebrow {
-	display: block; text-transform: uppercase; letter-spacing: .04em;
-	font-size: .72rem; margin-bottom: .3rem;
-}
-.bookrelations .chips { margin: 0; }
+.book-activity dt { font-size: .8rem; color: var(--muted); }
+.book-activity dd { margin: .15rem 0 0; font-size: .95rem; font-weight: 500; }
+.book-information .bookrelations { flex-basis: 100%; }
+.book-information .chips { margin: 0; }
 .kv.book-facts { display: flex; flex-wrap: wrap; gap: .6rem 2rem; margin: 0; font-size: .88rem; }
 .kv.book-facts .kv-item { display: flex; flex-direction: column; gap: .12rem; }
 .kv.book-facts dt {
@@ -1407,7 +1414,10 @@ button.linkish:hover, button.linkish:focus-visible {
 .book-danger-form { display: grid; gap: .5rem; margin-top: .9rem; justify-items: start; }
 .book-danger-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
 .book-danger-controls label.check { margin: 0; font-size: .85rem; }
-.description { max-width: 68ch; line-height: 1.65; color: var(--ink-dim); }
+.description { max-width: 68ch; line-height: 1.65; color: var(--ink-dim); overflow-wrap: anywhere; }
+.description.collapsed { max-height: 6.6em; overflow: hidden; }
+.description + button[hidden] { display: none; }
+.description + button.linkish { color: var(--primary); font-size: .875rem; margin-top: .45rem; }
 .description > :first-child { margin-top: 0; }
 .description > :last-child { margin-bottom: 0; }
 .description p + p { margin-top: .75rem; }
@@ -1425,16 +1435,6 @@ button.linkish:hover, button.linkish:focus-visible {
 	.browselinks { flex-wrap: wrap; }
 	.hero { display: block; padding: 1rem; }
 	.hero .art { width: min(9rem, 100%); margin: 0 auto 1.25rem; }
-	.hero .facts { min-width: 0; }
-	.hero .facts h1 { font-size: 2rem; }
-	.hero .cta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
-	.hero .cta .btn { width: 100%; padding-inline: .4rem; min-height: 2.75rem; }
-	.hero .cta .btn.primary, .hero .cta .offline-status { grid-column: 1 / -1; }
-	.hero .cta .offline-status:empty { display: none; }
-	.reading-state .bar { width: 8rem; }
-	.reading-status-picker { display: flex; align-items: flex-end; }
-	.reading-status-picker label { display: grid; flex: 1 1 9rem; min-width: 0; }
-	.reading-status-picker select { min-width: 0; width: 100%; }
 }
 
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; font-size: .9rem; }
@@ -1458,6 +1458,28 @@ button.linkish:hover, button.linkish:focus-visible {
 @media (max-width: 46em) {
 	.hero .art { flex-basis: 100%; max-width: 12rem; }
 	:root { --card-min: clamp(8.5rem, 42vw, 10.5rem); }
+}
+
+@media (max-width: 46em) {
+	.book-hero {
+		display: grid; grid-template-columns: min(25%, 7.5rem) minmax(0, 1fr);
+		gap: 1rem; padding: 1rem;
+	}
+	.book-hero .art { width: 100%; margin: 0; }
+	.book-hero .facts { display: contents; }
+	.book-hero .facts > :not(.book-head) { grid-column: 1 / -1; margin: 0; }
+	.book-head { margin: 0; }
+	.book-series { font-size: .78rem; }
+	.book-hero .facts h1 { font-size: clamp(1.4rem, 6vw, 2rem); }
+	.book-hero .byline, .book-hero .subtitle { font-size: .9rem; }
+	.book-hero .cta .btn, .book-hero .bookmenu summary { min-height: 2.75rem; }
+	.book-hero .cta .btn.primary { flex: 1; padding-inline: .5rem; }
+	.book-hero .cta:has(.listen-btn) .btn.primary { flex-basis: 100%; }
+	.book-hero .bookmenu:first-child .menu { left: 0; right: auto; }
+	.book-hero .cta .btn.listen-btn { flex: 1; padding-inline: .5rem; }
+	.book-hero .cta .offline-status:empty, .book-audio-links:not(:has(a:not([hidden]))) { display: none; }
+	.book-audio-links a { margin: 0; }
+	.book-activity { display: grid; grid-template-columns: 1fr 1fr; }
 }
 
 .empty-state {
@@ -2954,7 +2976,6 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	.csvbtn,
 	.folderselect-wrap select,
 	.spanpick select,
-	.reading-status-picker select,
 	.reading-status-picker .btn { min-height: 44px; padding-block: .5rem; }
 	.iconbtn { width: 44px; height: 44px; }
 	.librarycontrols .refreshbtn {

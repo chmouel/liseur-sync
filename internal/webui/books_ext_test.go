@@ -765,3 +765,58 @@ func TestReadingCardHidesReadWithoutAFile(t *testing.T) {
 		t.Errorf("listed a book whose file is gone:\n%s", page)
 	}
 }
+
+func TestBookPageReadingActivity(t *testing.T) {
+	f := newBooksFixture(t)
+	now := time.Now().UTC()
+	sb := seedStatusBook(t, f, now, "reading", 0.5)
+	path := "/ui/books/" + sb.book
+	_, page := f.get(t, path, f.cookie)
+	if !strings.Contains(page, "Continue reading") || strings.Contains(page, "book-activity") {
+		t.Fatal("a position without sessions should only offer to resume")
+	}
+	if err := f.st.AppendSessions(t.Context(), "u1", []store.Session{{
+		SessionID: "reading", WorkID: sb.work, DeviceID: "reader",
+		StartedAt: now.Add(-15 * time.Minute), EndedAt: now, EndProg: 0.25,
+		Origin: store.OriginNative,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_, page = f.get(t, path, f.cookie)
+	for _, want := range []string{"15 min", "Sittings</dt><dd>1", "Last read", "30 min"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing reading activity %q", want)
+		}
+	}
+	statusOn(t, f, sb.work, "finished", store.ReadingStatusFinished, 0, now)
+	_, page = f.get(t, path, f.cookie)
+	if !strings.Contains(page, "15 min") || strings.Contains(page, "Remaining") || strings.Contains(page, "Continue reading") {
+		t.Fatal("a finished book should show history without an estimate or a resume prompt")
+	}
+}
+
+func TestBookPageCredits(t *testing.T) {
+	f := newBooksFixture(t)
+	volume := 2.0
+	id := f.observe(t, store.ObservedBook{
+		RelativePath: "story.epub", SizeBytes: 4096, MTime: time.Now().UTC(),
+		ContentSHA256: strings.Repeat("a", 64), OriginalFilename: "story.epub",
+		MediaType: "application/epub+zip", Title: "Story", Languages: []string{"fr"},
+		PublishedDate: "2014-05-25T00:00:00Z",
+		Series:        []store.ObservedSeries{{Name: "Stories", Position: &volume}},
+		Contributors: []store.ObservedContributor{
+			{Name: "Ann Author", Role: store.ContributorRoleAuthor, Position: 1},
+			{Name: "Sam Editor", Role: "editor", Position: 2},
+		},
+	})
+	_, page := f.get(t, "/ui/books/"+id, f.cookie)
+	hero, info, ok := strings.Cut(page, "<summary>Book information</summary>")
+	if !ok || !strings.Contains(hero, "Stories #2") || !strings.Contains(hero, ">Ann Author</a>") || strings.Contains(hero, "Sam Editor") {
+		t.Fatal("expected series and linked author above the metadata")
+	}
+	for _, want := range []string{"25 May 2014", "French", "story.epub", "Sam Editor"} {
+		if !strings.Contains(info, want) {
+			t.Errorf("missing book information %q", want)
+		}
+	}
+}

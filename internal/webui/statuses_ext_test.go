@@ -243,8 +243,8 @@ func TestBookPageNamesEveryStatus(t *testing.T) {
 		position *float64
 		label    string
 		selected string
-		// percent is whether the status tag itself carries a fraction.
-		percent bool
+		// percent is whether the resolved status shows progress.
+		percent string
 		// note is other text the block must keep.
 		note string
 	}{
@@ -255,7 +255,7 @@ func TestBookPageNamesEveryStatus(t *testing.T) {
 		{
 			name:   "an explicit automatic is the same page as no choice",
 			choice: store.ReadingStatusAutomatic, position: ptr(0.5),
-			label: "Reading 50%", selected: "automatic", percent: true,
+			label: "Reading", selected: "automatic", percent: "50%",
 		},
 		{
 			name:   "want to read",
@@ -270,7 +270,7 @@ func TestBookPageNamesEveryStatus(t *testing.T) {
 		{
 			name:     "reading by position keeps its percentage",
 			position: ptr(0.4),
-			label:    "Reading 40%", selected: "automatic", percent: true,
+			label:    "Reading", selected: "automatic", percent: "40%",
 		},
 		{
 			name:   "paused is not called reading",
@@ -304,15 +304,13 @@ func TestBookPageNamesEveryStatus(t *testing.T) {
 			}
 			_, page := f.get(t, "/ui/books/"+sb.book, f.cookie)
 			state := readingState(t, page)
-			if !strings.Contains(state, ">"+tc.label) {
-				t.Errorf("label = %q, want %q:\n%s", state, tc.label, state)
+			badge, _, _ := strings.Cut(state, "<select")
+			if !strings.Contains(badge, ">"+tc.label+"</span>") {
+				t.Errorf("label = %q, want %q:\n%s", badge, tc.label, state)
 			}
-			if !strings.HasPrefix(tc.label, "Reading") && strings.Contains(state, "Reading") {
-				t.Errorf("a book that is not being read is called Reading:\n%s", state)
-			}
-			if got := strings.Contains(state, "Reading "); got != tc.percent {
-				t.Errorf("the status tag shows a percentage = %t, want %t:\n%s",
-					got, tc.percent, state)
+			if strings.Contains(state, `role="progressbar"`) != (tc.percent != "") ||
+				tc.percent != "" && !strings.Contains(state, ">"+tc.percent+"</strong>") {
+				t.Errorf("expected progress %q in %s", tc.percent, state)
 			}
 			if tc.note != "" && !strings.Contains(state, tc.note) {
 				t.Errorf("the block dropped %q:\n%s", tc.note, state)

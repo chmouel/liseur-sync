@@ -777,7 +777,8 @@ func (s *Server) currentBookProgression(ctx context.Context, u *store.User, book
 func (s *Server) defaultSpotifyQuery(ctx context.Context, u *store.User, book store.CatalogBook) string {
 	query := strings.TrimSpace(book.Title)
 	if rel, err := s.St.CatalogBookRelationsForBooks(ctx, readerID(u), []string{book.ID}); err == nil {
-		_, byline := contributorChips(rel.Contributors[book.ID])
+		_, authors := contributorChips(rel.Contributors[book.ID])
+		byline := chipNames(authors)
 		if byline != "" {
 			query = strings.TrimSpace(query + " " + byline)
 		}
