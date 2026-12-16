@@ -27,6 +27,12 @@ func testStatusOps(t *testing.T, open OpenFunc) {
 		t.Fatalf("append status act: %+v %v", results, err)
 	}
 	stored := results[0].Seq
+	stale := act
+	stale.OpID = "stale"
+	stale.ExpectedSeq = new(int64)
+	if _, err := s.AppendOps(ctx, u.ID, "assistant", []store.Op{stale}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("stale status: %v", err)
+	}
 
 	results, err = s.AppendOps(ctx, u.ID, "phone", []store.Op{act})
 	if err != nil || results[0].Status != "duplicate" || results[0].Seq != stored {

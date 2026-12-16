@@ -35,6 +35,16 @@ func (s *Store) WriteEvaluation(ctx context.Context, userID, workID string, item
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
+		if item.ExpectedHead != nil {
+			var head string
+			err := tx.QueryRowContext(ctx, `SELECT write_id FROM work_evaluations WHERE user_id = ? AND work_id = ? AND field = ?`, userID, workID, item.Field).Scan(&head)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if head != *item.ExpectedHead {
+				return store.ErrConflict
+			}
+		}
 		var superseded bool
 		if err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM evaluation_receipts WHERE user_id = ? AND work_id = ? AND writer_id = ? AND field = ? AND revision > ?)`, userID, workID, item.WriterID, item.Field, item.Revision).Scan(&superseded); err != nil {
 			return err

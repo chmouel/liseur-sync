@@ -2106,6 +2106,7 @@ That document names the authorization server, whose metadata is at
 | `mcp:text` | `list_chapters`, `book_outline`, `read_chapter`, `read_at`, `search_text`, `find_mentions` |
 | `mcp:library-write` | `edit_books`, `set_book_cover`, `edit_series` (also requires `mcp:library`) |
 | `mcp:external` | `lookup_metadata` and URL downloads in `set_book_cover` (also requires `mcp:library`) |
+| `mcp:reading-write` | `edit_reading`, `edit_annotation` (also requires `mcp:reading`) |
 | `mcp:shared-write` | `edit_shared_series` (also requires `mcp:library` and administrator status) |
 
 Editing permissions start unchecked. A refresh never adds them. Reconnect
@@ -2113,6 +2114,18 @@ to request new permissions. To preview, omit `confirm`. Show the returned
 `before` and `after` to the reader. On approval repeat the arguments with
 the returned `confirm`. A changed proposal or observed state requires a
 new preview. The assistant client is responsible for obtaining approval.
+
+`edit_reading` takes a `work_id` or, with library access, a `book_id`.
+Set `field` to `status`, `rating` or `review`. A status `value` of `reading`,
+`paused`, `finished`, `did_not_finish`, `want_to_read` or `automatic` leaves
+the position intact. Ratings use 2–10 half-stars and reviews take up to
+8192 bytes. Pass null to clear a rating or review. With reading editing
+enabled, `get_reading_status` by work ID also returns both fields.
+
+For `edit_annotation`, use the work ID and `action` of `create`, `edit` or
+`delete`. Create a note with `kind: "note"` and a `body`. Highlights and
+bookmarks require a locator from the reader. Edit and delete take the
+`annotation_id` from `list_annotations`. Omitted fields stay unchanged.
 
 `edit_books` accepts up to 25 books in a single transaction. Include each
 work once. The server links unopened books only on apply, using the

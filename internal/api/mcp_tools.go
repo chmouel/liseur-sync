@@ -245,6 +245,7 @@ func (m *mcpService) tools() []mcp.Tool {
 	tools = append(tools, m.libraryTools()...)
 	tools = append(tools, m.seriesTool(false), m.seriesTool(true), m.metadataTool())
 	tools = append(tools, m.coverTools()...)
+	tools = append(tools, m.readingTools()...)
 	return append(tools, m.textTools()...)
 }
 
@@ -557,6 +558,16 @@ func (m *mcpService) getReadingStatus(ctx context.Context, raw json.RawMessage) 
 			return nil, err
 		}
 		out := m.workEntry(ctx, userID, summary, readings[w.ID])
+		a, _ := oauth.AccessFrom(ctx)
+		if oauth.HasScope(a, oauth.ScopeReadingWrite) {
+			fields, err := m.s.St.ReadEvaluation(ctx, userID, w.ID)
+			if err != nil {
+				return nil, err
+			}
+			for _, f := range fields {
+				out[f.Field] = json.RawMessage(f.Value)
+			}
+		}
 		furthest := 0.0
 		for _, o := range snap.Furthest {
 			furthest = max(furthest, o.Progression)
@@ -678,7 +689,7 @@ func (m *mcpService) listAnnotations(ctx context.Context, raw json.RawMessage) (
 	out := []map[string]any{}
 	for i := skip; i < len(list) && len(out) < limit; i++ {
 		a := list[i]
-		entry := map[string]any{"annotation_id": a.ID, "kind": string(a.Kind), "updated_at": rfc3339(a.UpdatedAt)}
+		entry := map[string]any{"annotation_id": a.ID, "revision": a.Rev, "kind": string(a.Kind), "updated_at": rfc3339(a.UpdatedAt)}
 		if a.Excerpt != "" {
 			entry["excerpt"] = clip(a.Excerpt, 2000)
 		}

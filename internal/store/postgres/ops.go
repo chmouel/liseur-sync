@@ -141,6 +141,15 @@ func appendOpsTx(ctx context.Context, tx *sql.Tx, userID, deviceID string, ops [
 			}
 		}
 
+		if o.ExpectedSeq != nil {
+			var newest int64
+			if err := tx.QueryRowContext(ctx, q(`SELECT COALESCE(MAX(seq),0) FROM ops WHERE user_id = ? AND work_id = ?`), userID, o.WorkID).Scan(&newest); err != nil {
+				return nil, err
+			}
+			if newest != *o.ExpectedSeq {
+				return nil, store.ErrConflict
+			}
+		}
 		var seq int64
 		err = tx.QueryRowContext(ctx, q(
 			`INSERT INTO seq_counters (user_id, next_seq) VALUES (?, 2)

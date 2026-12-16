@@ -33,29 +33,9 @@ func (s *Server) HandleWriteEvaluation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "write_id and value required")
 		return
 	}
-	canonical := "null"
-	switch body.Field {
-	case "rating":
-		if string(body.Value) != "null" {
-			var rating int
-			if json.Unmarshal(body.Value, &rating) != nil || rating < 2 || rating > 10 {
-				writeError(w, http.StatusBadRequest, "rating must be 2 through 10 half-stars, or null")
-				return
-			}
-			canonical = strconv.Itoa(rating)
-		}
-	case "review":
-		if string(body.Value) != "null" {
-			var review string
-			if !utf8.Valid(body.Value) || json.Unmarshal(body.Value, &review) != nil || strings.ContainsRune(review, 0) || len(review) > 8192 || strings.TrimSpace(review) == "" {
-				writeError(w, http.StatusBadRequest, "review must be non-empty UTF-8, at most 8192 bytes, or null")
-				return
-			}
-			encoded, _ := json.Marshal(review)
-			canonical = string(encoded)
-		}
-	default:
-		writeError(w, http.StatusBadRequest, "field must be rating or review")
+	canonical, reason := evaluationValue(body.Field, body.Value)
+	if reason != "" {
+		writeError(w, http.StatusBadRequest, reason)
 		return
 	}
 	err := s.St.WriteEvaluation(r.Context(), tok.UserID, r.PathValue("id"), store.EvaluationWrite{ID: body.ID, WriterID: body.WriterID, Revision: body.Revision, Field: body.Field, Value: canonical})
@@ -97,4 +77,30 @@ func (s *Server) HandleEvaluationHeads(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"heads": heads})
+}
+
+func evaluationValue(field string, value json.RawMessage) (string, string) {
+	canonical := "null"
+	switch field {
+	case "rating":
+		if string(value) != "null" {
+			var rating int
+			if json.Unmarshal(value, &rating) != nil || rating < 2 || rating > 10 {
+				return "", "rating must be 2 through 10 half-stars, or null"
+			}
+			canonical = strconv.Itoa(rating)
+		}
+	case "review":
+		if string(value) != "null" {
+			var review string
+			if !utf8.Valid(value) || json.Unmarshal(value, &review) != nil || strings.ContainsRune(review, 0) || len(review) > 8192 || strings.TrimSpace(review) == "" {
+				return "", "review must be non-empty UTF-8, at most 8192 bytes, or null"
+			}
+			encoded, _ := json.Marshal(review)
+			canonical = string(encoded)
+		}
+	default:
+		return "", "field must be rating or review"
+	}
+	return canonical, ""
 }

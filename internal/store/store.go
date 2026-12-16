@@ -1263,6 +1263,7 @@ const (
 // Op is one operation in the append-only per-user log: a position, or
 // an explicit reading-status act riding beside the positions.
 type Op struct {
+	ExpectedSeq *int64 // Optional write precondition on the work’s newest op. Never stored.
 	UserID      string
 	Seq         int64
 	OpID        string // client-generated deterministic opaque id

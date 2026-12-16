@@ -26,6 +26,10 @@ func testEvaluations(t *testing.T, open OpenFunc) {
 	put("review-1", "review", `"Read again"`)
 	put("rate-2", "rating", "6")
 	put("rate-1", "rating", "9")
+	stale := "rate-1"
+	if err := s.WriteEvaluation(ctx, u.ID, w.ID, store.EvaluationWrite{ID: "stale", WriterID: "assistant", Revision: 1, Field: "rating", Value: "8", ExpectedHead: &stale}); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("stale rating: %v", err)
+	}
 	fields, err := s.ReadEvaluation(ctx, u.ID, w.ID)
 	if err != nil || len(fields) != 2 || fields[0].Value != "6" || fields[1].Value != `"Read again"` {
 		t.Fatalf("independent edits and delayed retry: %+v %v", fields, err)
