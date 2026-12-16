@@ -1312,6 +1312,7 @@ button.linkish:hover, button.linkish:focus-visible {
 
 /* --------------------------------------------------------- book detail */
 
+.page:has(> .book-hero) { max-width: 68rem; }
 .book-back { margin: 0 0 .85rem; font-size: .85rem; }
 .book-back a { color: var(--muted); text-decoration: none; }
 .book-back a:hover { color: var(--ink); text-decoration: underline; }
@@ -1382,6 +1383,7 @@ button.linkish:hover, button.linkish:focus-visible {
 .hero .cta .offline-status { font-size: .82rem; }
 
 .book-hero .bookmenu { position: relative; }
+.book-hero .bookmenu:first-child .menu { left: 0; right: auto; }
 .book-hero .bookmenu summary {
 	margin: 0; width: 2.5rem; height: 2.5rem; font-size: 1.25rem;
 	color: var(--ink); border: 1px solid var(--line);
@@ -1415,7 +1417,9 @@ button.linkish:hover, button.linkish:focus-visible {
 .book-danger-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
 .book-danger-controls label.check { margin: 0; font-size: .85rem; }
 .description { max-width: 68ch; line-height: 1.65; color: var(--ink-dim); overflow-wrap: anywhere; }
-.description.collapsed { max-height: 6.6em; overflow: hidden; }
+.description.collapsed {
+	display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
+}
 .description + button[hidden] { display: none; }
 .description + button.linkish { color: var(--primary); font-size: .875rem; margin-top: .45rem; }
 .description > :first-child { margin-top: 0; }
@@ -1466,6 +1470,7 @@ button.linkish:hover, button.linkish:focus-visible {
 		gap: 1rem; padding: 1rem;
 	}
 	.book-hero .art { width: 100%; margin: 0; }
+	.reading-status-picker .tag { min-height: 2.5rem; }
 	.book-hero .facts { display: contents; }
 	.book-hero .facts > :not(.book-head) { grid-column: 1 / -1; margin: 0; }
 	.book-head { margin: 0; }
@@ -1475,7 +1480,6 @@ button.linkish:hover, button.linkish:focus-visible {
 	.book-hero .cta .btn, .book-hero .bookmenu summary { min-height: 2.75rem; }
 	.book-hero .cta .btn.primary { flex: 1; padding-inline: .5rem; }
 	.book-hero .cta:has(.listen-btn) .btn.primary { flex-basis: 100%; }
-	.book-hero .bookmenu:first-child .menu { left: 0; right: auto; }
 	.book-hero .cta .btn.listen-btn { flex: 1; padding-inline: .5rem; }
 	.book-hero .cta .offline-status:empty, .book-audio-links:not(:has(a:not([hidden]))) { display: none; }
 	.book-audio-links a { margin: 0; }
@@ -3128,9 +3132,6 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 }
 
 /* Unified Audiobook section on book detail page */
-.book-audiobook, .book-audiobook + .bookorganization {
-	max-width: 68rem;
-}
 .book-audiobook {
 	scroll-margin-top: calc(var(--topbar) + 1rem + env(safe-area-inset-top, 0px));
 	container-type: inline-size;

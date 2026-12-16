@@ -519,7 +519,7 @@
     }
     expand(false);
     toggle.addEventListener('click', () => expand(toggle.getAttribute('aria-expanded') !== 'true'));
-    description.addEventListener('focusin', () => expand(true));
+    description.addEventListener('focusin', () => { if (!toggle.hidden) expand(true); });
     window.addEventListener('resize', () => {
       if (description.classList.contains('collapsed')) expand(false);
     });
@@ -618,13 +618,15 @@
         if (!recording) return;
         const progress = panel.querySelector('.transcription-progress');
         const status = recording.querySelector('.abs-warning, .audiobook-linked-badge');
-        const parts = [status.textContent.trim()];
+        let summary = status.textContent.trim();
         if (progress) {
-          parts.push(...Array.from(progress.querySelectorAll('span, strong'), el => el.textContent));
+          const percent = progress.querySelector('strong');
+          summary = progress.querySelector('span').textContent;
+          if (percent) summary += ' · ' + percent.textContent;
         } else if (panel.querySelector('.transcript-count')) {
-          parts.push('Transcript ready');
+          summary += ' · Transcript ready';
         }
-        link.querySelector('span').textContent = ' · ' + parts.join(' · ');
+        link.querySelector('span').textContent = ' · ' + summary;
       });
     }
     updateAudioLinks();
