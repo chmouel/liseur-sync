@@ -549,6 +549,18 @@ func testSeriesReorderKeepsOtherMemberships(t *testing.T, open OpenFunc) {
 	if fmt.Sprint(got) != "[Omnibus@9/personal Trilogy@2/personal]" {
 		t.Fatalf("a reorder dropped a membership: %v", got)
 	}
+	// Sharing a reorder must carry across the shared shelf even if the
+	// writer replaced it with a different personal one.
+	if _, err := s.SetBookSeriesOverride(ctx, reader.ID, bookID, store.SeriesSourcePersonal, []store.SeriesClaimItem{{Name: "Private"}}, store.SeriesClaimMutation{At: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReorderSeries(ctx, reader.ID, trilogy, store.SeriesSourceShared, []store.SeriesPlacement{{BookID: bookID, Position: Ptr(4.0)}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := seriesNamesFor(t, s, "", bookID); fmt.Sprint(got) != "[Omnibus@9/shared Trilogy@4/shared]" {
+		t.Fatalf("shared reorder copied personal memberships: %v", got)
+	}
+
 }
 
 // testSeriesClaimRefusals covers what the store will not be asked to do.

@@ -48,7 +48,7 @@ tags:
   - name: opds
   - name: assistants
     description: |
-      Present only when `[mcp] enabled` is set. A read-only MCP endpoint
+      Present only when `[mcp] enabled` is set. A scoped MCP endpoint
       behind a built-in OAuth 2.1 server (ADR-0069). The authorization
       endpoint is a web UI page, `/ui/oauth/authorize`, and is not part
       of this API.
@@ -437,8 +437,9 @@ paths:
       description: |
         One JSON-RPC request or notification per POST; batches are
         refused, and GET and DELETE answer 405. Requests carrying an
-        `Origin` must match `public_url`. Every tool is read-only and
-        needs the scope named in its description. Only an assistant
+        `Origin` must match `public_url`. Editing requires separate
+        consent in addition to the corresponding read permission.
+        Tools advertise readOnlyHint and destructiveHint. Only an assistant
         token is accepted here, and an assistant token is accepted
         nowhere else. Rate limited per grant. `book_outline` reports
         `openings_truncated` when its text allowance shortens or omits

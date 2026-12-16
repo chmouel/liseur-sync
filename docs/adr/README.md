@@ -96,6 +96,7 @@ loose ends that must come before any of it, are in
 | [0070](0070-spotify-audiobooks.md) | Spotify bookmarks and explicit playback | Now | Implemented, live verification pending | Personal OAuth, hourly forward sync and edition-specific corrections with a chapter link when playback is unavailable |
 | [0071](0071-audiobook-sentence-alignment.md) | Audiobook sentence timings | Past | Superseded | On-demand preparation for active local M4B recordings, with a private worker and verified web reader highlights |
 | [0072](0072-progressive-audiobook-alignment.md) | Progressive audiobook alignment | Past | Superseded | Short searches around recent activity with a manual Sync now action |
+| [0073](0073-assistant-edits.md) | Editing through assistants | Now | Accepted | Separate opt-in grants, personal and shared changes, previews |
 
 ## Convention
 

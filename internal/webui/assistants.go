@@ -67,10 +67,10 @@ func scopeTitle(name string) string {
 	return name
 }
 
-func requestedScopes(names []string) []oauth.ScopeInfo {
+func requestedScopes(names []string, admin bool) []oauth.ScopeInfo {
 	var out []oauth.ScopeInfo
 	for _, s := range oauth.Scopes {
-		if slices.Contains(names, s.Name) {
+		if slices.Contains(names, s.Name) && (admin || s.Name != oauth.ScopeSharedWrite) {
 			out = append(out, s)
 		}
 	}
@@ -117,7 +117,7 @@ func (s *Server) handleOAuthAuthorize(w http.ResponseWriter, r *http.Request) {
 	s.renewSession(w, r, a)
 	w.Header().Set("Content-Security-Policy", consentPolicy(req.RedirectURI))
 	consentPage(prefix, uiCtx(r, u), csrfFor(a), consentView{
-		Request: req, Fields: hiddenParams(req.Params()), Scopes: requestedScopes(req.Scopes),
+		Request: req, Fields: hiddenParams(req.Params()), Scopes: requestedScopes(req.Scopes, u.IsAdmin),
 		Account: u.Name,
 	}).Render(r.Context(), w)
 }

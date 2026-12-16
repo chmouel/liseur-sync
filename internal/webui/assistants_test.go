@@ -511,3 +511,31 @@ func TestAdminAssistants(t *testing.T) {
 		t.Fatal("client not removed")
 	}
 }
+
+func TestOAuthEditingRequiresOptIn(t *testing.T) {
+	ts, st := assistantsServer(t)
+	cookie := loginCookie(t, ts)
+	path := "/ui/oauth/authorize?" + authorizeQuery(func(q url.Values) { q.Del("scope") })
+	for _, admin := range []bool{false, true} {
+		if admin {
+			if err := st.SetUserAdmin(t.Context(), "u1", true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, body := page(t, ts, cookie, path)
+		for _, sc := range oauth.Scopes {
+			marker := `name="grant" value="` + sc.Name + `"`
+			_, rest, ok := strings.Cut(body, marker)
+			if ok != (admin || sc.Name != oauth.ScopeSharedWrite) {
+				t.Fatalf("admin=%v scope %s present=%v", admin, sc.Name, ok)
+			}
+			if !ok {
+				continue
+			}
+			tag, _, _ := strings.Cut(rest, ">")
+			if strings.Contains(tag, "checked") == sc.OptIn() {
+				t.Fatalf("scope %s checkbox: %s", sc.Name, tag)
+			}
+		}
+	}
+}

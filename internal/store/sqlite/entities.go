@@ -163,18 +163,22 @@ func (s *Store) CatalogEntityByID(
 	backing, backingArgs := scopedEntityBacking(tables, membership, userID)
 	args = append(args, entityID)
 	args = append(args, backingArgs...)
+	shared := "''"
+	if kind == store.EntitySeries {
+		shared = "n.shared_rename"
+	}
 	entity := store.CatalogEntity{Kind: kind}
 	var created string
 	err = s.db.QueryRowContext(ctx,
 		prefix+
-			`SELECT e.id, `+name+`, `+normalized+`, `+scanned+`, `+source+`,
+			`SELECT e.id, `+name+`, `+normalized+`, `+scanned+`, `+source+`, `+shared+`,
 			        e.created_at,
 			        `+count+`
 			 FROM `+tables.entity+` e`+nameJoin+`
 			 WHERE e.id = ?`+backing,
 		args...).
 		Scan(&entity.ID, &entity.Name, &entity.NormalizedName,
-			&entity.ScannedName, &entity.NameSource,
+			&entity.ScannedName, &entity.NameSource, &entity.SharedRename,
 			&created, &entity.BookCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.CatalogEntity{}, store.ErrNotFound

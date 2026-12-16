@@ -807,7 +807,7 @@ reuse revokes the grant, and every secret hashed. These tokens are their
 own class: `/mcp` accepts nothing else and no other route accepts them.
 Consent is a web UI page behind the cookie login and its CSRF token.
 
-Tools are read-only and scoped (`mcp:library`, `mcp:reading`,
+Reads have separate scopes (`mcp:library`, `mcp:reading`,
 `mcp:insights`, `mcp:vocabulary`, `mcp:text`). They run the same store
 reads as the native API with the grant's user ID, so reading state stays
 per user and the catalog stays bounded by folder grants. No output names
@@ -815,7 +815,8 @@ a path or carries a link that holds a credential.
 
 Book text is untrusted input to a model. It is returned as plain text
 with a notice that it quotes the book, tool descriptions never contain
-book or folder metadata, and nothing a tool can do writes. Text is
+book or folder metadata, and editing requires separate opt-in permissions
+([ADR-0073](adr/0073-assistant-edits.md)). Text is
 bounded per call and per grant per hour.
 
 

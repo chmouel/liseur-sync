@@ -22,13 +22,15 @@ import (
 	"github.com/chmouel/liseur-sync/internal/weborigin"
 )
 
-// Scope names. Every one of them is read-only.
+// MCP scopes are independent of device token permissions.
 const (
-	ScopeLibrary    = "mcp:library"
-	ScopeReading    = "mcp:reading"
-	ScopeInsights   = "mcp:insights"
-	ScopeVocabulary = "mcp:vocabulary"
-	ScopeText       = "mcp:text"
+	ScopeLibrary      = "mcp:library"
+	ScopeReading      = "mcp:reading"
+	ScopeInsights     = "mcp:insights"
+	ScopeVocabulary   = "mcp:vocabulary"
+	ScopeText         = "mcp:text"
+	ScopeLibraryWrite = "mcp:library-write"
+	ScopeSharedWrite  = "mcp:shared-write"
 )
 
 // ScopeInfo describes a scope on the consent screen.
@@ -38,6 +40,11 @@ type ScopeInfo struct {
 	Description string
 }
 
+// OptIn permissions are never preselected on the consent form.
+func (s ScopeInfo) OptIn() bool {
+	return s.Name == ScopeLibraryWrite || s.Name == ScopeSharedWrite
+}
+
 // Scopes lists every scope in the order the consent screen shows them.
 var Scopes = []ScopeInfo{
 	{ScopeLibrary, "Your library", "Search the books you have access to and read their titles, authors and series."},
@@ -45,6 +52,8 @@ var Scopes = []ScopeInfo{
 	{ScopeInsights, "Your statistics", "See your reading time, pace, streaks and calendar."},
 	{ScopeVocabulary, "Your vocabulary", "See saved words, definitions, notes and example sentences."},
 	{ScopeText, "Book text", "Read any chapter or passage from your books, including text beyond your reading position."},
+	{ScopeLibraryWrite, "Edit your library", "Create, reorder and rename your series. Requires library access."},
+	{ScopeSharedWrite, "Change shared series", "Edit, merge or split series for everyone. Requires library access and an administrator account."},
 }
 
 // AllScopes returns every scope name.
@@ -355,6 +364,15 @@ func (s *Server) Deny(req *AuthorizeRequest) string {
 // was requested; an empty set is a refusal.
 func (s *Server) Approve(ctx context.Context, req *AuthorizeRequest, userID, sessionID string, granted []string) (string, error) {
 	var scopes []string
+	if slices.Contains(granted, ScopeSharedWrite) && slices.Contains(req.Scopes, ScopeSharedWrite) {
+		user, err := s.st.UserByID(ctx, userID)
+		if err != nil {
+			return "", err
+		}
+		if !user.IsAdmin {
+			granted = slices.DeleteFunc(slices.Clone(granted), func(s string) bool { return s == ScopeSharedWrite })
+		}
+	}
 	for _, sc := range req.Scopes {
 		if slices.Contains(granted, sc) {
 			scopes = append(scopes, sc)

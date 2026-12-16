@@ -865,6 +865,7 @@ type CatalogEntity struct {
 	Name           string
 	NormalizedName string
 	ScannedName    string
+	SharedRename   string // Shared override, when present, on a series detail read.
 	NameSource     SeriesSource
 	BookCount      int
 	CreatedAt      time.Time
@@ -2489,7 +2490,7 @@ type Store interface {
 	// one layer, in one transaction.
 	//
 	// It writes a claim per book, preserving each book's other series
-	// memberships as they resolve for userID: renumbering a trilogy must
+	// memberships in the target layer: renumbering a trilogy must
 	// not silently drop a volume's membership of an omnibus.
 	ReorderSeries(ctx context.Context, userID, seriesID string, scope SeriesSource, order []SeriesPlacement, at time.Time) error
 	// BookSeriesLayers reads all three layers for one book, so an editor

@@ -22,7 +22,7 @@ const seriesNamesCTE = `series_names AS (
            COALESCE(p.name, sh.name, s.name) AS name,
            COALESCE(p.normalized_name, sh.normalized_name, s.normalized_name)
                AS normalized_name,
-           s.name AS scanned_name,
+           s.name AS scanned_name, COALESCE(sh.name, '') AS shared_rename,
            (CASE WHEN p.series_id IS NOT NULL THEN 'personal'
                  WHEN sh.series_id IS NOT NULL THEN 'shared'
                  ELSE 'folder' END)::text AS name_source
@@ -331,7 +331,7 @@ func (s *Store) ReorderSeries(
 		// Each book is restated whole, so its memberships of other
 		// series have to be carried across: renumbering a trilogy must
 		// not drop a volume's place in an omnibus.
-		current, err := effectiveSeriesForBookTx(ctx, tx, userID, placement.BookID)
+		current, err := effectiveSeriesForBookTx(ctx, tx, scopeUser, placement.BookID)
 		if err != nil {
 			return err
 		}

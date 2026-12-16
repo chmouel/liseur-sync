@@ -24,7 +24,7 @@ import (
 // mcpService holds what the assistant tools share (ADR-0069). Every
 // tool reads through the store with the token's own user ID, so folder
 // grants and per-user isolation are the same checks the native API
-// makes. No tool writes, and no tool output carries a file path, a
+// makes. No tool output carries a file path, a
 // download URL or a credential.
 type mcpService struct {
 	s       *Server
@@ -236,6 +236,7 @@ func (m *mcpService) tools() []mcp.Tool {
 		},
 	}
 	tools = append(tools, m.libraryTools()...)
+	tools = append(tools, m.seriesTool(false), m.seriesTool(true))
 	return append(tools, m.textTools()...)
 }
 
@@ -254,7 +255,7 @@ func mcpErr(err error, what string) error {
 // mcpBook is the book shape assistants see: what the book is, never
 // where it lives or how to fetch it.
 func mcpBook(b store.CatalogBook, rel store.CatalogBookRelations) map[string]any {
-	out := map[string]any{"book_id": b.ID, "title": b.Title, "media_type": b.MediaType, "format": bookFormat(b)}
+	out := map[string]any{"book_id": b.ID, "folder_id": b.FolderID, "title": b.Title, "media_type": b.MediaType, "format": bookFormat(b)}
 	if isbn := bookISBN(rel.Identifiers[b.ID]); isbn != "" {
 		out["isbn"] = isbn
 	}

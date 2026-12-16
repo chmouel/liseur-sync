@@ -56,7 +56,7 @@ LiseurSync keeps books, reading positions, and reading statistics together acros
 
 - [Liseur on Android](https://chmouel.github.io/liseur-sync/liseur/), [KOReader](https://chmouel.github.io/liseur-sync/koreader/), [CrossPoint](https://chmouel.github.io/liseur-sync/crosspoint/), and the built-in web reader.
 - Device setup for KOReader and CrossPoint from the web interface.
-- An optional [MCP connection for ChatGPT and other assistants](https://chmouel.github.io/liseur-sync/assistants/) to ask about books, characters, reading progress, highlights, and vocabulary. Access is read-only and controlled by the reader.
+- An optional [MCP connection for ChatGPT and other assistants](https://chmouel.github.io/liseur-sync/assistants/) to ask about books, characters, reading progress, highlights, and vocabulary. Readers can also opt in to library editing.
 - A [REST API](docs/openapi.yaml) for other clients.
 
 ## Readers

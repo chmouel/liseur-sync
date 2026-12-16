@@ -2104,6 +2104,25 @@ That document names the authorization server, whose metadata is at
 | `mcp:insights` | `get_stats_summary`, `get_work_stats`, `get_reading_calendar` |
 | `mcp:vocabulary` | `list_vocabulary` |
 | `mcp:text` | `list_chapters`, `book_outline`, `read_chapter`, `read_at`, `search_text`, `find_mentions` |
+| `mcp:library-write` | `edit_series` (also requires `mcp:library`) |
+| `mcp:shared-write` | `edit_shared_series` (also requires `mcp:library` and administrator status) |
+
+Editing permissions start unchecked. A refresh never adds them. Reconnect
+to request new permissions. To preview, omit `confirm`. Show the returned
+`before` and `after` to the reader. On approval repeat the arguments with
+the returned `confirm`. A changed proposal or observed state requires a
+new preview. The assistant client is responsible for obtaining approval.
+
+`edit_series` changes the personal layer. Use `action: "set"` with a
+`book_id` and the complete `series` array. Each entry takes a name or
+series_id and an optional position. An empty array removes the book
+from every series. Use `reset` to inherit again. With a `series_id`,
+`rename` takes a new name, `reset_name` removes the rename and `reorder`
+takes an array called `order` containing book_id and position pairs.
+`edit_shared_series` changes the shared layer and also supports `merge`
+into another series by ID and `split` by folder_id into a new name.
+These two operations affect the whole library and cannot be undone by
+resetting a personal claim.
 
 `list_library` pages active books across granted folders, newest first.
 Repeat the same filters with `cursor` set to `next_cursor` until it is
@@ -2116,8 +2135,7 @@ series numbering issues. Gaps assume whole volumes starting at one.
 Review suggestions before acting. Restart pagination after edits.
 
 `tools/list` returns only the tools the connection's scopes allow, and
-each tool returns `structuredContent` alongside its text. Every tool is
-read-only. Highlights in `mcp:reading` and example sentences in
+each tool returns `structuredContent` alongside its text. Highlights in `mcp:reading` and example sentences in
 `mcp:vocabulary` may contain book excerpts independently of `mcp:text`.
 
 `get_reading_calendar` returns a decimal-string `stats_revision`; combine

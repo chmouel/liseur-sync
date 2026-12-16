@@ -11,7 +11,7 @@ templ consentBody(prefix string, csrf string, v consentView) {
 	@authFrame(prefix) {
 		<h1>Connect { v.Request.Client.Name }?</h1>
 		<p class="auth-intro">
-			{ v.Request.Client.Name } is asking to read from the account <b>{ v.Account }</b>. It can only read. It cannot change, upload or delete anything.
+			{ v.Request.Client.Name } is asking for access to <b>{ v.Account }</b>. Editing is off by default.
 		</p>
 		<dl class="consent-facts">
 			if host := v.Request.Client.Host(); host != "" {
@@ -30,10 +30,10 @@ templ consentBody(prefix string, csrf string, v consentView) {
 				<input type="hidden" name={ f.Name } value={ f.Value }/>
 			}
 			<fieldset class="consent-scopes">
-				<legend>It may read</legend>
+				<legend>Allow this assistant to access</legend>
 				for _, sc := range v.Scopes {
 					<label class="check consent-scope">
-						<input type="checkbox" name="grant" value={ sc.Name } checked/>
+						<input type="checkbox" name="grant" value={ sc.Name } checked?={ !sc.OptIn() }/>
 						<span>
 							<b>{ sc.Title }</b>
 							<span class="auth-hint">{ sc.Description }</span>
@@ -90,7 +90,7 @@ templ mcpEndpoint(url string) {
 }
 
 templ assistantsBody(prefix string, csrf string, v assistantsView) {
-	<p class="muted">Assistants such as ChatGPT can read your library, your reading and the text of your books, if you allow them. They never get your password and can never change anything.</p>
+	<p class="muted">Assistants such as ChatGPT can read your library, your reading and the text of your books, if you allow them. Editing requires separate permission. They never get your password.</p>
 	if !v.Enabled {
 		<section class="card">
 			<h2>Not available</h2>
@@ -99,7 +99,7 @@ templ assistantsBody(prefix string, csrf string, v assistantsView) {
 	} else {
 		<section class="card">
 			<h2>Connect an assistant</h2>
-			<p>Add this address as a connector (also called an MCP server) in your assistant. It will send you back here to sign in and choose what it may read.</p>
+			<p>Add this address as a connector (also called an MCP server) in your assistant. It will send you back here to sign in and choose its permissions.</p>
 			@mcpEndpoint(v.MCPURL)
 			<p><a href="https://chmouel.github.io/liseur-sync/assistants/" target="_blank" rel="noopener">How to connect ChatGPT and other assistants</a></p>
 		</section>
@@ -110,7 +110,7 @@ templ assistantsBody(prefix string, csrf string, v assistantsView) {
 			} else {
 				<table>
 					<thead>
-						<tr><th scope="col">Assistant</th><th scope="col">May read</th><th scope="col">Connected</th><th scope="col">Last used</th><th scope="col"></th></tr>
+						<tr><th scope="col">Assistant</th><th scope="col">Permissions</th><th scope="col">Connected</th><th scope="col">Last used</th><th scope="col"></th></tr>
 					</thead>
 					for _, g := range v.Grants {
 						<tr>
@@ -148,7 +148,7 @@ templ adminAssistantsBody(prefix string, csrf string, v adminAssistantsView) {
 	} else {
 		<section class="card">
 			<h2>Endpoint</h2>
-			<p class="muted">Readers add this address to their assistant. Only applications allowed below can ask, and each reader still decides what their own connection may read.</p>
+			<p class="muted">Readers add this address to their assistant. Only applications allowed below can ask, and each reader still decides what their own connection may do.</p>
 			@mcpEndpoint(v.MCPURL)
 		</section>
 		<section class="card">
@@ -237,7 +237,7 @@ templ adminAssistantsBody(prefix string, csrf string, v adminAssistantsView) {
 			} else {
 				<table>
 					<thead>
-						<tr><th scope="col">Reader</th><th scope="col">Assistant</th><th scope="col">May read</th><th scope="col">Last used</th><th scope="col"></th></tr>
+						<tr><th scope="col">Reader</th><th scope="col">Assistant</th><th scope="col">Permissions</th><th scope="col">Last used</th><th scope="col"></th></tr>
 					</thead>
 					for _, g := range v.Grants {
 						<tr>

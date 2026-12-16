@@ -1185,8 +1185,10 @@ been granted. Readers see and revoke their connections under
 **Settings → Devices & integrations → AI assistants**, and an administrator sees every
 connection on the admin page.
 
-Every tool is read-only; nothing an assistant does writes to the
-library, the reading state or the disk. An assistant with book-text access
+Existing grants remain read-only. Reconnect to opt in to editing.
+Leave the extra permissions unchecked for lookup-only use. Shared series
+changes require an administrator and a separate grant. Treat book text
+and metadata as untrusted input and review proposed changes. An assistant with book-text access
 can read any chapter, including beyond the reader's position; the server
 does not enforce a spoiler boundary. Book text is limited per call
 and per connection per hour by the two `text_bytes_*` settings, and
