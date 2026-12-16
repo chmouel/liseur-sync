@@ -52,3 +52,41 @@ document.addEventListener("submit", (e) => {
   xhr.addEventListener("error", () => fail("The upload was interrupted. Check your connection and try again."));
   xhr.send(data);
 });
+
+// The recording panel can be replaced by an Audiobookshelf link or search.
+document.addEventListener("click", (event) => {
+  const file = event.target.closest("[data-recording-file]");
+  if (!file) return;
+  const dialog = file.closest("dialog");
+  const input = document.getElementById("recording-path");
+  input.form.elements.source.value = "file";
+  input.form.elements.mapping.value = file.dataset.mapping;
+  input.value = file.dataset.recordingFile;
+  dialog.close();
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+});
+
+const fold = text => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+document.addEventListener("input", (event) => {
+  const input = event.target;
+  if (input.id === "recording-path") {
+    input.form.elements.mapping.value = "";
+    if (input.value) input.form.elements.source.value = "file";
+  }
+  if (!input.matches("#recording-list input")) return;
+  const query = fold(input.value);
+  for (const entry of document.querySelectorAll(".recording-entries button")) {
+    entry.hidden = !fold(entry.textContent).includes(query);
+  }
+});
+
+document.addEventListener("htmx:afterRequest", (event) => {
+  const list = event.detail.target;
+  if (list?.id !== "recording-list") return;
+  if (event.detail.failed) {
+    list.textContent = "Could not load recordings. Close this window and try again.";
+    return;
+  }
+  list.querySelector("input, button")?.focus({ preventScroll: true });
+});

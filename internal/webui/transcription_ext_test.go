@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -47,7 +48,7 @@ func (s *retryTranscriptStore) SetBookAudiobookTranscript(ctx context.Context, u
 }
 
 func TestGenerateTranscript(t *testing.T) {
-	for _, source := range []string{"local", "stream", "file", "auto", "revoked", "retry"} {
+	for _, source := range []string{"local", "stream", "file", "browse", "auto", "revoked", "retry"} {
 		t.Run(source, func(t *testing.T) {
 			f := newBooksFixture(t)
 			ctx := t.Context()
@@ -157,6 +158,9 @@ func TestGenerateTranscript(t *testing.T) {
 			if err := f.ui.StartTranscription(jobCtx, cache); err != nil {
 				t.Fatal(err)
 			}
+			if source == "browse" {
+				testRecordingBrowser(t, f, id, path, form)
+			}
 			req, _ := http.NewRequest("POST", f.ts.URL+"/ui/books/"+id+"/generate", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.AddCookie(f.cookie)
@@ -199,4 +203,54 @@ func TestGenerateTranscript(t *testing.T) {
 			}
 		})
 	}
+}
+
+func testRecordingBrowser(t *testing.T, f *booksFixture, id, audio string, form url.Values) {
+	t.Helper()
+	root := filepath.Dir(audio)
+	const author = "Zoë & René + 100% #1"
+	const title = `L'été "bleu" ?  (édition 2).M4B`
+	rel := filepath.Join(author, title)
+	if err := os.Mkdir(filepath.Join(root, author), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(audio, filepath.Join(root, rel)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, author, "notes.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(root, filepath.Join(root, author, "link")); err != nil {
+		t.Fatal(err)
+	}
+	endpoint := "/ui/books/" + id + "/recordings?generation="
+	base := endpoint + url.QueryEscape(form.Get("generation"))
+	_, listing := f.get(t, base+"&root=0", f.cookie)
+	if strings.Contains(listing, root) || !strings.Contains(listing, url.QueryEscape(author)) {
+		t.Fatalf("unexpected root listing: %s", listing)
+	}
+	dir := base + "&root=0&dir=" + url.QueryEscape(author)
+	_, listing = f.get(t, dir, f.cookie)
+	if strings.Contains(listing, root) || strings.Contains(listing, "notes.txt") || strings.Contains(listing, ">link<") {
+		t.Fatalf("unrelated entries in %s", listing)
+	}
+	_, tail, ok := strings.Cut(listing, `data-recording-file="`)
+	file, _, _ := strings.Cut(tail, `"`)
+	if !ok || html.UnescapeString(file) != rel || !strings.Contains(listing, `data-mapping="0"`) {
+		t.Fatalf("wrong recording in %s", listing)
+	}
+	for _, invalid := range []string{endpoint + "stale", base + "&root=1", base + "&root=0&dir=.."} {
+		if resp, _ := f.get(t, invalid, f.cookie); resp.StatusCode != 404 {
+			t.Errorf("unexpected access to %q", invalid)
+		}
+	}
+	if _, body := f.get(t, dir+"/link", f.cookie); !strings.Contains(body, "Cannot read this folder") {
+		t.Fatalf("followed directory symlink: %s", body)
+	}
+	if resp, _ := f.get(t, dir, f.login(t, "bob")); resp.StatusCode != 404 {
+		t.Error("other reader could browse recording folders")
+	}
+	form.Set("source", "file")
+	form.Set("mapping", "0")
+	form.Set("path", html.UnescapeString(file))
 }

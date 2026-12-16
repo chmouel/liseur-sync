@@ -1035,8 +1035,12 @@ for example `/media/audio => /audiobooks`. The left side is the folder
 on Audiobookshelf and the right side is its location on Sync.
 
 **Automatic** uses the most specific mapping and falls back to streaming.
-**Local file** takes an absolute path under a mapped folder. Admins can
-also use other paths. **Stream from Audiobookshelf** requires download
+Use **Browse server** to pick an M4B in a mapped folder, or select
+**Local file** and enter its absolute path. Admins can also browse the
+configured folder roots (their library folders if no roots are set)
+or enter another absolute path.
+
+**Stream from Audiobookshelf** requires download
 permission. Sync keeps the API key and streams the audio without saving
 a copy.
 

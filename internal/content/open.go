@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/store"
+	"golang.org/x/sys/unix"
 )
 
 // OpenBook opens a catalog book's file under its folder's root.
@@ -229,4 +230,29 @@ func OpenMappedAudio(root, relative string, size int64) (*os.File, error) {
 		return nil, ErrSourceChanged
 	}
 	return f, nil
+}
+
+// ReadAudioDir lists one directory, opening each component without following links.
+func ReadAudioDir(root, relative string) ([]os.DirEntry, error) {
+	if relative != "" && !SafeRelativePath(relative) {
+		return nil, ErrUnsafePath
+	}
+	const flags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	fd, err := unix.Open(root, flags, 0)
+	if err != nil {
+		return nil, err
+	}
+	if relative != "" {
+		for part := range strings.SplitSeq(relative, "/") {
+			next, err := unix.Openat(fd, part, flags, 0)
+			unix.Close(fd)
+			if err != nil {
+				return nil, err
+			}
+			fd = next
+		}
+	}
+	dir := os.NewFile(uintptr(fd), path.Join(root, relative))
+	defer dir.Close()
+	return dir.ReadDir(-1)
 }

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -164,7 +165,17 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request, a store.
 		return
 	}
 	p.Revision = t.revision()
-	source, path := r.FormValue("source"), strings.TrimSpace(r.FormValue("path"))
+	source, path := r.FormValue("source"), r.FormValue("path")
+	if mapping := r.FormValue("mapping"); p.Provider == "audiobookshelf" && source == "file" && mapping != "" {
+		i, err := strconv.Atoi(mapping)
+		if err != nil || i < 0 || i >= len(s.Cfg.Transcribe.Paths) || !content.SafeRelativePath(path) {
+			http.Error(w, "Invalid recording path", http.StatusBadRequest)
+			return
+		}
+		path = filepath.Join(s.Cfg.Transcribe.Paths[i].To, path)
+	} else {
+		path = strings.TrimSpace(path)
+	}
 	jobs := s.jobs
 	jobs.mu.Lock()
 	if !jobs.views[p.key()].Running {

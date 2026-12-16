@@ -3276,7 +3276,33 @@ details[open] > .audiobook-status-row { margin-bottom: 1rem; }
 .audio-transcript .audiobook-secondary-toggle summary { color: var(--primary); }
 .audio-generation { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: .5rem; }
 .card .audio-generation > label:not(.check) { flex: 1 1 18rem; min-width: 0; margin: 0; gap: .25rem; }
-.audio-generation p { margin: 0; align-self: center; }
+.audio-generation + p { font-size: .82rem; margin: .55rem 0 0; }
+.audio-generation .recording-path {
+	display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+	gap: .25rem .5rem; flex: 2 1 24rem; min-width: 0;
+}
+.recording-path label { grid-column: 1 / -1; margin: 0; }
+.recording-path input { min-width: 0; width: 100%; }
+.recording-path button { display: none; }
+.dialog-supported .recording-path button { display: inline-flex; }
+.recording-path .ui-icon { width: 1rem; height: 1rem; }
+#recording-browser { width: min(40rem, calc(100% - 2rem)); }
+#recording-browser.htmx-request #recording-list { opacity: .6; pointer-events: none; }
+.recording-location { display: flex; gap: .75rem; align-items: center; margin-bottom: .75rem; }
+.recording-location strong, .recording-entries span { overflow-wrap: anywhere; white-space: pre-wrap; }
+.recording-location button { flex: none; }
+#recording-list input { width: 100%; margin-bottom: .5rem; }
+.recording-entries { max-height: 48vh; overflow-y: auto; overscroll-behavior: contain; }
+.recording-entries button:not([hidden]) {
+	width: 100%; text-align: left; justify-content: flex-start; gap: .65rem;
+	border: 0; border-bottom: 1px solid var(--line-soft); padding: .7rem .5rem;
+}
+.recording-entries button[hidden], .recording-entries:has(button:not([hidden])) p { display: none; }
+.recording-entries .ui-icon { flex: none; color: var(--primary); }
+@container (max-width: 32rem) {
+	.audio-generation .recording-path { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+	.audio-generation > button { width: 100%; }
+}
 .abs-offset-preview output {
 	color: var(--primary);
 	font-weight: 600;
