@@ -16,11 +16,16 @@
   const sections = document.getElementById('sections');
   if (sections && 'popover' in sections) {
     const narrow = window.matchMedia('(max-width: 60em)');
+    const phone = window.matchMedia('(max-width: 38em)');
+    const account = document.querySelector('.account');
+    const logout = account.querySelector('.logout');
     function layoutSections() {
       sections.toggleAttribute('popover', narrow.matches);
+      (phone.matches ? sections : account).append(logout);
     }
     layoutSections();
     narrow.addEventListener('change', layoutSections);
+    phone.addEventListener('change', layoutSections);
   }
 
   // Native dialogs provide focus trapping and Escape handling without

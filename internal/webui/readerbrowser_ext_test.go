@@ -1212,11 +1212,24 @@ func TestLibraryRefreshInARealBrowser(t *testing.T) {
 
 	parallelBrowser(t)
 	f := newBooksFixture(t)
-	f.addBook(t, "refreshed-novel", browserTestEPUB(t))
+	bookID := f.addBook(t, "refreshed-novel", browserTestEPUB(t))
+	seedAudiobook(t, f, bookID, true)
+	extra := store.Folder{
+		ID: "other", Name: "Other books in a folder with a long name",
+		RootPath: t.TempDir(), Kind: store.FolderPlain, CreatedAt: time.Now().UTC(),
+	}
+	if err := f.st.CreateFolder(t.Context(), extra); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.AssignUserFolder(t.Context(), "u1", extra.ID); err != nil {
+		t.Fatal(err)
+	}
 
 	ts := httptest.NewUnstartedServer(nil)
 	wholeServer(t, f, ts, "")
 	cookie := f.loginTo(t, ts, "alice")
+	seedPosition(t, ts.URL, cookie, bookID, "00000000-0000-4000-8000-00000000ab54", .5,
+		map[string]any{"href": "OEBPS/chapter1.xhtml", "locations": map[string]any{"totalProgression": .5}})
 
 	cmd := exec.Command(node, filepath.Join("testdata", "librarybrowser.mjs"))
 	cmd.Env = append(os.Environ(),

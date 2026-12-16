@@ -63,7 +63,7 @@ templ layout(title string, prefix string, u userCtx, csrf string, body templ.Com
 						<div class="account">
 							@themeToggle(prefix, csrf, u)
 							<span class="who"><span class="account-avatar" aria-hidden="true">@uiIcon("Account")</span>{ u.User.Name }</span>
-							<form method="post" action={ prefix + "logout" }>
+							<form class="logout" method="post" action={ prefix + "logout" }>
 								<input type="hidden" name="csrf" value={ csrf }/>
 								<button class="link" type="submit">Log out</button>
 							</form>
@@ -146,6 +146,10 @@ templ uiIcon(name string) {
 		switch name {
 			case "Menu":
 				<path d="M3 5h18M3 12h18M3 19h18"/>
+			case "ChevronDown":
+				<path d="m6 9 6 6 6-6"/>
+			case "Search":
+				<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>
 			case "Insights":
 				<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>
 			case "Audiobookshelf":

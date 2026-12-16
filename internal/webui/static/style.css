@@ -998,6 +998,8 @@ a.chip:hover { background: var(--primary); border-color: var(--primary); color: 
 .librarynote p { margin: 0; }
 
 .shelfbar { margin: 0 0 1.5rem; }
+.shelfbar > .ui-icon, .shelf-trigger { display: none; }
+.shelfpanel:not([popover]) { display: contents; }
 .iconbtn {
 	display: inline-grid; place-items: center; width: 2rem; height: 2rem;
 	color: var(--muted); text-decoration: none; border-radius: var(--radius-sm);
@@ -1431,8 +1433,9 @@ button.linkish:hover, button.linkish:focus-visible {
 .description p + p { margin-top: .75rem; }
 
 @media (max-width: 38em) {
-	.libraryhead { margin-bottom: 1rem; }
-	.librarycontrols { flex-basis: 100%; justify-content: flex-start; }
+	.libraryhead { margin-bottom: .65rem; gap: .5rem; }
+	.librarycontrols { flex: none; gap: 0; margin-right: -.55rem; }
+	.librarycontrols:has(#shelf-options) { flex-basis: 100%; justify-content: flex-start; gap: .4rem; margin-right: 0; }
 	.librarycontrols .searchform { flex: 1 1 100%; margin: 0 0 .2rem; }
 	.card .searchform input[type="search"] { width: 100%; }
 	.librarycontrols .upload-btn { margin-left: 0; }
@@ -1441,6 +1444,68 @@ button.linkish:hover, button.linkish:focus-visible {
 	.shelftabs { flex-direction: column; align-items: stretch; min-width: 0; }
 	.shelfextras { gap: 0 1rem; justify-content: space-between; }
 	.browselinks { flex-wrap: wrap; }
+	.rail .browselinks, .rail .logout {
+		border-top: 1px solid var(--line); padding-top: .35rem; margin-top: .35rem;
+	}
+	.rail .browselinks { align-items: stretch; gap: 0; }
+	.rail .browselinks span { padding: .3rem .65rem; font-size: .8rem; }
+	.rail .browselinks a { padding-inline: .65rem; font-size: .875rem; }
+	.rail .logout button { padding: .35rem .65rem; min-height: 44px; width: 100%; justify-content: flex-start; }
+
+	main:has(.libraryhead) {
+		padding-top: .65rem;
+		padding-left: max(1rem, env(safe-area-inset-left, 0px));
+		padding-right: max(1rem, env(safe-area-inset-right, 0px));
+	}
+	.libraryhead:not(:has(#shelf-options)) { flex-wrap: nowrap; }
+	.libraryhead-row { min-width: 0; align-items: center; gap: .6rem; flex-wrap: nowrap; }
+	.libraryhead h1 { flex: none; font-size: 1.6rem; }
+	.folderpick, .folderselect-wrap, .folderselect-wrap select { min-width: 0; }
+	.folderselect-wrap { max-width: 100%; }
+	.folderselect-wrap select { field-sizing: content; padding-right: .25rem; min-height: 44px; text-overflow: ellipsis; }
+	.librarycontrols .upload-btn, .librarycontrols .refreshbtn:not([hidden]) {
+		display: inline-flex; align-items: center; justify-content: center;
+		width: 44px; height: 44px; padding: 0; background: none; border: 0;
+	}
+	.librarycontrols .upload-btn span:last-child { display: none; }
+	.librarycontrols .upload-btn .ui-icon, .librarycontrols .refreshbtn .ui-icon { width: 1.25rem; height: 1.25rem; }
+	.shelfbar { margin-bottom: 1rem; position: relative; }
+	.shelfbar > .searchform input {
+		width: 100%; min-height: 46px; padding: .5rem .5rem .5rem 2.45rem; font-size: 1rem;
+	}
+	.shelfbar > .searchform input::placeholder { font-size: .875rem; }
+	.shelfbar > .searchform + .ui-icon {
+		display: block; position: absolute; left: .7rem; top: 13px; color: var(--muted); pointer-events: none;
+	}
+	.shelftabs:has([popover]) { flex-direction: row; align-items: center; gap: .25rem; padding: .25rem 0; }
+	.shelfextras:empty { display: none; }
+	:is(.shelftabs, .heroactions):has(> [popover]) > .shelf-trigger {
+		display: inline-flex; min-width: 44px; min-height: 44px; padding: 0; background: none; border: 0;
+	}
+	.shelf-trigger[popovertarget="shelf-filters"] { color: var(--primary); }
+	.shelf-trigger .ui-icon { width: 1.1rem; height: 1.1rem; }
+	.shelfpanel[popover], .tabs[popover] {
+		width: min(20rem, 92vw); max-height: 80dvh; overflow-y: auto; overscroll-behavior: contain;
+		background: var(--surface); color: var(--ink); padding: .5rem;
+		border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+	}
+	.shelfpanel::backdrop, .tabs::backdrop { background: rgb(0 0 0 / .25); }
+	.tabs[popover]:not(:popover-open) { display: none; }
+	.tabs:popover-open, #resume-links:popover-open { display: flex; flex-flow: column nowrap; gap: 0; }
+	.tabs[popover] a, .resume #resume-links[popover] a {
+		display: flex; align-items: center; padding: .5rem .75rem; min-height: 44px;
+		color: var(--ink); border: 0; margin: 0; border-radius: var(--radius-sm);
+	}
+	.resume #resume-links[popover] a { justify-content: flex-start; font-weight: 400; background: none; }
+	.tabs[popover] a.on { color: var(--primary); background: var(--surface-2); }
+	#shelf-options:popover-open {
+		display: grid; grid-template-columns: 1fr 44px; gap: .75rem; padding: 1rem;
+	}
+	#shelf-options[popover] select, #shelf-options[popover] .sortdir { width: 100%; min-height: 44px; }
+	#shelf-options[popover] .sortdir { border: 1px solid var(--line); font-size: 1.2rem; }
+	#shelf-options[popover] .viewtoggle, #shelf-options[popover] .groupseries { grid-column: 1 / -1; }
+	#shelf-options[popover] button, #shelf-options[popover] .check { flex: 1; min-height: 44px; }
+	.libraryshelf .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 1rem; }
 	.hero { display: block; padding: 1rem; }
 	.hero .art { width: min(9rem, 100%); margin: 0 auto 1.25rem; }
 }
@@ -2263,16 +2328,18 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 
 @media (max-width: 38em) {
 	.resume {
-		display: grid; grid-template-columns: min(26vw, 7rem) minmax(0, 1fr);
-		gap: .15rem .85rem; padding: .9rem;
+		display: grid; grid-template-columns: min(29%, 7rem) minmax(0, 1fr);
+		gap: .8rem; padding: .8rem; margin-bottom: 1.1rem;
 	}
-	.resume .art { grid-row: 1 / 5; width: 100%; }
-	.resume .herotext { display: contents; }
-	.resume h2 { font-size: 1.25rem; }
+	.resume .art { width: 100%; }
+	.resume .herolabel, .resume .last-read-label { display: none; }
+	.resume h2 { font-size: 1.2rem; }
+	.resume .herotrack { gap: .4rem; }
 	.resume .bar { flex: 1; }
-	.resume .herotrack .muted { flex-basis: 100%; white-space: normal; }
-	.resume .heroactions { grid-column: 1 / -1; gap: .5rem 1rem; }
-	.resume .heroactions .btn { flex: 1 1 100%; min-height: 2.75rem; }
+	.resume .pct + .muted::before { content: "· "; }
+	.resume .heroactions { gap: .4rem; }
+	.resume .heroactions > .btn { flex: 1; min-height: 44px; padding-inline: .25rem; }
+	.resume .shelf-trigger { font-size: 1.35rem; }
 }
 
 /* A text tile's link fills the tile, so the whole of it opens the work. */
@@ -2986,7 +3053,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	.spanpick select,
 	.reading-status-picker .btn { min-height: 44px; padding-block: .5rem; }
 	.iconbtn { width: 44px; height: 44px; }
-	.librarycontrols .refreshbtn {
+	.librarycontrols .refreshbtn:not([hidden]) {
 		display: inline-flex; align-items: center; justify-content: center;
 		width: 44px; height: 44px; padding: 0;
 	}

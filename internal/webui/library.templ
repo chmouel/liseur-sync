@@ -52,12 +52,15 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 			if v.Selected != "" {
 				@searchForm(prefix, SearchView{FolderID: v.Selected}, false)
 			}
-			@sortPicker(prefix, v)
-			@viewToggle(prefix, csrf, v.Back, v.View)
+			<div id="shelf-options" class="shelfpanel">
+				@sortPicker(prefix, v)
+				@viewToggle(prefix, csrf, v.Back, v.View)
+			</div>
 			if v.CanUpload {
 				<button
 					type="button"
 					class="btn upload-btn"
+					aria-label="Upload"
 					data-dialog-open="upload-dialog"
 					aria-controls="upload-dialog"
 				>
@@ -106,12 +109,21 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 	if v.Hero != nil {
 		@heroCard(prefix, *v.Hero)
 	}
-	// The tabs over the shelf say what to show; search and ordering sit in
-	// the header. The status filters are links, so a filtered shelf is
-	// still a URL somebody can send.
 	<div class="shelfbar">
+		if v.Selected != "" {
+			@uiIcon("Search")
+		}
 		<div class="shelftabs">
-			<nav class="tabs" aria-label="Filter">
+			<button class="shelf-trigger" type="button" popovertarget="shelf-filters">
+				<span class="visually-hidden">Filter by </span>
+				for _, c := range v.Chips {
+					if c.Active {
+						{ c.Label }
+					}
+				}
+				@uiIcon("ChevronDown")
+			</button>
+			<nav class="tabs" id="shelf-filters" aria-label="Filter">
 				for _, c := range v.Chips {
 					if c.Active {
 						<a class="on" href={ prefix + c.URL } aria-current="true">{ c.Label }</a>
@@ -120,6 +132,10 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 					}
 				}
 			</nav>
+			<button class="shelf-trigger" type="button" popovertarget="shelf-options">
+				@uiIcon("Settings")
+				Sort &amp; view
+			</button>
 			<div class="shelfextras">
 				<nav class="browselinks" aria-label="Browse the library">
 					<span class="muted">Browse</span>
@@ -261,20 +277,23 @@ templ heroCard(prefix string, row LibraryRow) {
 						<span class="pct">{ pctProgression(*row.Progression) }</span>
 					}
 					if row.LastActive != "" {
-						<span class="muted">{ "Last read " + row.LastActive }</span>
+						<span class="muted"><span class="last-read-label">Last read </span>{ row.LastActive }</span>
 					}
 				</div>
 			}
-			<p class="heroactions">
+			<div class="heroactions">
 				<a class="btn primary" href={ row.href(prefix) }>Resume reading</a>
-				if row.HasAudio {
-					<a class="btn" href={ prefix + "books/" + row.BookID + "#listen" }>Listen</a>
-				}
-				if row.WorkID != "" {
-					<a class="quiet" href={ prefix + "works/" + row.WorkID }>Reading log</a>
-				}
-				<a class="quiet" href={ prefix + "books/" + row.BookID }>Book details</a>
-			</p>
+				<button class="shelf-trigger" type="button" popovertarget="resume-links" aria-label="More book actions">⋯</button>
+				<div id="resume-links" class="shelfpanel">
+					if row.HasAudio {
+						<a class="btn" href={ prefix + "books/" + row.BookID + "#listen" }>Listen</a>
+					}
+					if row.WorkID != "" {
+						<a class="quiet" href={ prefix + "works/" + row.WorkID }>Reading log</a>
+					}
+					<a class="quiet" href={ prefix + "books/" + row.BookID }>Book details</a>
+				</div>
+			</div>
 		</div>
 	</section>
 }

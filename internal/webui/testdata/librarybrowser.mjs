@@ -167,22 +167,49 @@ await S('Emulation.setTouchEmulationEnabled', { enabled: true });
 await S('Emulation.setDeviceMetricsOverride', {
   width: 320, height: 800, deviceScaleFactor: 1, mobile: true,
 });
+await waitFor(`!!document.querySelector('.shelfbar .searchform')`, 'mobile shelf controls');
 const checkWidth = async (view) => {
   const width = await evalIn('document.documentElement.scrollWidth');
   check(width <= 320, view + ' widened a 320px page to ' + width + 'px');
 };
 await checkWidth('Library grid');
+check(await evalIn(`document.querySelector('.libraryhead h1').offsetHeight <= 44 &&
+  document.querySelector('.resume').getBoundingClientRect().bottom <=
+    document.querySelector('.searchform').getBoundingClientRect().top &&
+  document.querySelector('.bookcard').getBoundingClientRect().top < innerHeight`),
+  'mobile library should keep its heading on one line and show covers below resume and search');
+await evalIn(`document.querySelector('[popovertarget="resume-links"]').click()`);
+check(await evalIn(`document.querySelector('#resume-links a[href$="#listen"]').offsetHeight >= 44`),
+  'Listen should open from the resume card with a touch target');
+await evalIn(`document.querySelector('#resume-links').hidePopover();
+  document.querySelector('[data-refresh]').focus();
+  document.querySelector('[data-refresh]').dataset.before = 'yes';
+  document.querySelector('[data-refresh]').click()`);
+await waitFor(`!!document.querySelector('.shelfbar .searchform') &&
+  document.activeElement.matches('[data-refresh]:not([data-before])')`,
+  'the mobile toolbar to survive refresh with focus on the new refresh button');
 check(await evalIn(`document.querySelector('main').getBoundingClientRect().top <= 56 &&
   document.querySelector('.section-toggle').offsetHeight >= 44`),
   'mobile navigation should fit in one row with a visible Menu button');
 await evalIn(`document.querySelector('.section-toggle').click()`);
 check(await evalIn(`document.querySelector('.rail [aria-current="page"]').offsetHeight >= 44`),
   'Menu should reveal the current section with a touch target');
+check(await evalIn(`document.querySelectorAll('.rail .browselinks a').length === 3 &&
+  document.querySelector('.rail .logout button').offsetHeight >= 44`),
+  'Menu should include browsing links and logout after refresh');
 await checkWidth('Open navigation');
 await S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 await S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
 check(await evalIn(`!document.querySelector('.rail').offsetHeight`),
   'Escape should dismiss the navigation');
+await evalIn(`document.querySelector('[popovertarget="shelf-filters"]').click()`);
+check(await evalIn(`document.querySelector('#shelf-filters [aria-current]').offsetHeight >= 44`),
+  'the active filter should be available in the shelf picker');
+await evalIn(`document.querySelector('[popovertarget="shelf-options"]').click()`);
+check(await evalIn(`document.querySelector('#sort-pick').offsetHeight >= 44 &&
+  document.querySelector('.groupseries').offsetHeight >= 44 &&
+  document.querySelector('.viewtoggle button[value="list"]').offsetHeight >= 44`),
+  'Sort & view should expose sorting, grouping and view selection');
 await evalIn(`document.querySelector('.viewtoggle button[value="list"]').click()`);
 await waitFor(`document.querySelector('.libraryshelf table') && document.readyState === 'complete'`,
   'the library list');
