@@ -3260,11 +3260,20 @@ details[open] > .audiobook-status-row { margin-bottom: 1rem; }
 .transcription-progress strong { color: var(--primary); }
 .transcription-progress progress { grid-column: 1 / -1; }
 .transcript-row .uploadstatus:empty { display: none; }
-.audio-transcript .audiobook-secondary-toggle { margin: .45rem 0 0 2.9rem; }
-.audio-transcript .audiobook-secondary-toggle summary { color: var(--primary); }
+.transcript-actions { flex: 1 1 auto; justify-content: flex-end; align-items: end; min-width: 0; }
+.transcript-actions .audio-generation { margin: 0; min-width: 0; justify-content: flex-end; }
+.transcript-actions .transcription-job { flex: 1; }
+.bookmenu .transcript-menu { width: min(25rem, 80vw); padding: 1rem; }
+.transcript-row .transcript-menu .audiobook-upload {
+	display: grid;
+	flex: none;
+	grid-template-columns: minmax(0, 1fr);
+	gap: .6rem;
+}
+.transcript-menu .transcript-formats { grid-row: 2; }
 .audio-generation { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; margin-top: .5rem; }
-.card .audio-generation > label:not(.check) { flex: 1 1 18rem; min-width: 0; margin: 0; gap: .25rem; }
-.audio-generation + p { font-size: .82rem; margin: .55rem 0 0; }
+.card .audio-generation > label:not(.check) { flex: 1 1 13rem; min-width: 0; margin: 0; gap: .25rem; }
+.audio-generation:has(option[value="file"]:not(:checked)) .recording-path { display: none; }
 .audio-generation .recording-path {
 	display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
 	gap: .25rem .5rem; flex: 2 1 24rem; min-width: 0;

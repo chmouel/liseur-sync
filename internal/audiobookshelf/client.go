@@ -511,6 +511,8 @@ func firstLine(s string) string {
 }
 
 type AudioFile struct {
+	Index    int    `json:"index,omitempty"`
+	Exclude  bool   `json:"exclude,omitempty"`
 	Ino      string `json:"ino"`
 	Metadata struct {
 		Path  string  `json:"path"`

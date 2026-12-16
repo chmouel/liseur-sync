@@ -12,7 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/store"
 	"github.com/chmouel/liseur-sync/internal/transcribe"
 )
 
@@ -180,5 +182,69 @@ func TestCancelTranscriptSurvivesRestart(t *testing.T) {
 	}
 	if v := s.generation("u1", p.Book, p.Provider); v.Running || v.Message != "Transcription cancelled." {
 		t.Fatal(v)
+	}
+}
+
+func TestTranscriptActions(t *testing.T) {
+	for _, provider := range []string{"local", "audiobookshelf"} {
+		var out strings.Builder
+		if err := transcriptPanel("/ui/", "csrf", "book", provider, "generation", 0, true, generationView{Enabled: true}).Render(t.Context(), &out); err != nil {
+			t.Fatal(err)
+		}
+		generation, menu, ok := strings.Cut(out.String(), `<details class="bookmenu">`)
+		if !ok || !strings.Contains(generation, `class="btn primary" type="submit">Generate transcript`) || strings.Contains(generation, "<details") || !strings.Contains(menu, `aria-label="More transcript actions"`) || !strings.Contains(menu, `data-transcript-upload="`+provider+`"`) {
+			t.Fatalf("expected visible generation and upload in the menu: %s", out.String())
+		}
+	}
+}
+
+func TestManualRecordingFolder(t *testing.T) {
+	root := t.TempDir()
+	mount := filepath.Join(t.TempDir(), "shared")
+	if err := os.Symlink(root, mount); err != nil {
+		t.Fatal(err)
+	}
+	s := Server{Cfg: config.Default()}
+	target := transcriptTarget{remote: &store.AudiobookLink{}, admin: true}
+	for _, disc := range []string{"CD1", "CD2"} {
+		if err := os.Mkdir(filepath.Join(root, disc), 0700); err != nil {
+			t.Fatal(err)
+		}
+		name := filepath.Join(disc, "01.mp3")
+		if err := os.WriteFile(filepath.Join(root, name), []byte(disc), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var file audiobookshelf.AudioFile
+		file.Metadata.Path = filepath.Join("/abs/book", name)
+		file.Metadata.Size = 3
+		target.item.AudioFiles = append(target.item.AudioFiles, file)
+	}
+	files := target.item.AudioFiles
+	if !matchesTrackFolder(mount, "", files) {
+		t.Fatal("matching multi-disc folder hidden")
+	}
+	tracks, err := s.recording(target, "file", mount)
+	if err != nil || len(tracks) != 2 || tracks[0].Path != filepath.Join(mount, "CD1/01.mp3") || tracks[1].Path != filepath.Join(mount, "CD2/01.mp3") {
+		t.Fatalf("wrong disc paths: %v, %v", tracks, err)
+	}
+	files[1].Metadata.Size = 4
+	if matchesTrackFolder(root, "", files) {
+		t.Fatal("offered folder with wrong track size")
+	}
+	files[1].Metadata.Path = "/abs/book/CD2/01.m4a"
+	if trackPaths(files) != nil {
+		t.Fatal("accepted mixed unsupported tracks")
+	}
+	target.item.AudioFiles = files[:1]
+	files[0].Metadata.Path = "/abs/book/a.m4b"
+	if err := os.WriteFile(filepath.Join(root, "a.m4b"), []byte("abc"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.recording(target, "file", mount+"//a.m4b"); err != nil {
+		t.Fatal(err)
+	}
+	target.admin = false
+	if _, err := s.recording(target, "file", mount+"/a.m4b"); err == nil {
+		t.Fatal("opened an unmapped file for a reader")
 	}
 }

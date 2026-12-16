@@ -225,3 +225,27 @@ func TestPlainAudiobookReconcileCueAndAutoAlign(t *testing.T) {
 		t.Fatalf("expected mapping key to update after EPUB read recovery, got %+v (old key %q)", linkRecovered, link.MappingKey)
 	}
 }
+
+func TestOpenMappedAudioTracks(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "book"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "book/part.MP3"), []byte("audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{"alias": "book", "link.mp3": "book/part.MP3"} {
+		if err := os.Symlink(target, filepath.Join(root, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"alias/part.MP3", "link.mp3", "book/../book/part.MP3"} {
+		if f, err := OpenMappedAudio(root, path, 5); err == nil {
+			f.Close()
+			t.Errorf("opened unsafe path %q", path)
+		}
+	}
+	if _, err := OpenMappedAudio(root, "book/part.MP3", 9); err != ErrSourceChanged {
+		t.Fatalf("unexpected size check: %v", err)
+	}
+}

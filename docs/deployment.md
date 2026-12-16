@@ -992,14 +992,19 @@ links; already imported history stays.
 ## Audiobook transcripts
 
 On the book page, pair a local M4B or link an Audiobookshelf recording.
-Choose **Generate transcript** to align the EPUB with a single M4B.
+Choose **Generate transcript** to align the EPUB with the recording.
+Audiobookshelf links support a single M4B or up to 1,000 MP3, OGG or Opus
+tracks. Sync skips excluded tracks and sends the rest in Audiobookshelf
+playback order. Split recordings need a Transcribe server that lists
+`tracks` in its `/healthz` response.
 You can close the page while it runs. Return to the book to pause, resume
 or cancel the job. If it fails, choose **Retry** before the deadline shown
 to continue from the last saved point. Transcribe keeps paused and failed
 jobs for 24 hours. Cancelling discards the job and leaves the originals intact.
 
-To use an existing transcript,
-choose **Upload transcript** and select a `.transcribe` file or its
+To use an existing transcript, open **⋯** next to **Generate transcript**.
+The upload form appears directly when generation is unavailable.
+Choose **Upload transcript** to send a `.transcribe` file or its
 Zstandard-compressed `.zst` version. The 128 MiB limit applies before
 and after decompression.
 
@@ -1040,8 +1045,11 @@ for example `/media/audio => /audiobooks`. The left side is the folder
 on Audiobookshelf and the right side is its location on Sync.
 
 **Automatic** uses the most specific mapping and falls back to streaming.
-Use **Browse server** to pick an M4B in a mapped folder, or select
-**Local file** and enter its absolute path. Admins can also browse the
+To choose a recording yourself, select **Local file or folder**. Enter
+an absolute path or choose **Browse server**. For a split recording,
+open the folder containing the tracks and choose **Use this folder**.
+Keep the same filenames, sizes and disc subfolders as in Audiobookshelf.
+Sync ignores other files. For an M4B, select the file itself. Admins can also browse the
 configured folder roots (their library folders if no roots are set)
 or enter another absolute path.
 

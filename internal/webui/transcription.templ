@@ -46,59 +46,51 @@ templ generateTranscript(prefix, csrf, book, provider, generation string, passag
 	if v.Running {
 		@generationStatus(prefix, csrf, book, provider, v)
 	} else {
-		if v.Message != "" {
-			<p role="status">{ v.Message }</p>
-		}
-		if v.Enabled {
-			<details class="audiobook-secondary-toggle">
-				<summary>Generate a transcript</summary>
-				<form class="audio-generation" method="post" action={ prefix + "books/" + book + "/generate" }>
-					<input type="hidden" name="csrf" value={ csrf }/>
-					<input type="hidden" name="provider" value={ provider }/>
-					<input type="hidden" name="generation" value={ generation }/>
-					if provider == "audiobookshelf" {
-						<label>Recording source
-							<select name="source">
-								<option value="auto">Automatic (shared file or stream)</option>
-								<option value="file">Local file</option>
-								<option value="stream">Stream from Audiobookshelf</option>
-							</select>
-						</label>
-						<input type="hidden" name="mapping"/>
-						<div class="recording-path">
-							<label for="recording-path">Path for local file</label>
-							<input id="recording-path" type="text" name="path" placeholder="/audiobooks/Book.m4b"/>
-							<button
-								type="button"
-								class="btn"
-								data-dialog-open="recording-browser"
-								aria-haspopup="dialog"
-								hx-get={ prefix + "books/" + book + "/recordings?generation=" + url.QueryEscape(generation) }
-								hx-params="none"
-								hx-target="#recording-list"
-								hx-sync="#recording-browser:replace"
-							>@uiIcon("Folders") Browse server</button>
-						</div>
-					}
-					if passages > 0 {
-						<button class="btn" type="submit">Generate replacement transcript</button>
-					} else {
-						<button class="btn" type="submit">Generate transcript</button>
-					}
-				</form>
-				<p class="muted">Liseur Transcribe reads the full EPUB and M4B.</p>
-				if provider == "audiobookshelf" {
-					<dialog id="recording-browser" class="folder-dialog" aria-labelledby="recording-browser-title" hx-target="#recording-list" hx-sync="this:replace">
-						<div class="dialog-head">
-							<h2 id="recording-browser-title">Choose an M4B on the server</h2>
-							<form method="dialog">
-								<button type="submit" class="dialog-close" aria-label="Close">✕</button>
-							</form>
-						</div>
-						<div id="recording-list" aria-live="polite">Loading folders…</div>
-					</dialog>
-				}
-			</details>
+		<form class="audio-generation" method="post" action={ prefix + "books/" + book + "/generate" }>
+			<input type="hidden" name="csrf" value={ csrf }/>
+			<input type="hidden" name="provider" value={ provider }/>
+			<input type="hidden" name="generation" value={ generation }/>
+			if provider == "audiobookshelf" {
+				<label>
+					Recording source
+					<select name="source">
+						<option value="auto">Automatic</option>
+						<option value="file">Local file or folder</option>
+						<option value="stream">Stream from Audiobookshelf</option>
+					</select>
+				</label>
+				<input type="hidden" name="mapping"/>
+				<div class="recording-path">
+					<label for="recording-path">M4B file or track folder</label>
+					<input id="recording-path" type="text" name="path" placeholder="/audiobooks/Book"/>
+					<button
+						type="button"
+						class="btn"
+						data-dialog-open="recording-browser"
+						aria-haspopup="dialog"
+						hx-get={ prefix + "books/" + book + "/recordings?generation=" + url.QueryEscape(generation) }
+						hx-params="none"
+						hx-target="#recording-list"
+						hx-sync="#recording-browser:replace"
+					>@uiIcon("Folders") Browse server</button>
+				</div>
+			}
+			if passages > 0 {
+				<button class="btn primary" type="submit">Generate replacement transcript</button>
+			} else {
+				<button class="btn primary" type="submit">Generate transcript</button>
+			}
+		</form>
+		if provider == "audiobookshelf" {
+			<dialog id="recording-browser" class="folder-dialog" aria-labelledby="recording-browser-title" hx-target="#recording-list" hx-sync="this:replace">
+				<div class="dialog-head">
+					<h2 id="recording-browser-title">Choose an M4B or track folder</h2>
+					<form method="dialog">
+						<button type="submit" class="dialog-close" aria-label="Close">✕</button>
+					</form>
+				</div>
+				<div id="recording-list" aria-live="polite">Loading folders…</div>
+			</dialog>
 		}
 	}
 }
@@ -113,7 +105,7 @@ templ recordingFiles(v recordingListing) {
 	if v.Problem != "" {
 		<p class="muted">{ v.Problem }</p>
 	} else if len(v.Entries) == 0 {
-		<p class="muted">No folders or M4B files here.</p>
+		<p class="muted">No matching recording or subfolders here.</p>
 	} else {
 		<input type="search" aria-label="Filter this folder" placeholder="Filter this folder"/>
 		<div class="recording-entries">

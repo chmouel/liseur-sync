@@ -222,3 +222,87 @@ func (s Server) Delete(ctx context.Context, id string) error {
 	}
 	return body.Close()
 }
+
+const MaxTracks = 1000
+
+// Track opens one file at a time, even when streaming a whole book from Audiobookshelf.
+// Path is set only for files verified on a local mount.
+type Track struct {
+	Path string
+	Ext  string
+	Open func(context.Context) (io.ReadCloser, error)
+}
+
+func (s Server) SubmitTracks(ctx context.Context, book *os.File, tracks []Track) (Job, error) {
+	if !slices.Contains(s.Health.Transfers, "tracks") {
+		return Job{}, errors.New("update Liseur Transcribe to generate transcripts from audio tracks")
+	}
+	if len(tracks) == 0 || len(tracks) > MaxTracks {
+		return Job{}, errors.New("expected between 1 and 1000 audio tracks")
+	}
+	if s.Socket != "" && filepath.IsAbs(book.Name()) {
+		var paths []string
+		for _, track := range tracks {
+			if !filepath.IsAbs(track.Path) {
+				break
+			}
+			paths = append(paths, track.Path)
+		}
+		if len(paths) == len(tracks) {
+			data, _ := json.Marshal(map[string]any{"epub": book.Name(), "tracks": paths})
+			j, code, err := submit(ctx, s.Socket, "http://localhost/jobs/local", bytes.NewReader(data), "application/json")
+			if code != 422 {
+				return j, err
+			}
+		}
+	}
+
+	uploadCtx, cancel := context.WithCancel(ctx)
+	reader, writer := io.Pipe()
+	mw := multipart.NewWriter(writer)
+	done := make(chan error, 1)
+	go func() {
+		err := writeTracks(uploadCtx, mw, book, tracks)
+		_ = writer.CloseWithError(err)
+		done <- err
+	}()
+	j, _, err := submit(ctx, "", s.URL+"/jobs", reader, mw.FormDataContentType())
+	_ = reader.Close()
+	cancel()
+	if writeErr := <-done; writeErr != nil && (err == nil || errors.Is(err, ErrUnavailable) && !errors.Is(writeErr, io.ErrClosedPipe)) {
+		return Job{}, writeErr
+	}
+	return j, err
+}
+
+func writeTracks(ctx context.Context, mw *multipart.Writer, book io.Reader, tracks []Track) error {
+	part, err := mw.CreateFormFile("epub", "book.epub")
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(part, book); err != nil {
+		if errors.Is(err, io.ErrClosedPipe) {
+			return err
+		}
+		return errors.New("cannot send the EPUB")
+	}
+	for i, track := range tracks {
+		part, err := mw.CreateFormFile("tracks", fmt.Sprintf("%04d%s", i, track.Ext))
+		if err != nil {
+			return err
+		}
+		f, err := track.Open(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(part, f)
+		f.Close()
+		if err != nil {
+			if errors.Is(err, io.ErrClosedPipe) {
+				return err
+			}
+			return fmt.Errorf("cannot transfer audio track %d", i+1)
+		}
+	}
+	return mw.Close()
+}

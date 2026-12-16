@@ -676,7 +676,10 @@ page. Changes take effect on restart
 
 Readers can upload a liseur-transcribe v1 file or start a job from the
 book page. Sync sends paths over a Unix socket only when its `/healthz`
-instance ID matches the HTTP server’s. Otherwise it streams both files.
+instance ID matches the HTTP server’s. Otherwise it streams the files.
+For a split Audiobookshelf recording, Sync sends an ordered list of
+playable tracks, either as paths or as individual multipart fields.
+Transcribe returns one timeline for the whole recording.
 
 Sync caches job IDs so it can resume polling after a restart. Before
 import it rechecks the recording and the reader’s access. A temporary

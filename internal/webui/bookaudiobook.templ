@@ -134,7 +134,36 @@ templ transcriptStatus(passages int) {
 
 templ transcriptPanel(prefix, csrf, bookID, provider, generation string, passages int, canUpload bool, job generationView) {
 	<section class="audio-transcript" aria-label="Transcript">
-		if passages > 0 && canUpload {
+		if canUpload && job.Enabled {
+			<div class="transcript-row">
+				<div class="audio-setting">
+					@uiIcon("Pages")
+					<div>
+						if passages > 0 {
+							@transcriptStatus(passages)
+						} else {
+							<strong>Transcript</strong>
+						}
+						if provider == "local" {
+							<p class="muted">Liseur Transcribe generates shared timings for everyone with access to this audiobook.</p>
+						} else if job.Tracks > 1 {
+							<p class="muted">Liseur Transcribe uses { strconv.Itoa(job.Tracks) } tracks in Audiobookshelf order.</p>
+						} else {
+							<p class="muted">Liseur Transcribe aligns the EPUB with your Audiobookshelf recording.</p>
+						}
+					</div>
+				</div>
+				<div class="audiobook-status-actions transcript-actions">
+					@generateTranscript(prefix, csrf, bookID, provider, generation, passages, job)
+					<details class="bookmenu">
+						<summary aria-label="More transcript actions" title="More transcript actions"><span aria-hidden="true">⋯</span></summary>
+						<div class="menu transcript-menu">
+							@transcriptUpload(prefix, csrf, bookID, provider, generation)
+						</div>
+					</details>
+				</div>
+			</div>
+		} else if passages > 0 && canUpload {
 			<details>
 				<summary class="audiobook-status-row">
 					@transcriptStatus(passages)
@@ -149,8 +178,8 @@ templ transcriptPanel(prefix, csrf, bookID, provider, generation string, passage
 		} else {
 			<span class="muted">No transcript attached</span>
 		}
-		if canUpload {
-			@generateTranscript(prefix, csrf, bookID, provider, generation, passages, job)
+		if canUpload && !job.Running && job.Message != "" {
+			<p role="status">{ job.Message }</p>
 		}
 	</section>
 }
@@ -171,14 +200,18 @@ templ transcriptForm(prefix, csrf, bookID, provider, generation string, passages
 				}
 			</div>
 		</div>
-		<form class="upload audiobook-upload" method="post" enctype="multipart/form-data" action={ prefix + "books/" + bookID + "/transcript?provider=" + provider + "&generation=" + generation + "&csrf=" + csrf } data-transcript-upload={ provider }>
-			<input id={ "transcript-" + provider } type="file" name="file" accept=".transcribe,.zst" aria-describedby={ "formats-" + provider } required/>
-			<button class="btn primary" type="submit">@uiIcon("Upload") Upload transcript</button>
-			<span class="muted transcript-formats" id={ "formats-" + provider }>.transcribe or .zst · 128 MiB max</span>
-			<progress max="100" value="0" hidden data-upload-progress aria-label="Transcript upload"></progress>
-			<span class="uploadstatus" role="status"></span>
-		</form>
+		@transcriptUpload(prefix, csrf, bookID, provider, generation)
 	</div>
+}
+
+templ transcriptUpload(prefix, csrf, bookID, provider, generation string) {
+	<form class="upload audiobook-upload" method="post" enctype="multipart/form-data" action={ prefix + "books/" + bookID + "/transcript?provider=" + provider + "&generation=" + generation + "&csrf=" + csrf } data-transcript-upload={ provider }>
+		<input id={ "transcript-" + provider } type="file" aria-label="Transcript file" name="file" accept=".transcribe,.zst" aria-describedby={ "formats-" + provider } required/>
+		<button class="btn primary" type="submit">@uiIcon("Upload") Upload transcript</button>
+		<span class="muted transcript-formats" id={ "formats-" + provider }>.transcribe or .zst · 128 MiB max</span>
+		<progress max="100" value="0" hidden data-upload-progress aria-label="Transcript upload"></progress>
+		<span class="uploadstatus" role="status"></span>
+	</form>
 }
 
 templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
@@ -250,7 +283,7 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 			if link.State == store.AudiobookLinkNeedsMapping && !item.AudioMissing {
 				<div class="audiobook-confirm-bar">
 					<p class="muted">
-						Upload a transcript, confirm chapter sync or use percentage sync.
+						Use a transcript, confirm chapter sync or use percentage sync.
 					</p>
 					<div class="audiobook-inline-actions">
 						if len(item.Mapping.Segments) > 0 {

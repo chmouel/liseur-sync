@@ -216,14 +216,33 @@ func SafeRelativePath(relative string) bool {
 	return true
 }
 
+func IsAudioTrack(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".mp3", ".ogg", ".opus":
+		return true
+	}
+	return false
+}
+
 // OpenMappedAudio opens a recording on a shared Audiobookshelf mount.
 func OpenMappedAudio(root, relative string, size int64) (*os.File, error) {
-	if !strings.EqualFold(path.Ext(relative), ".m4b") {
+	if !SafeRelativePath(relative) || (!strings.EqualFold(path.Ext(relative), ".m4b") && !IsAudioTrack(relative)) {
 		return nil, ErrUnsafePath
 	}
-	f, info, err := openUnderRoot(root, relative)
+	dir, err := openAudioDir(root, path.Dir(relative))
 	if err != nil {
 		return nil, err
+	}
+	defer dir.Close()
+	fd, err := unix.Openat(int(dir.Fd()), path.Base(relative), unix.O_RDONLY|unix.O_NONBLOCK|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path.Join(root, relative))
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		f.Close()
+		return nil, ErrUnsafePath
 	}
 	if size > 0 && info.Size() != size {
 		f.Close()
@@ -232,17 +251,14 @@ func OpenMappedAudio(root, relative string, size int64) (*os.File, error) {
 	return f, nil
 }
 
-// ReadAudioDir lists one directory, opening each component without following links.
-func ReadAudioDir(root, relative string) ([]os.DirEntry, error) {
-	if relative != "" && !SafeRelativePath(relative) {
-		return nil, ErrUnsafePath
-	}
+func openAudioDir(root, relative string) (*os.File, error) {
 	const flags = unix.O_RDONLY | unix.O_DIRECTORY | unix.O_NOFOLLOW | unix.O_CLOEXEC
-	fd, err := unix.Open(root, flags, 0)
+	// The administrator chooses the mount. Never follow links beneath it.
+	fd, err := unix.Open(root, flags&^unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
 	}
-	if relative != "" {
+	if relative != "" && relative != "." {
 		for part := range strings.SplitSeq(relative, "/") {
 			next, err := unix.Openat(fd, part, flags, 0)
 			unix.Close(fd)
@@ -252,7 +268,18 @@ func ReadAudioDir(root, relative string) ([]os.DirEntry, error) {
 			fd = next
 		}
 	}
-	dir := os.NewFile(uintptr(fd), path.Join(root, relative))
+	return os.NewFile(uintptr(fd), path.Join(root, relative)), nil
+}
+
+// ReadAudioDir lists one directory, opening each component without following links.
+func ReadAudioDir(root, relative string) ([]os.DirEntry, error) {
+	if relative != "" && !SafeRelativePath(relative) {
+		return nil, ErrUnsafePath
+	}
+	dir, err := openAudioDir(root, relative)
+	if err != nil {
+		return nil, err
+	}
 	defer dir.Close()
 	return dir.ReadDir(-1)
 }

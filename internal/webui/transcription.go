@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,6 +36,7 @@ type transcriptionJobs struct {
 
 type generationView struct {
 	Enabled, Running bool
+	Tracks           int
 	Message, Percent string
 	State, Deadline  string
 	job              pendingTranscript
@@ -223,7 +226,7 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request, a store.
 	source, path := r.FormValue("source"), r.FormValue("path")
 	if mapping := r.FormValue("mapping"); p.Provider == "audiobookshelf" && source == "file" && mapping != "" {
 		i, err := strconv.Atoi(mapping)
-		if err != nil || i < 0 || i >= len(s.Cfg.Transcribe.Paths) || !content.SafeRelativePath(path) {
+		if err != nil || i < 0 || i >= len(s.Cfg.Transcribe.Paths) || (path != "." && !content.SafeRelativePath(path)) {
 			http.Error(w, "Invalid recording path", http.StatusBadRequest)
 			return
 		}
@@ -267,40 +270,105 @@ func (s *Server) handleGenerationStatus(w http.ResponseWriter, r *http.Request, 
 	_ = generationStatus(bookPagePrefix(id), csrfFor(a), id, provider, view).Render(r.Context(), w)
 }
 
-func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path string) (io.ReadCloser, error) {
+func playbackFiles(item audiobookshelf.Item) []audiobookshelf.AudioFile {
+	var files []audiobookshelf.AudioFile
+	for _, f := range item.AudioFiles {
+		if !f.Exclude {
+			files = append(files, f)
+		}
+	}
+	slices.SortStableFunc(files, func(a, b audiobookshelf.AudioFile) int {
+		return cmp.Compare(a.Index, b.Index)
+	})
+	return files
+}
+
+func (s *Server) recording(t transcriptTarget, source, path string) ([]transcribe.Track, error) {
 	if t.remote == nil {
-		f, _, err := content.NewFiles(s.St).OpenAudiobook(ctx, t.audio)
-		if err != nil {
-			return nil, errors.New("cannot open the paired M4B")
-		}
-		return f, nil
+		return []transcribe.Track{{Ext: ".m4b", Open: func(ctx context.Context) (io.ReadCloser, error) {
+			f, _, err := content.NewFiles(s.St).OpenAudiobook(ctx, t.audio)
+			if err != nil {
+				return nil, errors.New("cannot open the paired M4B")
+			}
+			return f, nil
+		}}}, nil
 	}
-	if len(t.item.AudioFiles) != 1 {
-		return nil, errors.New("choose an Audiobookshelf recording with one M4B file")
-	}
-	track := t.item.AudioFiles[0]
-	if !strings.EqualFold(filepath.Ext(track.Metadata.Path), ".m4b") {
-		return nil, errors.New("transcription requires a single M4B recording")
-	}
-	if source != "stream" {
-		manual := source == "file"
-		if !manual {
-			path = track.Metadata.Path
+	files := playbackFiles(t.item)
+	m4b := len(files) == 1 && strings.EqualFold(filepath.Ext(files[0].Metadata.Path), ".m4b")
+	var paths []string
+	if !m4b {
+		paths = trackPaths(files)
+		if len(paths) == 0 {
+			return nil, errors.New("choose one M4B or a recording with distinct MP3, OGG or Opus tracks")
 		}
-		root, rel := s.Cfg.Transcribe.ResolveAudio(path, manual)
-		if manual && t.admin && filepath.IsAbs(path) {
-			root, rel = filepath.Split(path)
+	}
+	manual := source == "file"
+	var folder, subdir string
+	if manual {
+		path = filepath.Clean(path)
+		if !filepath.IsAbs(path) {
+			return nil, errors.New("choose an absolute recording path")
 		}
-		if root != "" {
-			if f, err := content.OpenMappedAudio(root, rel, track.Metadata.Size); err == nil {
-				return f, nil
+		if m4b {
+			if !strings.EqualFold(filepath.Ext(path), ".m4b") {
+				return nil, errors.New("choose an M4B file")
+			}
+			paths = []string{filepath.Base(path)}
+			path = filepath.Dir(path)
+		}
+		folder, subdir = s.Cfg.Transcribe.ResolveAudio(path, true)
+		if folder == "" && t.admin {
+			folder = path
+		}
+	}
+	client := audiobookshelf.NewClient(s.Cfg.Audiobookshelf)
+	var tracks []transcribe.Track
+	for i, file := range files {
+		name := file.Metadata.Path
+		track := transcribe.Track{Ext: strings.ToLower(filepath.Ext(name)), Open: func(ctx context.Context) (io.ReadCloser, error) {
+			return client.StreamAudio(ctx, t.item.ID, file.Ino)
+		}}
+		if source != "stream" {
+			var root, rel string
+			if manual {
+				root, rel = folder, filepath.Join(subdir, paths[i])
+			} else {
+				root, rel = s.Cfg.Transcribe.ResolveAudio(name, false)
+			}
+			local, ok := localTrack(root, rel, file.Metadata.Size)
+			if ok {
+				track = local
+			} else if manual {
+				return nil, errors.New("cannot open the recording, check the folder mapping, file names and sizes")
 			}
 		}
-		if manual {
-			return nil, errors.New("cannot open this M4B, check the path, folder mapping and file size")
-		}
+		tracks = append(tracks, track)
 	}
-	return audiobookshelf.NewClient(s.Cfg.Audiobookshelf).StreamAudio(ctx, t.item.ID, track.Ino)
+	return tracks, nil
+}
+
+func localTrack(root, rel string, size int64) (transcribe.Track, bool) {
+	if root == "" {
+		return transcribe.Track{}, false
+	}
+	// Check the path before offering it to the shared socket. Reopen only
+	// when uploading, so the number of open files stays bounded.
+	f, err := content.OpenMappedAudio(root, rel, size)
+	if err != nil {
+		return transcribe.Track{}, false
+	}
+	f.Close()
+	return transcribe.Track{
+		Path: filepath.Join(root, rel),
+		Ext:  strings.ToLower(filepath.Ext(rel)),
+		Open: func(context.Context) (io.ReadCloser, error) {
+			f, err := content.OpenMappedAudio(root, rel, size)
+			if err != nil {
+				return nil, errors.New("cannot reopen the recording")
+			}
+			return f, nil
+		},
+	}, true
 }
 
 func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, source, path string) {
@@ -317,13 +385,22 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 			return "", "", errors.New("cannot open the EPUB")
 		}
 		defer epub.Close()
-		audio, err := s.recording(ctx, t, source, path)
+		tracks, err := s.recording(t, source, path)
 		if err != nil {
 			return "", "", err
 		}
-		defer audio.Close()
 		jobs.update(p, generationView{Running: true, Message: "Sending files…"})
-		job, err := server.Submit(ctx, epub, audio)
+		var job transcribe.Job
+		if tracks[0].Ext == ".m4b" {
+			audio, openErr := tracks[0].Open(ctx)
+			if openErr != nil {
+				return "", "", openErr
+			}
+			defer audio.Close()
+			job, err = server.Submit(ctx, epub, audio)
+		} else {
+			job, err = server.SubmitTracks(ctx, epub, tracks)
+		}
 		return server.URL, job.ID, err
 	}
 	var err error

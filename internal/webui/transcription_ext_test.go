@@ -24,7 +24,10 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
-type streamingShelf struct{ transcriptShelf }
+type streamingShelf struct {
+	transcriptShelf
+	tracks bool
+}
 
 func (s streamingShelf) BookView(ctx context.Context, user, book string) (*audiobookshelf.ItemView, error) {
 	row, err := s.transcriptShelf.BookView(ctx, user, book)
@@ -32,6 +35,12 @@ func (s streamingShelf) BookView(ctx context.Context, user, book string) (*audio
 	track.Metadata.Path = "/abs/moby.m4b"
 	track.Metadata.Size = 10
 	row.Item.AudioFiles = []audiobookshelf.AudioFile{track}
+	if s.tracks {
+		track.Index, track.Metadata.Path = 2, "/abs/Parts/A.ogg"
+		first := track
+		first.Index, first.Ino, first.Metadata.Path = 1, "41", "/abs/Parts/Z.MP3"
+		row.Item.AudioFiles = []audiobookshelf.AudioFile{track, {Exclude: true}, first}
+	}
 	return row, err
 }
 
@@ -48,8 +57,9 @@ func (s *retryTranscriptStore) SetBookAudiobookTranscript(ctx context.Context, u
 }
 
 func TestGenerateTranscript(t *testing.T) {
-	for _, source := range []string{"local", "stream", "file", "browse", "auto", "revoked", "retry"} {
+	for _, source := range []string{"local", "stream", "file", "browse", "auto", "folder", "stream-tracks", "auto-tracks", "revoked", "retry"} {
 		t.Run(source, func(t *testing.T) {
+			tracks := source == "folder" || strings.HasSuffix(source, "-tracks")
 			f := newBooksFixture(t)
 			ctx := t.Context()
 			id := f.addBook(t, "moby", browserTestEPUB(t))
@@ -94,6 +104,16 @@ func TestGenerateTranscript(t *testing.T) {
 					t.Fatal(err)
 				}
 				shelf := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if source == "stream-tracks" && r.Header.Get("Authorization") == "Bearer key" {
+						switch r.URL.Path {
+						case "/api/items/recording/file/41/download":
+							fmt.Fprint(w, "first part")
+							return
+						case "/api/items/recording/file/42/download":
+							fmt.Fprint(w, "other part")
+							return
+						}
+					}
 					if source != "stream" || r.URL.Path != "/api/items/recording/file/42/download" || r.Header.Get("Authorization") != "Bearer key" {
 						t.Errorf("unexpected Audiobookshelf request %s", r.URL)
 					}
@@ -101,11 +121,14 @@ func TestGenerateTranscript(t *testing.T) {
 				}))
 				defer shelf.Close()
 				f.ui.Cfg.Audiobookshelf = config.AudiobookshelfConfig{Enabled: true, Account: "alice", APIKey: "key", BaseURL: shelf.URL}
-				f.ui.Audiobookshelf = streamingShelf{transcriptShelf{link: links[0]}}
+				f.ui.Audiobookshelf = streamingShelf{transcriptShelf{link: links[0]}, tracks}
 				form.Set("provider", "audiobookshelf")
 				form.Set("generation", links[0].Generation)
 				form.Set("source", source)
 				form.Set("path", path)
+				if tracks {
+					form.Set("source", strings.TrimSuffix(source, "-tracks"))
+				}
 			}
 			var resumed atomic.Bool
 			deleted := make(chan struct{})
@@ -116,8 +139,34 @@ func TestGenerateTranscript(t *testing.T) {
 				}
 				switch r.Method + " " + r.URL.Path {
 				case "GET /healthz":
-					fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"status":"ok","instance_id":"test","transfers":["upload"]}`)
+					fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"status":"ok","instance_id":"test","transfers":["upload","tracks"]}`)
 				case "POST /jobs":
+					if tracks {
+						if err := r.ParseMultipartForm(1 << 20); err != nil {
+							t.Error(err)
+							return
+						}
+						parts := r.MultipartForm.File["tracks"]
+						if len(parts) != 2 || parts[0].Filename != "0000.mp3" || parts[1].Filename != "0001.ogg" {
+							t.Error("expected ordered tracks with anonymous filenames")
+							return
+						}
+						for i, want := range []string{"first part", "other part"} {
+							part, err := parts[i].Open()
+							if err != nil {
+								t.Error(err)
+								return
+							}
+							data, err := io.ReadAll(part)
+							part.Close()
+							if err != nil || string(data) != want {
+								t.Errorf("track %d = %q, %v", i, data, err)
+							}
+						}
+						w.WriteHeader(202)
+						fmt.Fprintf(w, `{"id":%q,"state":"queued"}`, jobID)
+						return
+					}
 					audio, _, err := r.FormFile("m4b")
 					if err != nil {
 						t.Error(err)
@@ -165,6 +214,31 @@ func TestGenerateTranscript(t *testing.T) {
 			cache := t.TempDir()
 			if err := f.ui.StartTranscription(jobCtx, cache); err != nil {
 				t.Fatal(err)
+			}
+			if source == "folder" || source == "auto-tracks" {
+				dir := "Parts"
+				if source == "folder" {
+					dir = "Hypérion"
+				}
+				root := filepath.Join(folder.RootPath, dir)
+				if err := os.Mkdir(root, 0700); err != nil {
+					t.Fatal(err)
+				}
+				for name, body := range map[string]string{"A.ogg": "other part", "Z.MP3": "first part", "bonus.mp3": "ignored"} {
+					if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if source == "folder" {
+					url := "/ui/books/" + id + "/recordings?generation=" + url.QueryEscape(form.Get("generation")) + "&root=0&dir=" + url.QueryEscape(dir)
+					_, listing := f.get(t, url, f.cookie)
+					if strings.Contains(listing, folder.RootPath) || !strings.Contains(listing, `data-recording-file="Hypérion" data-mapping="0"`) || !strings.Contains(listing, "Use this folder (2 tracks)") {
+						t.Fatal(listing)
+					}
+					form.Set("source", "file")
+					form.Set("path", dir)
+					form.Set("mapping", "0")
+				}
 			}
 			if source == "browse" {
 				testRecordingBrowser(t, f, id, path, form)
