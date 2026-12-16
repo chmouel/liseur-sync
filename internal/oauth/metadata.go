@@ -80,7 +80,9 @@ type cachedMetadata struct {
 	expires time.Time
 }
 
-func NewMetadataFetcher() *MetadataFetcher {
+// NewPublicClient checks the actual destination at dial time. Its caller
+// must validate the URL scheme and may impose tighter redirect rules.
+func NewPublicClient() *http.Client {
 	dialer := &net.Dialer{Timeout: metadataTimeout, Control: refusePrivateDial}
 	transport := &http.Transport{
 		Proxy:                 nil,
@@ -91,12 +93,12 @@ func NewMetadataFetcher() *MetadataFetcher {
 		IdleConnTimeout:       time.Minute,
 		ForceAttemptHTTP2:     true,
 	}
+	return &http.Client{Transport: transport, Timeout: metadataTimeout, CheckRedirect: refuseRedirect}
+}
+
+func NewMetadataFetcher() *MetadataFetcher {
 	return &MetadataFetcher{
-		Client: &http.Client{
-			Transport:     transport,
-			Timeout:       metadataTimeout,
-			CheckRedirect: refuseRedirect,
-		},
+		Client:  NewPublicClient(),
 		now:     time.Now,
 		cache:   map[metadataKey]cachedMetadata{},
 		loading: map[metadataKey]*metadataLoad{},

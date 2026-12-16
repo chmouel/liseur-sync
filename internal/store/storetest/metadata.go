@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -453,6 +454,29 @@ func testCatalogMetadataBatch(t *testing.T, open OpenFunc) {
 	}
 	a.Heads = map[string]string{"genres": "write-a"}
 	if err := s.EditCatalogMetadata(ctx, u.ID, []store.CatalogMetadataEdit{a}); err != nil {
+		t.Fatal(err)
+	}
+	a.Fields = nil
+	a.Cover = &store.WorkCoverOverride{SHA256: strings.Repeat("a", 64), Data: []byte("image")}
+	if err := s.EditCatalogMetadata(ctx, u.ID, []store.CatalogMetadataEdit{a}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.WorkCover(ctx, u.ID, a.WorkID); err != nil || string(got.Data) != "image" {
+		t.Fatal(got, err)
+	}
+	a.Cover = &store.WorkCoverOverride{}
+	if err := s.EditCatalogMetadata(ctx, u.ID, []store.CatalogMetadataEdit{a}); !errors.Is(err, store.ErrConflict) {
+		t.Fatal(err)
+	}
+	md, err := s.ReadWorkMetadata(ctx, u.ID, a.WorkID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Heads = md.Heads
+	if err := s.EditCatalogMetadata(ctx, u.ID, []store.CatalogMetadataEdit{a}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.WorkCover(ctx, u.ID, a.WorkID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
 	if err := s.UnassignUserFolder(ctx, u.ID, folder.ID); err != nil {

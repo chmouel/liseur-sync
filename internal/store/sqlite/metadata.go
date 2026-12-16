@@ -90,6 +90,25 @@ func (s *Store) EditCatalogMetadata(ctx context.Context, userID string, edits []
 				return store.ErrConflict
 			}
 			seen[resolved.WorkID] = true
+			if edit.Cover != nil {
+				var head string
+				err := tx.QueryRowContext(ctx, `SELECT COALESCE(sha256, '') || ':' || CAST(updated_at AS TEXT) FROM work_cover_overrides WHERE user_id=? AND work_id=?`, userID, resolved.WorkID).Scan(&head)
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+				if head != edit.Heads["cover"] {
+					return store.ErrConflict
+				}
+				var digest any
+				if edit.Cover.SHA256 != "" {
+					digest = edit.Cover.SHA256
+				}
+				_, err = tx.ExecContext(ctx, `INSERT INTO work_cover_overrides (user_id,work_id,sha256,data,updated_at) VALUES (?,?,?,?,?)
+ ON CONFLICT (user_id,work_id) DO UPDATE SET sha256=excluded.sha256, data=excluded.data, updated_at=excluded.updated_at`, userID, resolved.WorkID, digest, edit.Cover.Data, formatTime(time.Now()))
+				if err != nil {
+					return err
+				}
+			}
 			for _, item := range edit.Fields {
 				var head string
 				err := tx.QueryRowContext(ctx, `SELECT write_id FROM work_metadata_overrides WHERE user_id=? AND work_id=? AND field=?`, userID, resolved.WorkID, item.Field).Scan(&head)

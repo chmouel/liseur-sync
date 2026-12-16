@@ -1191,6 +1191,11 @@ inside the migration transaction. Allow space for a second copy.
 Existing fields and cover choices are preserved. Sync clients should
 tolerate additional field names before readers start using them.
 
+Online lookup is optional. It sends approved searches to Open Library
+and lets the server fetch cover URLs over HTTPS on port 443. Redirects
+must also use public HTTPS addresses. The image host sees the server’s
+IP address. Leave online lookup disabled to prevent these requests.
+
 Existing grants remain read-only. Reconnect to opt in to editing.
 Leave the extra permissions unchecked for lookup-only use. Shared series
 changes require an administrator and a separate grant. Treat book text

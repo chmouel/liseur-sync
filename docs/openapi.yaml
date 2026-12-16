@@ -439,7 +439,9 @@ paths:
         refused, and GET and DELETE answer 405. Requests carrying an
         `Origin` must match `public_url`. Editing requires separate
         consent in addition to the corresponding read permission.
-        Tools advertise readOnlyHint and destructiveHint. Only an assistant
+        Online searches and cover URL downloads require separate consent.
+        Cover previews can include JPEG image content.
+        Tools advertise readOnlyHint, openWorldHint and destructiveHint. Only an assistant
         token is accepted here, and an assistant token is accepted
         nowhere else. Rate limited per grant. `book_outline` reports
         `openings_truncated` when its text allowance shortens or omits

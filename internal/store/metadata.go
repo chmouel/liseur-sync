@@ -59,4 +59,5 @@ type CatalogMetadataEdit struct {
 	Identifiers []Identifier
 	Heads       map[string]string
 	Fields      []WorkMetadataWrite
+	Cover       *WorkCoverOverride
 }

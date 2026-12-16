@@ -8,6 +8,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -312,6 +313,12 @@ func (s *Server) callTool(ctx context.Context, params json.RawMessage) (any, *rp
 	return toolResult(out, ""), nil
 }
 
+// JPEGResult adds a bounded image for clients that can display previews.
+type JPEGResult struct {
+	Data    []byte
+	Details map[string]any
+}
+
 func toolResult(out any, errMsg string) map[string]any {
 	if errMsg != "" {
 		return map[string]any{
@@ -319,12 +326,20 @@ func toolResult(out any, errMsg string) map[string]any {
 			"isError": true,
 		}
 	}
+	image, hasImage := out.(JPEGResult)
+	if hasImage {
+		out = image.Details
+	}
 	text, err := json.Marshal(out)
 	if err != nil {
 		return toolResult(nil, "result could not be encoded")
 	}
+	content := []map[string]any{{"type": "text", "text": string(text)}}
+	if hasImage && len(image.Data) > 0 {
+		content = append(content, map[string]any{"type": "image", "mimeType": "image/jpeg", "data": base64.StdEncoding.EncodeToString(image.Data)})
+	}
 	return map[string]any{
-		"content":           []map[string]any{{"type": "text", "text": string(text)}},
+		"content":           content,
 		"structuredContent": out,
 	}
 }

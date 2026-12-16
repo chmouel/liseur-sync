@@ -27,12 +27,15 @@ import (
 // makes. No tool output carries a file path, a
 // download URL or a credential.
 type mcpService struct {
-	s       *Server
-	texts   *BookTextCache
-	undo    undoHistory
-	budget  *textBudget
-	perCall int
-	now     func() time.Time
+	s         *Server
+	texts     *BookTextCache
+	undo      undoHistory
+	online    *http.Client
+	lookups   *auth.RateLimiter
+	downloads *auth.RateLimiter
+	budget    *textBudget
+	perCall   int
+	now       func() time.Time
 }
 
 func (s *Server) newMCPService() *mcpService {
@@ -41,11 +44,14 @@ func (s *Server) newMCPService() *mcpService {
 		texts = NewBookTextCache(0)
 	}
 	return &mcpService{
-		s:       s,
-		texts:   texts,
-		budget:  newTextBudget(s.Cfg.MCP.TextBytesPerHour),
-		perCall: s.Cfg.MCP.TextBytesPerCall,
-		now:     time.Now,
+		s:         s,
+		texts:     texts,
+		online:    publicBookClient(),
+		lookups:   auth.NewRateLimiter(1, time.Second),
+		downloads: auth.NewRateLimiter(20, time.Minute),
+		budget:    newTextBudget(s.Cfg.MCP.TextBytesPerHour),
+		perCall:   s.Cfg.MCP.TextBytesPerCall,
+		now:       time.Now,
 	}
 }
 
@@ -238,6 +244,7 @@ func (m *mcpService) tools() []mcp.Tool {
 	}
 	tools = append(tools, m.libraryTools()...)
 	tools = append(tools, m.seriesTool(false), m.seriesTool(true), m.metadataTool())
+	tools = append(tools, m.coverTools()...)
 	return append(tools, m.textTools()...)
 }
 

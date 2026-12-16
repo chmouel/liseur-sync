@@ -2099,12 +2099,13 @@ That document names the authorization server, whose metadata is at
 
 | Scope | Tools |
 | --- | --- |
-| `mcp:library` | `search_library`, `get_book`, `list_series`, `list_library`, `audit_library` |
+| `mcp:library` | `search_library`, `get_book`, `list_series`, `list_library`, `audit_library`, `inspect_covers` |
 | `mcp:reading` | `get_reading_status`, `list_currently_reading`, `list_annotations` |
 | `mcp:insights` | `get_stats_summary`, `get_work_stats`, `get_reading_calendar` |
 | `mcp:vocabulary` | `list_vocabulary` |
 | `mcp:text` | `list_chapters`, `book_outline`, `read_chapter`, `read_at`, `search_text`, `find_mentions` |
-| `mcp:library-write` | `edit_books`, `edit_series` (also requires `mcp:library`) |
+| `mcp:library-write` | `edit_books`, `set_book_cover`, `edit_series` (also requires `mcp:library`) |
+| `mcp:external` | `lookup_metadata` and URL downloads in `set_book_cover` (also requires `mcp:library`) |
 | `mcp:shared-write` | `edit_shared_series` (also requires `mcp:library` and administrator status) |
 
 Editing permissions start unchecked. A refresh never adds them. Reconnect
@@ -2133,6 +2134,18 @@ With library editing enabled, book details, browsing and audits reflect
 private metadata. Filter `list_library` by `query` (displayed title,
 subtitle, author or ISBN), `tag`, `genre` or `collection`. The catalog
 search index still uses the original metadata.
+
+Use `lookup_metadata` for one reader-approved ISBN or title, optionally
+with an author for title searches. Check the [Open Library](https://openlibrary.org/dev/docs/api/search)
+edition matches before copying fields into `edit_books`. Avoid bulk searches.
+
+`inspect_covers` pages eight books at a time. It flags missing covers and
+images shorter than 600 pixels on their longest edge by default. Pass
+`book_id` for one book with a thumbnail. To replace a private cover, call
+`set_book_cover` with that ID and one of `url`, `image_base64` (up to 60000
+characters) or `reset: true` to restore the catalog image. Check the
+preview thumbnail before confirming. The server fetches a URL again on
+confirmation and compares the rendered image digest.
 
 `edit_series` changes the personal layer. Use `action: "set"` with a
 `book_id` and the complete `series` array. Each entry takes a name or
