@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Read along with your audiobook · LiseurSync</title>
+<meta name="description" content="Match an audiobook to your ebook with Liseur Transcribe. Follow the narrator in the web reader or pick up reading where you stopped listening.">
+<link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#start">Skip to instructions</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../img/icon.svg" width="28" height="28" alt="">Liseur<small>sync</small></a>
+    <nav aria-label="Page sections">
+      <a href="../#integrations">Integrations</a>
+      <a href="#start">Get started</a>
+      <a href="#setup">Where it runs</a>
+    </nav>
+  </div>
+</header>
+<main>
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <h1>Read along with your audiobook</h1>
+      <p class="lede">Pause halfway through a chapter and pick up reading where you stopped listening.</p>
+      <p>Liseur Transcribe listens to the narrator and finds the same words in your ebook. It saves a transcript that pairs each matching passage with the time you hear it.</p>
+      <a class="button" href="#start">Try it with a book</a>
+    </div>
+    <figure class="browser">
+      <img src="../img/transcribe/reader.png" width="1020" height="984" alt="Four seconds into Pride and Prejudice, the web reader highlights the opening sentence in yellow.">
+      <figcaption>With a local audiobook, the highlight follows the narrator as you listen in the web reader.</figcaption>
+    </figure>
+  </div>
+</section>
+<section class="block" id="start" aria-labelledby="start-title">
+  <div class="wrap connect">
+    <div>
+      <h2 id="start-title">Match a book to its recording</h2>
+      <p>You’ll need the ebook as an EPUB and the audiobook as a single M4B file. Pick the same language and edition for the closest match.</p>
+      <ol class="steps">
+        <li>
+          <h3>Choose the recording</h3>
+          <p>Open the book in LiseurSync and expand <b>Audiobook</b>. Choose <b>Local M4B</b> for a file in your library or <b>Audiobookshelf</b> to link a recording there.</p>
+        </li>
+        <li>
+          <h3>Let LiseurSync match the words</h3>
+          <p>Below the upload button, expand <b>Generate a transcript</b> and press the button inside. You can close the page and come back to check progress.</p>
+        </li>
+        <li>
+          <h3>Listen or read</h3>
+          <p>When you see <b>Transcript attached</b>, open the web reader and tap the headphones to play a local recording. If you use Audiobookshelf, keep listening there. LiseurSync uses the matches to keep your place in both.</p>
+        </li>
+      </ol>
+    </div>
+    <figure class="browser">
+      <img src="../img/transcribe/setup.png" loading="lazy" width="960" height="1288" alt="The Local M4B tab with Generate a transcript expanded below the upload button for a short sample of Pride and Prejudice.">
+    </figure>
+  </div>
+</section>
+<section class="block" id="setup" aria-labelledby="setup-title">
+  <div class="wrap">
+    <h2 id="setup-title">Where does the work happen?</h2>
+    <div class="features">
+      <article>
+        <h3>On your usual server</h3>
+        <p>The default Docker Compose setup starts Liseur Transcribe alongside LiseurSync. LiseurSync finds it automatically and uses it whenever you choose <b>Generate transcript</b>.</p>
+      </article>
+      <article>
+        <h3>On a faster computer</h3>
+        <p>Long books can take a while. To speed things up, run Liseur Transcribe on a more powerful computer on your home network. LiseurSync sends it the ebook and recording and saves the results in your library.</p>
+      </article>
+    </div>
+    <details>
+      <summary>How do I choose another computer?</summary>
+      <p>Once Liseur Transcribe is running on that computer, open <b>Settings → Administration → Transcription</b> in LiseurSync. Enter its address under <b>Server URL</b>, save and restart LiseurSync. Use a private network you trust.</p>
+      <p><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#transcription-server">Server setup instructions</a></p>
+    </details>
+  </div>
+</section>
+</main>
+<footer>
+  <div class="wrap"><p><a href="../#integrations">All integrations</a> · <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#speech-to-text-for-audiobooks">Matching short audio clips</a> · <a href="https://github.com/chmouel/liseur-transcribe">Liseur Transcribe on GitHub</a></p></div>
+</footer>
+</body>
+</html>
