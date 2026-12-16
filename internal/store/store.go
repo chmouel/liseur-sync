@@ -2765,6 +2765,9 @@ type Store interface {
 	// the account's live words, enforced inside the write transaction.
 	PushVocabularyWords(ctx context.Context, userID, deviceID string, items []VocabularyWordWrite, maxLiveWords int) ([]VocabularyWordResult, error)
 	PushVocabularyReviews(ctx context.Context, userID, deviceID string, items []VocabularyReviewWrite) ([]VocabularyReviewResult, error)
+	// VocabularyWord returns one word including a deletion tombstone, if any.
+	VocabularyWord(ctx context.Context, userID, language, normalized string) (VocabularyWord, bool, error)
+
 	// VocabularyChanges returns words and reviews with seq > since, in
 	// seq order, tombstones included. When maxBytes > 0 the page also
 	// stops at a byte budget, always emitting at least one item.

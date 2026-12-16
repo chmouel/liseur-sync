@@ -2106,6 +2106,7 @@ That document names the authorization server, whose metadata is at
 | `mcp:text` | `list_chapters`, `book_outline`, `read_chapter`, `read_at`, `search_text`, `find_mentions` |
 | `mcp:library-write` | `edit_books`, `set_book_cover`, `edit_series` (also requires `mcp:library`) |
 | `mcp:external` | `lookup_metadata` and URL downloads in `set_book_cover` (also requires `mcp:library`) |
+| `mcp:vocabulary-write` | `edit_vocabulary` (also requires `mcp:vocabulary`) |
 | `mcp:reading-write` | `edit_reading`, `edit_annotation` (also requires `mcp:reading`) |
 | `mcp:shared-write` | `edit_shared_series` (also requires `mcp:library` and administrator status) |
 
@@ -2114,6 +2115,12 @@ to request new permissions. To preview, omit `confirm`. Show the returned
 `before` and `after` to the reader. On approval repeat the arguments with
 the returned `confirm`. A changed proposal or observed state requires a
 new preview. The assistant client is responsible for obtaining approval.
+
+`edit_vocabulary` uses the pair `language`, `normalized` from
+`list_vocabulary`. Choose `add` with a display `word`, `edit` to change
+the spelling, definition, translation language or notes, or `delete`
+to remove the word and its reviews. Text edits preserve saved examples
+and review schedules. Adding a deleted word starts a new generation.
 
 `edit_reading` takes a `work_id` or, with library access, a `book_id`.
 Set `field` to `status`, `rating` or `review`. A status `value` of `reading`,

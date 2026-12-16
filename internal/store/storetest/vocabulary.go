@@ -55,6 +55,25 @@ func pushVocabReview(t *testing.T, s store.Store, userID, deviceID string, r sto
 }
 
 func testVocabulary(t *testing.T, open OpenFunc) {
+	t.Run("Lookup", func(t *testing.T) {
+		s := open(t)
+		u, other := MkUser(t, s, "vocab"), MkUser(t, s, "other")
+		check := func(uid string, found, deleted bool) {
+			t.Helper()
+			got, ok, err := s.VocabularyWord(t.Context(), uid, "en", "hello")
+			if err != nil || ok != found || got.Deleted() != deleted || (ok && got.UserID != uid) {
+				t.Fatal(got, ok, err)
+			}
+		}
+		check(u.ID, false, false)
+		word := vocabWordWrite("en", "hello", 0)
+		result := pushVocabWord(t, s, u.ID, "d1", word)
+		check(u.ID, true, false)
+		check(other.ID, false, false)
+		word.BaseRev, word.Deleted = result.Rev, true
+		pushVocabWord(t, s, u.ID, "d1", word)
+		check(u.ID, true, true)
+	})
 	t.Run("WordLifecycle", func(t *testing.T) { testVocabularyWordLifecycle(t, open) })
 	t.Run("DeleteCascadesReviewTombstones", func(t *testing.T) { testVocabularyDeleteCascades(t, open) })
 	t.Run("ResurrectionBumpsGeneration", func(t *testing.T) { testVocabularyResurrection(t, open) })

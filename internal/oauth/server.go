@@ -24,15 +24,16 @@ import (
 
 // MCP scopes are independent of device token permissions.
 const (
-	ScopeLibrary      = "mcp:library"
-	ScopeReading      = "mcp:reading"
-	ScopeInsights     = "mcp:insights"
-	ScopeVocabulary   = "mcp:vocabulary"
-	ScopeText         = "mcp:text"
-	ScopeReadingWrite = "mcp:reading-write"
-	ScopeLibraryWrite = "mcp:library-write"
-	ScopeSharedWrite  = "mcp:shared-write"
-	ScopeExternal     = "mcp:external"
+	ScopeLibrary         = "mcp:library"
+	ScopeReading         = "mcp:reading"
+	ScopeInsights        = "mcp:insights"
+	ScopeVocabulary      = "mcp:vocabulary"
+	ScopeText            = "mcp:text"
+	ScopeVocabularyWrite = "mcp:vocabulary-write"
+	ScopeReadingWrite    = "mcp:reading-write"
+	ScopeLibraryWrite    = "mcp:library-write"
+	ScopeSharedWrite     = "mcp:shared-write"
+	ScopeExternal        = "mcp:external"
 )
 
 // ScopeInfo describes a scope on the consent screen.
@@ -44,7 +45,7 @@ type ScopeInfo struct {
 
 // OptIn permissions are never preselected on the consent form.
 func (s ScopeInfo) OptIn() bool {
-	return s.Name == ScopeReadingWrite || s.Name == ScopeLibraryWrite || s.Name == ScopeSharedWrite || s.Name == ScopeExternal
+	return s.Name == ScopeVocabularyWrite || s.Name == ScopeReadingWrite || s.Name == ScopeLibraryWrite || s.Name == ScopeSharedWrite || s.Name == ScopeExternal
 }
 
 // Scopes lists every scope in the order the consent screen shows them.
@@ -55,6 +56,7 @@ var Scopes = []ScopeInfo{
 	{ScopeVocabulary, "Your vocabulary", "See saved words, definitions, notes and example sentences."},
 	{ScopeText, "Book text", "Read any chapter or passage from your books, including text beyond your reading position."},
 	{ScopeExternal, "Look up books online", "Send titles, author names or ISBNs to Open Library and fetch images from public HTTPS addresses. Requires library access."},
+	{ScopeVocabularyWrite, "Edit your vocabulary", "Add words, edit definitions and notes, or delete words with their reviews. Requires vocabulary access."},
 	{ScopeReadingWrite, "Edit your reading", "Update status, see and edit ratings and reviews, and create, edit or delete notes, highlights and bookmarks. Requires reading access."},
 	{ScopeLibraryWrite, "Edit your library", "View and edit your private book details, covers, collections and series. Requires library access."},
 	{ScopeSharedWrite, "Change shared series", "Edit, merge or split series for everyone. Requires library access and an administrator account."},

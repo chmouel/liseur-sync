@@ -243,7 +243,7 @@ func (m *mcpService) tools() []mcp.Tool {
 		},
 	}
 	tools = append(tools, m.libraryTools()...)
-	tools = append(tools, m.seriesTool(false), m.seriesTool(true), m.metadataTool())
+	tools = append(tools, m.seriesTool(false), m.seriesTool(true), m.metadataTool(), m.vocabularyTool())
 	tools = append(tools, m.coverTools()...)
 	tools = append(tools, m.readingTools()...)
 	return append(tools, m.textTools()...)
@@ -913,7 +913,7 @@ func (m *mcpService) listVocabulary(ctx context.Context, raw json.RawMessage) (a
 			if w.Deleted() || (in.Language != "" && !strings.EqualFold(w.Language, in.Language)) {
 				continue
 			}
-			entry := map[string]any{"word": w.Word, "language": w.Language, "added_at": rfc3339(w.AddedAt)}
+			entry := map[string]any{"word": w.Word, "language": w.Language, "normalized": w.Normalized, "revision": w.Rev, "generation": w.Generation, "added_at": rfc3339(w.AddedAt)}
 			if w.Definition != nil && *w.Definition != "" {
 				entry["definition"] = clip(*w.Definition, 2000)
 			}

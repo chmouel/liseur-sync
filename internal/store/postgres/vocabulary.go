@@ -69,7 +69,13 @@ func nextVocabularySeqTx(ctx context.Context, tx *sql.Tx, userID string) (int64,
 	return seq, err
 }
 
-func vocabularyWordTx(ctx context.Context, tx *sql.Tx, userID, language, normalized string) (store.VocabularyWord, bool, error) {
+func (s *Store) VocabularyWord(ctx context.Context, userID, language, normalized string) (store.VocabularyWord, bool, error) {
+	return vocabularyWordTx(ctx, s.db, userID, language, normalized)
+}
+
+func vocabularyWordTx(ctx context.Context, tx interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, userID, language, normalized string) (store.VocabularyWord, bool, error) {
 	w, err := scanVocabularyWord(tx.QueryRowContext(ctx, q(
 		`SELECT `+vocabularyWordCols+` FROM vocabulary_words
 		 WHERE user_id = ? AND language = ? AND normalized = ?`),
