@@ -2099,11 +2099,21 @@ That document names the authorization server, whose metadata is at
 
 | Scope | Tools |
 | --- | --- |
-| `mcp:library` | `search_library`, `get_book`, `list_series` |
+| `mcp:library` | `search_library`, `get_book`, `list_series`, `list_library`, `audit_library` |
 | `mcp:reading` | `get_reading_status`, `list_currently_reading`, `list_annotations` |
 | `mcp:insights` | `get_stats_summary`, `get_work_stats`, `get_reading_calendar` |
 | `mcp:vocabulary` | `list_vocabulary` |
 | `mcp:text` | `list_chapters`, `book_outline`, `read_chapter`, `read_at`, `search_text`, `find_mentions` |
+
+`list_library` pages active books across granted folders, newest first.
+Repeat the same filters with `cursor` set to `next_cursor` until it is
+absent, even after an empty page. Each call scans at most 100 books.
+Filter by language, publication year, format, a missing metadata field
+or exact status (requires `mcp:reading`). An unopened book is
+`ready_to_read`. `audit_library` checks the same catalog for identical
+files by digest, possible alternate editions by title and author, and
+series numbering issues. Gaps assume whole volumes starting at one.
+Review suggestions before acting. Restart pagination after edits.
 
 `tools/list` returns only the tools the connection's scopes allow, and
 each tool returns `structuredContent` alongside its text. Every tool is

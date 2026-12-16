@@ -235,6 +235,7 @@ func (m *mcpService) tools() []mcp.Tool {
 			Call: m.listVocabulary,
 		},
 	}
+	tools = append(tools, m.libraryTools()...)
 	return append(tools, m.textTools()...)
 }
 
@@ -253,7 +254,10 @@ func mcpErr(err error, what string) error {
 // mcpBook is the book shape assistants see: what the book is, never
 // where it lives or how to fetch it.
 func mcpBook(b store.CatalogBook, rel store.CatalogBookRelations) map[string]any {
-	out := map[string]any{"book_id": b.ID, "title": b.Title}
+	out := map[string]any{"book_id": b.ID, "title": b.Title, "media_type": b.MediaType, "format": bookFormat(b)}
+	if isbn := bookISBN(rel.Identifiers[b.ID]); isbn != "" {
+		out["isbn"] = isbn
+	}
 	for k, v := range map[string]string{
 		"subtitle": b.Subtitle, "publisher": b.Publisher, "published_date": b.PublishedDate,
 	} {
@@ -271,7 +275,7 @@ func mcpBook(b store.CatalogBook, rel store.CatalogBookRelations) map[string]any
 	out["contributors"] = contributors
 	series := []map[string]any{}
 	for _, s := range rel.Series[b.ID] {
-		entry := map[string]any{"series_id": s.SeriesID, "name": s.Name}
+		entry := map[string]any{"series_id": s.SeriesID, "name": s.Name, "source": s.Source}
 		if s.Position != nil {
 			entry["position"] = *s.Position
 		}
