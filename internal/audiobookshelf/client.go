@@ -246,7 +246,8 @@ func (s Session) Validate(now time.Time) error {
 	case s.StartedAt < minTimestampMs || s.UpdatedAt < s.StartedAt || s.UpdatedAt > maxTimestampMs:
 		return fmt.Errorf("%w: timestamps %d..%d out of range", ErrMalformedSession, s.StartedAt, s.UpdatedAt)
 	case s.TimeListening > float64(s.UpdatedAt-s.StartedAt)/1000+60:
-		return fmt.Errorf("%w: listening time exceeds session span", ErrMalformedSession)
+		return fmt.Errorf("%w: listening time %.3fs exceeds session span %.3fs plus 60s",
+			ErrMalformedSession, s.TimeListening, float64(s.UpdatedAt-s.StartedAt)/1000)
 	case s.UpdatedAt > now.Add(maxClockSkew).UnixMilli():
 		return fmt.Errorf("%w: updatedAt %d", ErrFutureSession, s.UpdatedAt)
 	}

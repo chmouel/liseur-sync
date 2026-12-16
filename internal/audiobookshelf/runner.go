@@ -54,6 +54,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		r.mu.Unlock()
 		log.Info("audiobookshelf server", "version", version)
 	}
+	var previous Report
 	wait := time.Duration(0)
 	for {
 		if wait > 0 {
@@ -78,8 +79,16 @@ func (r *Runner) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if report.Malformed > 0 {
-			log.Warn("audiobookshelf skipped malformed records", "count", report.Malformed)
+		bad := report.firstMalformed
+		if report.Malformed > 0 && (report.Malformed != previous.Malformed || bad != previous.firstMalformed) {
+			scrub := r.Service.Client.scrub
+			log.Warn("audiobookshelf skipped malformed records", "count", report.Malformed,
+				"record", bad.kind, "item_id", scrub(bad.itemID), "session_id", scrub(bad.sessionID),
+				"reason", scrub(bad.reason))
+		}
+		// A partial pass cannot tell us a previous rejection cleared.
+		if report.Malformed > 0 || (err == nil && report.Failed == 0) {
+			previous = report
 		}
 		r.mu.Lock()
 		r.status.LastReport = report

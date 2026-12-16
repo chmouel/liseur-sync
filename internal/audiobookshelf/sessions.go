@@ -46,18 +46,23 @@ func (s *Service) importSessions(ctx context.Context, userID string, l *store.Au
 		}
 		reached := false
 		for _, remote := range batch.Sessions {
-			if err := remote.Validate(now); err != nil {
+			err := remote.Validate(now)
+			if remote.UpdatedAt >= minTimestampMs && remote.UpdatedAt <= boundary {
+				// Old rows can recur on every page fetch. Only a valid row
+				// for this item can end the traversal.
+				if err == nil && remote.LibraryItemID == l.ItemID {
+					reached = true
+				}
+				continue
+			}
+			if err != nil {
 				if errors.Is(err, ErrMalformedSession) {
-					rep.Malformed++
+					rep.malformed("session", l.ItemID, remote.ID, err.Error())
 				}
 				continue
 			}
 			if remote.LibraryItemID != l.ItemID {
-				rep.Malformed++
-				continue
-			}
-			if remote.UpdatedAt <= boundary {
-				reached = true
+				rep.malformed("session", l.ItemID, remote.ID, "session belongs to a different item")
 				continue
 			}
 			if err := s.importSession(ctx, userID, *l, mapping, remote, rep); err != nil {

@@ -26,6 +26,26 @@ type Report struct {
 	Failed          int
 	FirstError      error
 	FirstFailedItem string
+	firstMalformed  malformedRecord
+}
+
+type malformedRecord struct {
+	kind, itemID, sessionID, reason string
+}
+
+func (r *Report) malformed(kind, itemID, sessionID, reason string) {
+	r.Malformed++
+	if r.Malformed > 1 {
+		return
+	}
+	// A rejected ID can be as large as the response.
+	if len(itemID) > 256 {
+		itemID = "(oversized)"
+	}
+	if len(sessionID) > 256 {
+		sessionID = "(oversized)"
+	}
+	r.firstMalformed = malformedRecord{kind, itemID, sessionID, reason}
 }
 
 func (r *Report) fail(itemID string, err error) {
@@ -59,7 +79,7 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 	now := time.Now().UTC()
 	for _, p := range me.MediaProgress {
 		if err := p.Validate(now); err != nil {
-			rep.Malformed++
+			rep.malformed("progress", p.LibraryItemID, "", err.Error())
 			continue
 		}
 		progress[p.LibraryItemID] = p

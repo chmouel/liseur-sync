@@ -398,6 +398,23 @@ func TestSessionTraversalRetriesAfterAnInterruptedPage(t *testing.T) {
 	}
 }
 
+func TestMalformedSessionOutsideOverlapStopsWarning(t *testing.T) {
+	f := newABSFixture(t, []string{"Chapter 1"}, []string{"Chapter 1"})
+	f.link(t)
+	now := time.Now()
+	old := now.Add(-time.Hour)
+	f.sessions = []Session{
+		{ID: "latest", LibraryItemID: "item", StartedAt: now.Add(-time.Minute).UnixMilli(), UpdatedAt: now.UnixMilli(), TimeListening: 30},
+		{ID: "old", LibraryItemID: "item", StartedAt: old.Add(-time.Minute).UnixMilli(), UpdatedAt: old.UnixMilli(), TimeListening: 121},
+	}
+	if rep := f.pass(t); rep.Malformed != 1 || rep.Imported != 1 {
+		t.Fatalf("initial import: %+v", rep)
+	}
+	if rep := f.pass(t); rep.Malformed != 0 || rep.Imported != 0 {
+		t.Fatalf("historical session reported again: %+v", rep)
+	}
+}
+
 func TestFutureSessionIsRetriedAcrossRestart(t *testing.T) {
 	titles := []string{"Chapter 1", "Chapter 2"}
 	f := newABSFixture(t, titles, titles)
