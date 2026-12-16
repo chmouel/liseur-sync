@@ -734,6 +734,7 @@ func (s *Server) renderBookSpotifyCard(
 		return
 	}
 	page.Spotify = &v
+	page.AudioOpen = true
 	page.ActiveAudioTab = "spotify"
 	bookPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), page).Render(r.Context(), w)
 }

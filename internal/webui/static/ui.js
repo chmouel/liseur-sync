@@ -508,27 +508,11 @@
     });
   })();
 
-  const description = document.getElementById('book-description');
-  if (description) {
-    const toggle = description.nextElementSibling;
-    function expand(open) {
-      description.classList.toggle('collapsed', !open);
-      toggle.setAttribute('aria-expanded', String(open));
-      toggle.textContent = open ? 'Show less' : 'Read more';
-      toggle.hidden = !open && description.scrollHeight <= description.clientHeight;
-    }
-    expand(false);
-    toggle.addEventListener('click', () => expand(toggle.getAttribute('aria-expanded') !== 'true'));
-    description.addEventListener('focusin', () => { if (!toggle.hidden) expand(true); });
-    window.addEventListener('resize', () => {
-      if (description.classList.contains('collapsed')) expand(false);
-    });
-  }
-
   // Book page: unified Audiobook tabs and inline panel toggles.
   (function () {
     function selectAudiobookTab(section, name, moveFocus) {
       if (!section || !name) return;
+      section.open = true;
       const tabs = section.querySelectorAll('[data-audiobook-tab]');
       const panels = section.querySelectorAll('[data-audiobook-panel]');
       let activeTab = null;
@@ -544,6 +528,18 @@
       });
       if (moveFocus && activeTab) activeTab.focus();
     }
+
+    function openAudioTarget() {
+      const section = document.getElementById('audiobook');
+      if (!section) return;
+      if (location.hash === '#audiobook') section.open = true;
+      if (location.hash === '#listen' || location.hash === '#spotify-card') {
+        const panel = document.getElementById(location.hash.slice(1))?.closest('[data-audiobook-panel]');
+        if (panel) selectAudiobookTab(section, panel.dataset.audiobookPanel, false);
+      }
+    }
+    openAudioTarget();
+    window.addEventListener('hashchange', openAudioTarget);
 
     document.addEventListener('click', function (e) {
       const tab = e.target.closest && e.target.closest('[data-audiobook-tab]');

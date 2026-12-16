@@ -33,8 +33,11 @@ func TestBookPageRendersADescriptionAsMarkup(t *testing.T) {
 	})
 
 	_, page := f.get(t, "/ui/books/"+bookID, f.cookie)
-	about := page[strings.Index(page, "<h2>About</h2>"):]
-	about = about[:strings.Index(about, "</section>")]
+	_, about, ok := strings.Cut(page, `<details class="card fold"><summary><h2>About</h2></summary>`)
+	if !ok {
+		t.Fatal("expected a collapsed About section")
+	}
+	about, _, _ = strings.Cut(about, "</details>")
 
 	if strings.Contains(about, "&lt;div") {
 		t.Errorf("the About card printed escaped markup:\n%s", about)

@@ -186,7 +186,19 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	v.Audio = s.bookAudio(r.Context(), u.ID, book, isAdmin(r))
 	v.Audiobookshelf = s.bookAudiobookshelfView(r.Context(), u, book)
 	v.Spotify = s.bookSpotifyView(r.Context(), u, book, v.Progression)
-	v.ActiveAudioTab = selectAudiobookTab(r.URL.Query().Get("tab"), v)
+	tab := r.URL.Query().Get("tab")
+	if tab == "" {
+		switch a := v.Audiobookshelf; {
+		case a != nil && (a.Generation.Running || a.Linked() && a.Item.Adjustment.Holding):
+			tab = "audiobookshelf"
+		case v.Audio != nil && v.Audio.CanMap && v.Audio.Generation.Running:
+			tab = "local"
+		case a != nil && a.ErrMsg != "":
+			tab = "audiobookshelf"
+		}
+	}
+	v.ActiveAudioTab = selectAudiobookTab(tab, v)
+	v.AudioOpen = tab != "" && v.ActiveAudioTab == tab
 	if rel, err := s.St.CatalogBookRelationsForBooks(
 		r.Context(), readerID(u), []string{book.ID},
 	); err == nil {

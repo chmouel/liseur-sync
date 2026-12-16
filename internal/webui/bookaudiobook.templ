@@ -16,8 +16,8 @@ templ checkIcon() {
 // bookAudiobookSection renders the single unified Audiobook card on the book
 // details page with tabs for Audiobookshelf, Local M4B, and Spotify.
 templ bookAudiobookSection(prefix, csrf string, b BookView) {
-	<section id="audiobook" class="card book-audiobook" aria-labelledby="audiobook-heading">
-		<h2 id="audiobook-heading">@uiIcon("Audiobookshelf") Audiobook</h2>
+	<details id="audiobook" class="card fold book-audiobook" open?={ b.AudioOpen }>
+		<summary><h2>Audiobook</h2></summary>
 		<script type="module" src={ prefix + "static/book-upload.js" }></script>
 		<div class="audiobook-tabs" role="tablist" aria-label="Audiobook providers">
 			if b.Audiobookshelf != nil {
@@ -116,7 +116,7 @@ templ bookAudiobookSection(prefix, csrf string, b BookView) {
 				@bookSpotifyCard(prefix, csrf, *b.Spotify)
 			</div>
 		}
-	</section>
+	</details>
 }
 
 templ recordingCover(prefix, id string, hasCover bool) {

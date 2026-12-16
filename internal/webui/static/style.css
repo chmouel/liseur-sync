@@ -1417,11 +1417,6 @@ button.linkish:hover, button.linkish:focus-visible {
 .book-danger-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
 .book-danger-controls label.check { margin: 0; font-size: .85rem; }
 .description { max-width: 68ch; line-height: 1.65; color: var(--ink-dim); overflow-wrap: anywhere; }
-.description.collapsed {
-	display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden;
-}
-.description + button[hidden] { display: none; }
-.description + button.linkish { color: var(--primary); font-size: .875rem; margin-top: .45rem; }
 .description > :first-child { margin-top: 0; }
 .description > :last-child { margin-bottom: 0; }
 .description p + p { margin-top: .75rem; }
@@ -3135,17 +3130,8 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .book-audiobook {
 	scroll-margin-top: calc(var(--topbar) + 1rem + env(safe-area-inset-top, 0px));
 	container-type: inline-size;
-	padding: clamp(1rem, 2.2vw, 1.65rem);
-	border-radius: .75rem;
 }
-.book-audiobook > h2 {
-	display: flex;
-	align-items: center;
-	gap: .65rem;
-	margin-bottom: 1rem;
-	font-size: 1.15rem;
-}
-.book-audiobook > h2 .ui-icon, .audio-setting > .ui-icon {
+.audio-setting > .ui-icon {
 	color: var(--primary);
 	background: color-mix(in srgb, var(--primary) 10%, transparent);
 	border-radius: .55rem;
@@ -3153,7 +3139,6 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	width: 2.15rem;
 	height: 2.15rem;
 }
-.book-audiobook > h2 .ui-icon { width: 2.45rem; height: 2.45rem; }
 .audiobook-tabs {
 	display: flex;
 	gap: .25rem;

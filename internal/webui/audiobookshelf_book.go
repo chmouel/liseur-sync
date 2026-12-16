@@ -303,6 +303,7 @@ func (s *Server) renderBookAudiobookshelfPanel(
 		return
 	}
 	page.Audiobookshelf = &v
+	page.AudioOpen = true
 	page.ActiveAudioTab = "audiobookshelf"
 	bookPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), page).Render(r.Context(), w)
 }

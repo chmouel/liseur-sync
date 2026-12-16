@@ -201,7 +201,7 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		t.Fatalf("GET book: %d", code)
 	}
 	aboutIdx := strings.Index(body, "<h2>About</h2>")
-	audioIdx := strings.Index(body, `<section id="audiobook"`)
+	audioIdx := strings.Index(body, `<details id="audiobook" class="card fold book-audiobook">`)
 	if aboutIdx == -1 || audioIdx == -1 || aboutIdx > audioIdx {
 		t.Fatalf("expected About before Audiobook section (about=%d audio=%d)", aboutIdx, audioIdx)
 	}
@@ -221,6 +221,10 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		}
 	}
 
+	_, opened := page(t, ts, aliceCookie, "/ui/books/"+bookID+"?tab=audiobookshelf")
+	if !strings.Contains(opened, `<details id="audiobook" class="card fold book-audiobook" open`) {
+		t.Fatal("an explicit audio tab should open the section")
+	}
 	if strings.Contains(body, "Transcript attached") || !strings.Contains(body, "Upload transcript") {
 		t.Fatal("expected an empty transcript form for chapter sync")
 	}

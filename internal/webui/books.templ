@@ -111,6 +111,7 @@ type BookView struct {
 	Spotify *BookSpotifyView
 	// ActiveAudioTab is the initially selected tab in the Audiobook section.
 	ActiveAudioTab string
+	AudioOpen bool
 }
 
 // BookSeriesLine is one series the organization card names: the shelf it
@@ -267,13 +268,12 @@ templ bookBody(prefix, csrf string, b BookView) {
 		</div>
 	</section>
 	if b.Description != "" {
-		<section class="card">
-			<h2>About</h2>
-			<div class="description" id="book-description">
+		<details class="card fold">
+			<summary><h2>About</h2></summary>
+			<div class="description">
 				@descriptionHTML(b.Description)
 			</div>
-			<button class="linkish" type="button" aria-controls="book-description" aria-expanded="false" hidden>Read more</button>
-		</section>
+		</details>
 	}
 	if b.hasAudiobookSection() {
 		@bookAudiobookSection(prefix, csrf, b)
