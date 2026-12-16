@@ -41,7 +41,7 @@ already have.**
 ### 1.2 Non-goals
 
 - **General-purpose media hosting.** PDF, comics and fixed-layout formats
-  require separate format-specific decisions. Companion M4B audiobooks
+  require separate format-specific decisions. Companion M4Bs and [track directories](adr/0074-split-audiobooks.md)
   are supported alongside EPUBs under [ADR-0057](adr/0057-native-watched-folder-audiobooks.md).
 - **Not a merge authority.** The server stores and orders operations; it
   never decides which position wins. Conflict resolution is a client
@@ -677,7 +677,7 @@ page. Changes take effect on restart
 Readers can upload a liseur-transcribe v1 file or start a job from the
 book page. Sync sends paths over a Unix socket only when its `/healthz`
 instance ID matches the HTTP server’s. Otherwise it streams the files.
-For a split Audiobookshelf recording, Sync sends an ordered list of
+For a split local or Audiobookshelf recording, Sync sends an ordered list of
 playable tracks, either as paths or as individual multipart fields.
 Transcribe returns one timeline for the whole recording.
 

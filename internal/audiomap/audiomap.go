@@ -724,13 +724,14 @@ func roman(s string) int {
 			total += v
 		}
 	}
-	if total <= 0 || toRoman(total) != s {
+	if total <= 0 || RomanNumeral(total) != s {
 		return 0
 	}
 	return total
 }
 
-func toRoman(n int) string {
+// RomanNumeral formats a chapter or volume number for title matching.
+func RomanNumeral(n int) string {
 	syms := []struct {
 		v int
 		s string

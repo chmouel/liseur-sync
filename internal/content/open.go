@@ -52,13 +52,31 @@ func OpenBook(
 	return opened, info.Size(), nil
 }
 
-// OpenAudiobook opens a catalog audiobook's .m4b file under its folder's root,
+// OpenAudiobook opens a catalog audio file under its folder's root,
 // enforcing the same rooted no-symlink open and stat verification as OpenBook.
 func OpenAudiobook(
 	ctx context.Context, rootPath string, ab store.CatalogAudiobook,
 ) (*os.File, int64, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
+	}
+	if IsAudioTrack(ab.RelativePath) {
+		f, err := OpenMappedAudio(rootPath, ab.RelativePath, ab.SizeBytes)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, 0, ErrStageMissing
+			}
+			if errors.Is(err, ErrSourceChanged) {
+				return nil, 0, err
+			}
+			return nil, 0, ErrUnsafePath
+		}
+		info, err := f.Stat()
+		if err != nil || !info.ModTime().Equal(ab.MTime) {
+			f.Close()
+			return nil, 0, ErrSourceChanged
+		}
+		return f, info.Size(), nil
 	}
 	opened, info, err := openUnderRoot(rootPath, ab.RelativePath)
 	if err != nil {

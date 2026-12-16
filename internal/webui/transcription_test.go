@@ -2,7 +2,9 @@ package webui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -223,7 +225,7 @@ func TestManualRecordingFolder(t *testing.T) {
 	if !matchesTrackFolder(mount, "", files) {
 		t.Fatal("matching multi-disc folder hidden")
 	}
-	tracks, err := s.recording(target, "file", mount)
+	tracks, err := s.recording(t.Context(), target, "file", mount)
 	if err != nil || len(tracks) != 2 || tracks[0].Path != filepath.Join(mount, "CD1/01.mp3") || tracks[1].Path != filepath.Join(mount, "CD2/01.mp3") {
 		t.Fatalf("wrong disc paths: %v, %v", tracks, err)
 	}
@@ -240,11 +242,60 @@ func TestManualRecordingFolder(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "a.m4b"), []byte("abc"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.recording(target, "file", mount+"//a.m4b"); err != nil {
+	if _, err := s.recording(t.Context(), target, "file", mount+"//a.m4b"); err != nil {
 		t.Fatal(err)
 	}
 	target.admin = false
-	if _, err := s.recording(target, "file", mount+"/a.m4b"); err == nil {
+	if _, err := s.recording(t.Context(), target, "file", mount+"/a.m4b"); err == nil {
 		t.Fatal("opened an unmapped file for a reader")
+	}
+}
+
+func TestLocalRecordingUsesCatalogOrderAndSnapshot(t *testing.T) {
+	ctx := t.Context()
+	s := Server{St: NewTestStore(t)}
+	root := t.TempDir()
+	if err := s.St.CreateFolder(ctx, store.Folder{ID: "audio", Name: "Audio", RootPath: root, Kind: store.FolderPlain}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "album"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var files []store.AudiobookTrack
+	names := []string{"2.MP3", "10.ogg", "11.opus"}
+	for _, name := range names {
+		file := filepath.Join(root, "album", name)
+		if err := os.WriteFile(file, []byte(name), 0600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, store.AudiobookTrack{Name: name, Size: info.Size(), MTime: info.ModTime()})
+	}
+	manifest, _ := json.Marshal(files)
+	target := transcriptTarget{audio: store.CatalogAudiobook{FolderID: "audio", RelativePath: "album", TracksJSON: manifest}}
+	tracks, err := s.recording(t.Context(), target, "", "")
+	if err != nil || len(tracks) != len(names) {
+		t.Fatalf("tracks: %d %v", len(tracks), err)
+	}
+	for i, track := range tracks {
+		f, err := track.Open(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(f)
+		f.Close()
+		if err != nil || string(data) != names[i] || track.Path != filepath.Join(root, "album", names[i]) || track.Ext != strings.ToLower(filepath.Ext(names[i])) {
+			t.Fatalf("track %d = %q, %v", i, data, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "album", names[1]), []byte("replaced"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := tracks[1].Open(ctx); err == nil {
+		f.Close()
+		t.Fatal("opened a changed track")
 	}
 }

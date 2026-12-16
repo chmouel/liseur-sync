@@ -657,7 +657,7 @@ func (s *Server) markLibraryAudio(ctx context.Context, userID string, rows []Lib
 	if len(ids) == 0 {
 		return
 	}
-	playable, err := s.St.PlayableAudiobookBookIDs(ctx, userID, ids)
+	playable, err := s.St.PlayableAudiobookBookIDs(ctx, userID, ids, false)
 	if err != nil {
 		return
 	}

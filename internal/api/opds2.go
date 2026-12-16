@@ -402,7 +402,7 @@ func (s *Server) opds2Publications(
 	}
 	var audio map[string]bool
 	if _, ok := s.Files.(AudiobookFiles); ok {
-		if audio, err = s.St.PlayableAudiobookBookIDs(ctx, userID, ids); err != nil {
+		if audio, err = s.St.PlayableAudiobookBookIDs(ctx, userID, ids, true); err != nil {
 			return nil, err
 		}
 	}

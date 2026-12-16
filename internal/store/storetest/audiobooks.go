@@ -700,7 +700,7 @@ func testPlayableAudiobookQueries(t *testing.T, open OpenFunc) {
 		viewer string
 		want   []string
 	}{{both.ID, []string{playable}}, {"", []string{playable}}, {booksOnly.ID, nil}} {
-		got, err := s.PlayableAudiobookBookIDs(ctx, tc.viewer, ids)
+		got, err := s.PlayableAudiobookBookIDs(ctx, tc.viewer, ids, false)
 		if err != nil {
 			t.Fatal(err)
 		}

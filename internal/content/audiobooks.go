@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -73,6 +74,17 @@ func (r *Reconciler) reconcilePlainAudiobooks(
 			return store.ReconcileResult{}, err
 		}
 		prior, hadPrior := byPath[abFile.RelativePath]
+		if len(abFile.Tracks) > 0 {
+			obs, err := readRecording(ctx, folder.RootPath, abFile, prior)
+			if err != nil {
+				r.log.Warn("skipping unreadable recording", "folder", folder.ID, "path", abFile.RelativePath, "error", err)
+				audioComplete = false
+				continue
+			}
+			obs.Replaces = hadPrior && prior.ContentSHA256 != obs.ContentSHA256
+			observed = append(observed, obs)
+			continue
+		}
 		if hadPrior && audiobookUnchanged(prior, abFile) {
 			observed = append(observed, store.ObservedAudiobook{
 				RelativePath:  abFile.RelativePath,
@@ -707,6 +719,29 @@ func (r *Reconciler) computeAudiobookAlignment(
 	return mapping, true, err
 }
 
+// A track directory may use "First Last - Title 2" where the EPUB
+// has "Last, First" and "Title II". Keep the volume in the match.
+func recordingAuthor(name string, split bool) string {
+	if last, first, ok := strings.Cut(name, ","); split && ok && !strings.Contains(first, ",") {
+		name = first + " " + last
+	}
+	return abFold(name)
+}
+
+func recordingTitleKeys(ab store.CatalogAudiobook) []string {
+	keys := abCandidateTitleKeys(ab.Title, ab.SeriesName)
+	if ab.Split() {
+		for _, key := range keys {
+			if i := strings.LastIndexByte(key, ' '); i > 0 {
+				if n, err := strconv.Atoi(key[i+1:]); err == nil && n > 0 && n < 100 {
+					keys = append(keys, key[:i+1]+audiomap.RomanNumeral(n))
+				}
+			}
+		}
+	}
+	return keys
+}
+
 func matchCatalogAudiobooksToBooks(
 	books []store.CatalogBook,
 	audiobooks []store.CatalogAudiobook,
@@ -714,6 +749,24 @@ func matchCatalogAudiobooksToBooks(
 	idsByBook map[string][]store.BookIdentifier,
 ) []matchedBookPair {
 	usedBooks := make(map[string]bool)
+	// Discovering a track directory must not displace a single-file
+	// pairing and its transcript when upgrading an existing library.
+	var single, split []store.CatalogAudiobook
+	for _, ab := range audiobooks {
+		if ab.Split() {
+			split = append(split, ab)
+		} else {
+			single = append(single, ab)
+		}
+	}
+	pairs := matchRecordings(books, single, authorsByBook, idsByBook, usedBooks)
+	return append(pairs, matchRecordings(books, split, authorsByBook, idsByBook, usedBooks)...)
+}
+
+func matchRecordings(books []store.CatalogBook, audiobooks []store.CatalogAudiobook, authorsByBook map[string][]string, idsByBook map[string][]store.BookIdentifier, usedBooks map[string]bool) []matchedBookPair {
+	if len(audiobooks) == 0 {
+		return nil
+	}
 	usedAudio := make(map[string]bool)
 	var pairs []matchedBookPair
 
@@ -744,6 +797,12 @@ func matchCatalogAudiobooksToBooks(
 	stemKey := func(folderID, relative string) string {
 		return folderID + ":" + strings.TrimSuffix(relative, path.Ext(relative))
 	}
+	audioStem := func(ab store.CatalogAudiobook) string {
+		if ab.Split() {
+			return ab.FolderID + ":" + ab.RelativePath
+		}
+		return stemKey(ab.FolderID, ab.RelativePath)
+	}
 	booksByStem := make(map[string][]store.CatalogBook)
 	audioByStem := make(map[string][]store.CatalogAudiobook)
 	for _, b := range books {
@@ -754,7 +813,7 @@ func matchCatalogAudiobooksToBooks(
 	}
 	for _, ab := range audiobooks {
 		if !usedAudio[ab.ID] && ab.RelativePath != "" {
-			key := stemKey(ab.FolderID, ab.RelativePath)
+			key := audioStem(ab)
 			audioByStem[key] = append(audioByStem[key], ab)
 		}
 	}
@@ -762,7 +821,7 @@ func matchCatalogAudiobooksToBooks(
 		if usedAudio[ab.ID] || ab.RelativePath == "" {
 			continue
 		}
-		key := stemKey(ab.FolderID, ab.RelativePath)
+		key := audioStem(ab)
 		stemBooks := booksByStem[key]
 		if len(stemBooks) != 1 || len(audioByStem[key]) != 1 || usedBooks[stemBooks[0].ID] {
 			continue
@@ -789,6 +848,9 @@ func matchCatalogAudiobooksToBooks(
 			continue
 		}
 		dir := path.Dir(ab.RelativePath)
+		if ab.Split() {
+			dir = ab.RelativePath
+		}
 		if dir != "." && dir != "" {
 			audioByDir[ab.FolderID+":"+dir] = append(audioByDir[ab.FolderID+":"+dir], ab)
 		}
@@ -903,11 +965,11 @@ func matchCatalogAudiobooksToBooks(
 		if len(abAuthors) == 0 {
 			continue
 		}
-		abAuthorKey := abFold(abAuthors[0])
+		abAuthorKey := recordingAuthor(abAuthors[0], ab.Split())
 		if abAuthorKey == "" {
 			continue
 		}
-		titleKeys := abCandidateTitleKeys(ab.Title, ab.SeriesName)
+		titleKeys := recordingTitleKeys(ab)
 		if len(titleKeys) == 0 {
 			continue
 		}
@@ -933,7 +995,7 @@ func matchCatalogAudiobooksToBooks(
 			}
 			authorMatch := false
 			for _, a := range authorsByBook[b.ID] {
-				if abFold(a) == abAuthorKey {
+				if recordingAuthor(a, ab.Split()) == abAuthorKey {
 					authorMatch = true
 					break
 				}
@@ -959,10 +1021,10 @@ func matchCatalogAudiobooksToBooks(
 			if len(otherAuthors) == 0 {
 				continue
 			}
-			otherAuthorKey := abFold(otherAuthors[0])
+			otherAuthorKey := recordingAuthor(otherAuthors[0], otherAB.Split())
 			authorOK := false
 			for _, a := range authorsByBook[candidateBook.ID] {
-				if abFold(a) == otherAuthorKey {
+				if recordingAuthor(a, otherAB.Split()) == otherAuthorKey {
 					authorOK = true
 					break
 				}
@@ -970,7 +1032,7 @@ func matchCatalogAudiobooksToBooks(
 			if !authorOK {
 				continue
 			}
-			for _, tk := range abCandidateTitleKeys(otherAB.Title, otherAB.SeriesName) {
+			for _, tk := range recordingTitleKeys(otherAB) {
 				if tk == bTitleKey {
 					reverseMatches++
 					break

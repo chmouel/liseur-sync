@@ -14,7 +14,7 @@ templ checkIcon() {
 }
 
 // bookAudiobookSection renders the single unified Audiobook card on the book
-// details page with tabs for Audiobookshelf, Local M4B, and Spotify.
+// details page with tabs for Audiobookshelf, Local audio, and Spotify.
 templ bookAudiobookSection(prefix, csrf string, b BookView) {
 	<details id="audiobook" class="card fold book-audiobook" open?={ b.AudioOpen }>
 		<summary><h2>Audiobook</h2></summary>
@@ -51,7 +51,7 @@ templ bookAudiobookSection(prefix, csrf string, b BookView) {
 					tabindex={ tabIndex(active) }
 					data-audiobook-tab="local"
 				>
-					<span>Local M4B</span>
+					<span>Local audio</span>
 					if b.Audio != nil {
 						<span class="tab-indicator tab-indicator-linked" title="Attached">
 							@checkIcon()
@@ -465,7 +465,7 @@ templ bookAudiobookshelfSearchResults(prefix, csrf string, v BookAudiobookshelfV
 	}
 }
 
-// bookLocalAudioPanel renders the Local M4B tab body: an inline player when
+// bookLocalAudioPanel renders the Local audio tab body: an inline player when
 // the audiobook lines up with the text, an unmapped notice when it does not,
 // or the upload form when no local M4B is attached yet.
 templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
@@ -473,7 +473,13 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 		id="listen"
 		class="audiobook-provider-body"
 		tabindex="-1"
-		if b.Audio != nil && b.Audio.Playable {
+		if b.Audio != nil && (b.Audio.Playable || b.Audio.Preview) {
+			if b.Audio.Split {
+				data-split="true"
+			}
+			if b.Audio.Preview {
+				data-preview="true"
+			}
 			data-book-audio={ b.ID }
 			data-api-base={ prefix + "../" }
 			data-token-url={ prefix + "reader/token" }
@@ -504,7 +510,10 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 				</div>
 			</div>
 			@transcriptPanel(prefix, csrf, b.ID, "local", "", b.Audio.TranscriptPassages, b.Audio.CanMap, b.Audio.Generation)
-			if b.Audio.Playable {
+			if b.Audio.Preview {
+				<p class="muted">Listen here without syncing your place. Add a transcript to follow along in the reader.</p>
+			}
+			if b.Audio.Playable || b.Audio.Preview {
 				@audioPlayer(audioPlayerView{Inline: true, Src: prefix + "books/" + b.ID + "/audio", Seconds: b.Audio.Seconds, Chapters: b.Audio.Chapters})
 				<script type="module" src={ prefix + "static/book-audio.js" }></script>
 			} else {

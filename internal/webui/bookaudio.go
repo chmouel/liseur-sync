@@ -30,12 +30,13 @@ type AudiobookUploader interface {
 
 // BookAudioView is the audiobook paired with a book, as its page shows it.
 type BookAudioView struct {
-	Generation generationView
-	Title      string
-	HasCover   bool
-	Meta       string
-	Seconds    float64
-	Chapters   []BookAudioChapter
+	Split, Preview bool
+	Generation     generationView
+	Title          string
+	HasCover       bool
+	Meta           string
+	Seconds        float64
+	Chapters       []BookAudioChapter
 	// Playable is a pairing the API would stream positions across: the
 	// same gate as audio/info, so the player never offers what the
 	// endpoints behind it would refuse.
@@ -72,6 +73,7 @@ func (s *Server) bookAudio(ctx context.Context, viewerID string, book store.Cata
 		return nil
 	}
 	v := &BookAudioView{
+		Split:      ab.Split(),
 		Generation: s.generation(viewerID, book.ID, "local"),
 		CanMap:     s.checkLocalMapping(ctx, viewerID, book, ab, admin) == nil,
 		Title:      cmp.Or(ab.Title, book.Title),
@@ -80,11 +82,11 @@ func (s *Server) bookAudio(ctx context.Context, viewerID string, book store.Cata
 	}
 	var mapping audiomap.Mapping
 	if book.Status == store.BookActive &&
-		link.State == store.BookAudiobookActive &&
 		link.EditionSHA == book.ContentSHA256 &&
 		link.AudiobookSHA == ab.ContentSHA256 &&
 		link.MappingKey == audiomap.CatalogMappingKey(book, ab) {
-		v.Playable = json.Unmarshal(link.MappingJSON, &mapping) == nil && len(mapping.Segments) > 0
+		v.Preview = ab.Split() && link.State == store.BookAudiobookUnmapped
+		v.Playable = link.State == store.BookAudiobookActive && json.Unmarshal(link.MappingJSON, &mapping) == nil && len(mapping.Segments) > 0
 	}
 	if v.Playable && mapping.Transcribed {
 		v.TranscriptPassages = len(mapping.Segments)

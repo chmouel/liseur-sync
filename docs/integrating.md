@@ -1420,23 +1420,26 @@ instead, since an icon asker needs an image rather than an answer.
 
 All of these need a token with `library-read`.
 
-When a watched folder also contains a companion `.m4b` audiobook aligned
+When a watched folder also contains a companion recording aligned
 to the book (and the caller holds `user_folders` grants on both the
 book's folder and the audiobook's folder):
 
 - `GET /v1/books/{id}/audio/info` returns metadata and chapter marks under
   `audiobook`, chapter or passage alignment under `mapping`, whether Whisper STT
   refinement is configured (`stt_enabled`), and the initial `audio_time`
-  mapped from the caller's latest reading position.
+  mapped from the caller's latest reading position. When `audiobook.split`
+  is true, each chapter is one file. Times are seconds from the start
+  of the whole recording, including when using a transcript.
 - `POST /v1/books/{id}/audio/ticket` mints an HMAC-signed stream
   ticket bound to the caller's token and the audiobook's content digest,
   valid for up to 6 hours or until that token expires, whichever is sooner.
   It returns `{"stream_url": "v1/books/{id}/audio/stream/{ticket}", "expires_at": "…"}`.
 - `GET /v1/books/{id}/audio/stream/{ticket}` (and `HEAD`) streams the
-  `.m4b` (`audio/mp4`) with `Accept-Ranges: bytes` and a strong `ETag`
-  (`"<audiobook_sha>"`) for `If-Range` byte-range resumption, verifying
-  on each request that the originating token is unrevoked and folder
-  grants remain active.
+  M4B (`audio/mp4`). For split audio append `?track=0`, `?track=1` and so
+  on to the same ticket URL for MP3 (`audio/mpeg`) or OGG and Opus
+  (`audio/ogg`). Seek within a file by subtracting its chapter start.
+  Each request checks the token and grants. Byte ranges and strong
+  ETags refer to the selected file. Live STT refinement requires M4B.
 - `POST /v1/books/{id}/audio/locate` maps bi-directionally between an
   `audio_time` and a Readium `locator` / `progression`. Passing
   `{"audio_time": 420.5, "refine_stt": true}` slices the 10 seconds of

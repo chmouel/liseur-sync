@@ -214,7 +214,7 @@ func (s *Store) listCatalogBooks(
 		 WHERE b.folder_id = ? AND b.status = 'active'`
 	args := []any{folderID}
 	if playableOnly {
-		clause, clauseArgs := playableAudiobookClause(viewerID)
+		clause, clauseArgs := playableAudiobookClause(viewerID, false)
 		query += ` AND ` + clause
 		args = append(args, clauseArgs...)
 	}

@@ -66,9 +66,9 @@ type ScannedFile struct {
 	ModifiedAt   time.Time
 }
 
-// ScannedAudiobook is one .m4b audiobook a traversal found, together with
-// any companion .cue file sitting beside it in the same directory.
+// ScannedAudiobook describes an M4B with optional cue sheet or a track directory.
 type ScannedAudiobook struct {
+	Tracks          []ScannedFile
 	RelativePath    string
 	SizeBytes       int64
 	ModifiedAt      time.Time
@@ -85,6 +85,7 @@ type ScannedAudiobook struct {
 // the reconciler declines to mark anything absent. Everything else in the
 // report is diagnostics.
 type ScanReport struct {
+	filesSeen  int
 	Files      []ScannedFile
 	Audiobooks []ScannedAudiobook
 	// Complete reports that every directory beneath the root was read to
@@ -187,6 +188,9 @@ func scanDirectory(
 		return strings.Compare(a.Name(), b.Name())
 	})
 
+	var tracks []ScannedFile
+	var hasM4B bool
+	dirComplete := true
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			report.Complete = false
@@ -202,6 +206,7 @@ func scanDirectory(
 			// ordinary in a directory somebody else owns, and it is not
 			// evidence of anything: the next sweep decides.
 			report.Complete = false
+			dirComplete = false
 			report.Skipped++
 			continue
 		}
@@ -222,28 +227,25 @@ func scanDirectory(
 				return err
 			}
 		case info.Mode().IsRegular():
-			if isPublicationName(name) {
-				if len(report.Files)+len(report.Audiobooks) >= limits.MaxFiles {
-					report.Complete = false
-					return nil
-				}
-				report.Files = append(report.Files, ScannedFile{
-					RelativePath: path.Join(prefix, name),
-					SizeBytes:    info.Size(),
-					ModifiedAt:   info.ModTime().UTC(),
-				})
+			track := prefix != "" && IsAudioTrack(name)
+			if !track && !isPublicationName(name) && !isAudiobookName(name) {
+				report.Skipped++
 				continue
 			}
-			if isAudiobookName(name) {
-				if len(report.Files)+len(report.Audiobooks) >= limits.MaxFiles {
-					report.Complete = false
-					return nil
-				}
-				ab := ScannedAudiobook{
-					RelativePath: path.Join(prefix, name),
-					SizeBytes:    info.Size(),
-					ModifiedAt:   info.ModTime().UTC(),
-				}
+			if report.filesSeen >= limits.MaxFiles {
+				report.Complete = false
+				return nil
+			}
+			report.filesSeen++
+			file := ScannedFile{RelativePath: path.Join(prefix, name), SizeBytes: info.Size(), ModifiedAt: info.ModTime().UTC()}
+			switch {
+			case track:
+				tracks = append(tracks, file)
+			case isPublicationName(name):
+				report.Files = append(report.Files, file)
+			default:
+				hasM4B = true
+				ab := ScannedAudiobook{RelativePath: file.RelativePath, SizeBytes: file.SizeBytes, ModifiedAt: file.ModifiedAt}
 				if cueName, cueInfo, ok := findCompanionCue(dir, entries, name); ok {
 					ab.CueRelativePath = path.Join(prefix, cueName)
 					ab.CueSizeBytes = cueInfo.Size()
@@ -251,14 +253,15 @@ func scanDirectory(
 					ab.CueModifiedAt = &cueMod
 				}
 				report.Audiobooks = append(report.Audiobooks, ab)
-				continue
 			}
-			report.Skipped++
 		default:
 			// Devices, sockets and fifos. Opening one can block forever,
 			// which is reason enough on a semi-trusted root.
 			report.Skipped++
 		}
+	}
+	if !hasM4B && len(tracks) > 0 && dirComplete {
+		report.Audiobooks = append(report.Audiobooks, scanRecording(prefix, tracks))
 	}
 	return nil
 }

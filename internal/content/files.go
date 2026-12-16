@@ -45,7 +45,7 @@ func (f *Files) OpenBookCover(
 	return OpenBookCover(ctx, root, book)
 }
 
-// OpenAudiobook opens the .m4b file behind a catalog audiobook. The caller owns the file.
+// OpenAudiobook opens one catalog audio file. The caller owns the file.
 func (f *Files) OpenAudiobook(
 	ctx context.Context, ab store.CatalogAudiobook,
 ) (*os.File, int64, error) {

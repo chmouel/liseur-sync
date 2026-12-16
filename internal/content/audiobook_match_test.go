@@ -148,3 +148,15 @@ func TestFilenameMatchSkipsAnAmbiguousName(t *testing.T) {
 		t.Fatalf("pairs = %+v, want none", pairs)
 	}
 }
+
+func TestTrackDiscoveryPreservesM4BPairing(t *testing.T) {
+	books := []store.CatalogBook{{ID: "book", FolderID: "f", RelativePath: "Book.epub"}}
+	audio := []store.CatalogAudiobook{
+		{ID: "tracks", FolderID: "f", RelativePath: "Book", TracksJSON: []byte(`[{"Name":"01.mp3"}]`)},
+		{ID: "single", FolderID: "f", RelativePath: "Book.m4b"},
+	}
+	pairs := matchCatalogAudiobooksToBooks(books, audio, nil, nil)
+	if len(pairs) != 1 || pairs[0].audiobook.ID != "single" {
+		t.Fatalf("expected M4B to keep its pairing, got %v", pairs)
+	}
+}

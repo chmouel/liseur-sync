@@ -2,7 +2,7 @@
 
 import "./reader-engine.js";
 import { audioPanel } from "./reader-audio-panel.js";
-import { seekScrubber } from "./audio-seek.js";
+import { recordingClock, seekScrubber } from "./audio-seek.js";
 import { screenWakeLock } from "./audio-wake-lock.js";
 import {
   installMediaSession, updateMediaPosition, setMediaPlaybackState, clearMediaSession,
@@ -2892,8 +2892,8 @@ function audioSessionOpen() {
 }
 
 function liveAudioFraction() {
-  if (!audioSwappingSrc && audioEl && audioInfo && (audioActivelyPlaying || audioWantsPlay || audioEl.currentTime > 0)) {
-    const mapped = audioPlaybackPosition(audioEl.currentTime);
+  if (!audioSwappingSrc && audioEl && audioInfo && (audioActivelyPlaying || audioWantsPlay || playhead.currentTime > 0)) {
+    const mapped = audioPlaybackPosition(playhead.currentTime);
     if (mapped && finite(mapped.progression)) return mapped.progression;
   }
   return undefined;
@@ -5103,6 +5103,7 @@ window.addEventListener("beforeunload", () => {
 // --------------------------------------------------------- audiobook
 
 let audioTicketTimer = null;
+const playhead = recordingClock(audioEl);
 let audioTicketRefreshing = false;
 let audioTicketExpiresMs = NaN;
 let audioScrubbing = false;
@@ -5178,7 +5179,7 @@ function audioMediaArtwork(iconHref) {
 
 function syncAudioMediaMetadata(force = false) {
   if (!audioMediaSession || audioBar?.hidden) return;
-  const cur = Number.isFinite(audioEl?.currentTime) ? audioEl.currentTime : 0;
+  const cur = Number.isFinite(playhead?.currentTime) ? playhead.currentTime : 0;
   const chapter = audioChapterAt(cur) || "";
   const title = bookTitle() || audioInfo?.audiobook?.title || "Audiobook";
   const key = title + "\u0000" + chapter;
@@ -5312,7 +5313,7 @@ function snapNarration(locator, t) {
 // navigate by progression; it cannot when the chapter is not rendered.
 function showNarration({ navigate = true } = {}) {
   if (!audioHighlight || !audioEl || !audioInfo || audioBar?.hidden || !ready || !view) return false;
-  const t = audioEl.currentTime;
+  const t = playhead.currentTime;
   const mapped = audioPlaybackPosition(t);
   const chapter = narrationChapter(mapped);
   if (!chapter) {
@@ -5362,7 +5363,7 @@ function showNarration({ navigate = true } = {}) {
 
 function followAudioAtPlayhead() {
   if (!audioEl || audioEl.seeking || audioSwappingSrc || !followAudio || !ready || audioBar?.hidden) return;
-  const mapped = audioPlaybackPosition(audioEl.currentTime);
+  const mapped = audioPlaybackPosition(playhead.currentTime);
   if (showNarration() || !mapped?.segment) return;
   void navigateToAudioTarget(audioLocator(mapped), mapped.progression);
 }
@@ -5378,7 +5379,7 @@ function audioLocator(mapped) {
 
 function saveTranscriptPosition() {
   if (!audioInfo?.mapping?.transcribed || !ready || audioBar?.hidden || audioSwappingSrc || audioEl.seeking) return;
-  const mapped = audioTimeToBook(audioEl.currentTime);
+  const mapped = audioTimeToBook(playhead.currentTime);
   if (mapped) recordAudioPosition(audioLocator(mapped), mapped.progression);
 }
 
@@ -5474,7 +5475,7 @@ async function mintAudioTicket(preserveState = false, forceSwap = false) {
     audioTicketExpiresMs = plan.expiresMs;
     if (plan.shouldSwapSrc) {
       const nextSrc = resolveStreamURL(data.stream_url);
-      const savedTime = preserveState ? audioEl.currentTime : (Number(audioInfo?.audio_time) || 0);
+      const savedTime = preserveState ? playhead.currentTime : (Number(audioInfo?.audio_time) || 0);
       const savedRate = Number(audioRateSelect?.value) || audioEl.playbackRate || 1;
       const shouldResume = preserveState && (audioWantsPlay || !audioEl.paused);
       audioActivelyPlaying = false;
@@ -5485,8 +5486,10 @@ async function mintAudioTicket(preserveState = false, forceSwap = false) {
       }
       audioSwappingSrc = true;
       try {
-        audioEl.src = nextSrc;
-        audioEl.playbackRate = savedRate;
+        const recording = audioInfo?.audiobook;
+        const tracks = recording?.split ? recording.chapters.map(c => c.start) : [];
+        playhead.load(nextSrc, tracks, recording?.duration_seconds, savedTime);
+        audioEl.defaultPlaybackRate = audioEl.playbackRate = savedRate;
         if (audioEl.readyState < 1) {
           await new Promise((resolve, reject) => {
             const finish = (error) => {
@@ -5503,7 +5506,7 @@ async function mintAudioTicket(preserveState = false, forceSwap = false) {
             audioEl.addEventListener("error", failed, { once: true });
           });
         }
-        audioEl.currentTime = savedTime;
+        playhead.currentTime = savedTime;
       } finally {
         audioSwappingSrc = false;
       }
@@ -5532,8 +5535,8 @@ function recordAudioPosition(locator, progression) {
   if (finite(locator.locations?.progression)) {
     audioLastSyncedChapProg = locator.locations.progression;
   }
-  if (audioEl && finite(audioEl.currentTime)) {
-    audioLastSyncedAudioTime = audioEl.currentTime;
+  if (audioEl && finite(playhead.currentTime)) {
+    audioLastSyncedAudioTime = playhead.currentTime;
   }
   if (locator.href) audioLastSyncedHref = locator.href;
   audioSyncLocator = {
@@ -5579,8 +5582,8 @@ async function navigateToAudioTarget(locator, progression) {
         if (finite(locator?.locations?.progression)) {
           audioLastSyncedChapProg = locator.locations.progression;
         }
-        if (audioEl && finite(audioEl.currentTime)) {
-          audioLastSyncedAudioTime = audioEl.currentTime;
+        if (audioEl && finite(playhead.currentTime)) {
+          audioLastSyncedAudioTime = playhead.currentTime;
         }
         if (locator?.href) audioLastSyncedHref = locator.href;
         readingDirty = true;
@@ -5682,23 +5685,23 @@ async function refineAudioSTT(reqTime, { allowPlaying = false, announce = !allow
     if (!data?.stt_matched) status = "Using estimated position";
     if (allowPlaying) {
       if (!followAudio || !data?.stt_matched || !data?.locator) return false;
-      if (audioEl.paused || Math.abs(audioEl.currentTime - reqTime) > 25) return false;
+      if (audioEl.paused || Math.abs(playhead.currentTime - reqTime) > 25) return false;
       const requested = audioTimeToBook(reqTime);
-      const mapped = audioTimeToBook(audioEl.currentTime);
+      const mapped = audioTimeToBook(playhead.currentTime);
       if (!mapped || mapped.segment !== requested?.segment || mapped.href !== requested.href) return false;
       const snapped = audioHighlight && snapNarration(data.locator, reqTime);
       const adjusted = applyAudioElapsedOffset(
         data.locator,
         data.progression,
         reqTime,
-        audioEl.currentTime,
+        playhead.currentTime,
       );
       if (finite(adjusted.progression)) {
         audioSTTAnchor = {
           segment: mapped.segment,
           mappedHref: mapped.href,
           mappedProgression: mapped.progression,
-          audioTime: audioEl.currentTime,
+          audioTime: playhead.currentTime,
           progression: adjusted.progression,
         };
       }
@@ -5711,7 +5714,7 @@ async function refineAudioSTT(reqTime, { allowPlaying = false, announce = !allow
       if (finite(adjusted.progression)) status = "Speech matched";
       return true;
     }
-    if (!audioEl.paused || Math.abs(audioEl.currentTime - reqTime) >= 0.5) {
+    if (!audioEl.paused || Math.abs(playhead.currentTime - reqTime) >= 0.5) {
       return false;
     }
     if (data?.locator) {
@@ -5749,9 +5752,9 @@ function refineAudioPauseSTT(reqTime) {
 
 function updateAudioTimelineUI() {
   if (!audioEl) return;
-  const cur = Number.isFinite(audioEl.currentTime) ? audioEl.currentTime : 0;
-  const dur = Number.isFinite(audioEl.duration) && audioEl.duration > 0
-    ? audioEl.duration
+  const cur = Number.isFinite(playhead.currentTime) ? playhead.currentTime : 0;
+  const dur = Number.isFinite(playhead.duration) && playhead.duration > 0
+    ? playhead.duration
     : (Number(audioInfo?.audiobook?.duration_seconds) || 0);
   if (audioCurrentLabel) audioCurrentLabel.textContent = formatAudioSeconds(cur);
   if (audioDurationLabel) audioDurationLabel.textContent = formatAudioSeconds(dur);
@@ -5789,7 +5792,7 @@ async function syncAudioFromCurrentPage(autoPlay = false) {
     if (Number.isFinite(data?.audio_time)) {
       audioSyncLocator = null;
       audioDrivenPage = false;
-      audioEl.currentTime = data.audio_time;
+      playhead.currentTime = data.audio_time;
       updateAudioTimelineUI();
       setFollowAudio(true);
       if (autoPlay && audioEl.paused) await audioEl.play().catch(() => {});
@@ -5848,8 +5851,8 @@ if (audioToggleBtn && audioBar && audioEl) {
 
   function skipAudioBy(by) {
     abortAudioSTT();
-    const end = Number.isFinite(audioEl.duration) ? audioEl.duration : Infinity;
-    audioEl.currentTime = Math.max(0, Math.min(end, (audioEl.currentTime || 0) + by));
+    const end = Number.isFinite(playhead.duration) ? playhead.duration : Infinity;
+    playhead.currentTime = Math.max(0, Math.min(end, (playhead.currentTime || 0) + by));
     updateAudioTimelineUI();
   }
 
@@ -5861,11 +5864,11 @@ if (audioToggleBtn && audioBar && audioEl) {
   function skipAudioChapter(delta) {
     const starts = audioChapterStarts();
     if (!starts.length) return;
-    const t = audioEl.currentTime || 0;
+    const t = playhead.currentTime || 0;
     let at = -1;
     for (let i = 0; i < starts.length && t >= starts[i]; i++) at = i;
     abortAudioSTT();
-    audioEl.currentTime = starts[Math.max(0, Math.min(starts.length - 1, at + delta))];
+    playhead.currentTime = starts[Math.max(0, Math.min(starts.length - 1, at + delta))];
     updateAudioTimelineUI();
   }
 
@@ -5880,7 +5883,7 @@ if (audioToggleBtn && audioBar && audioEl) {
         seekto: (details) => {
           if (!Number.isFinite(details?.seekTime)) return;
           abortAudioSTT();
-          audioEl.currentTime = details.seekTime;
+          playhead.currentTime = details.seekTime;
           updateAudioTimelineUI();
         },
         previoustrack: () => skipAudioChapter(-1),
@@ -5938,7 +5941,7 @@ if (audioToggleBtn && audioBar && audioEl) {
 
   audioRateSelect?.addEventListener("change", () => {
     const r = Number(audioRateSelect.value);
-    if (Number.isFinite(r) && r > 0) audioEl.playbackRate = r;
+    if (Number.isFinite(r) && r > 0) audioEl.defaultPlaybackRate = audioEl.playbackRate = r;
     updateAudioTimelineUI();
   });
 
@@ -5955,7 +5958,7 @@ if (audioToggleBtn && audioBar && audioEl) {
         audioScrubbing = false;
         if (!Number.isFinite(target)) return;
         abortAudioSTT();
-        audioEl.currentTime = target;
+        playhead.currentTime = target;
         updateAudioTimelineUI();
       },
       onCancel: () => {
@@ -5970,7 +5973,7 @@ if (audioToggleBtn && audioBar && audioEl) {
     setFollowAudio(next);
     if (next && audioEl) {
       narrationFollowed = { key: "", at: -Infinity };
-      const mapped = audioPlaybackPosition(audioEl.currentTime);
+      const mapped = audioPlaybackPosition(playhead.currentTime);
       if (mapped?.segment && !showNarration()) {
         void navigateToAudioTarget(
           {
@@ -5985,7 +5988,7 @@ if (audioToggleBtn && audioBar && audioEl) {
         );
       }
       if (!audioEl.paused && audioInfo?.stt_enabled) {
-        void refineAudioSTT(audioEl.currentTime, { allowPlaying: true, announce: true });
+        void refineAudioSTT(playhead.currentTime, { allowPlaying: true, announce: true });
       }
     }
   });
@@ -6005,9 +6008,9 @@ if (audioToggleBtn && audioBar && audioEl) {
     narrationFollowed = { key: "", at: -Infinity };
     if (audioEl.paused) {
       showNarration();
-      void refineAudioSTT(audioEl.currentTime, { allowPlaying: false });
+      void refineAudioSTT(playhead.currentTime, { allowPlaying: false });
     } else {
-      const mapped = audioPlaybackPosition(audioEl.currentTime);
+      const mapped = audioPlaybackPosition(playhead.currentTime);
       if (mapped?.segment && !showNarration()) {
         void navigateToAudioTarget(
           {
@@ -6022,7 +6025,7 @@ if (audioToggleBtn && audioBar && audioEl) {
         );
       }
       if (audioInfo?.stt_enabled) {
-        void refineAudioSTT(audioEl.currentTime, { allowPlaying: true, announce: true });
+        void refineAudioSTT(playhead.currentTime, { allowPlaying: true, announce: true });
       }
     }
   });
@@ -6065,9 +6068,9 @@ if (audioToggleBtn && audioBar && audioEl) {
       audioLastCheckpointAt = performance.now();
     }
     if (followAudio && audioInfo?.stt_enabled) {
-      audioPlaybackPosition(audioEl.currentTime);
+      audioPlaybackPosition(playhead.currentTime);
       if (!audioSTTAnchor || performance.now() - audioLastLiveSTTAt >= LIVE_STT_INTERVAL_MS) {
-        void refineAudioSTT(audioEl.currentTime, { allowPlaying: true });
+        void refineAudioSTT(playhead.currentTime, { allowPlaying: true });
       }
     }
   });
@@ -6100,7 +6103,7 @@ if (audioToggleBtn && audioBar && audioEl) {
     }
     if (!audioEl.seeking && !audioSwappingSrc && !audioEl.error && !audioBar?.hidden && ready) {
       if (audioInfo?.mapping?.transcribed) saveTranscriptPosition();
-      else void refineAudioPauseSTT(audioEl.currentTime);
+      else void refineAudioPauseSTT(playhead.currentTime);
     }
   });
 
@@ -6143,7 +6146,7 @@ if (audioToggleBtn && audioBar && audioEl) {
     if (audioSwappingSrc || !ready || audioBar.hidden) return;
     updateAudioTimelineUI();
     const now = performance.now();
-    const mapped = audioPlaybackPosition(audioEl.currentTime);
+    const mapped = audioPlaybackPosition(playhead.currentTime);
     if (audioActivelyPlaying && session && session.mode === "listening" && !audioEl.paused && !audioEl.seeking) {
       session.playing(now, mapped ? mapped.progression : currentAudioFraction());
       if (now - audioLastCheckpointAt >= 5000) {
@@ -6161,13 +6164,13 @@ if (audioToggleBtn && audioBar && audioEl) {
         audioInfo?.stt_enabled &&
         !sttAbort &&
         now - audioLastLiveSTTAt >= (audioSeekNeedsSTT ? LIVE_STT_COOLDOWN_MS : LIVE_STT_INTERVAL_MS) &&
-        (audioSeekNeedsSTT || Math.abs(audioEl.currentTime - audioLastLiveSTTTime) >= 5)
+        (audioSeekNeedsSTT || Math.abs(playhead.currentTime - audioLastLiveSTTTime) >= 5)
       ) {
-        void refineAudioSTT(audioEl.currentTime, { allowPlaying: true });
+        void refineAudioSTT(playhead.currentTime, { allowPlaying: true });
       }
       const movedEnough = followAudio
         ? Math.abs(mapped.chapterProgress - audioLastSyncedChapProg) >= 0.0005 ||
-          Math.abs(audioEl.currentTime - audioLastSyncedAudioTime) >= 15 ||
+          Math.abs(playhead.currentTime - audioLastSyncedAudioTime) >= 15 ||
           Math.abs(mapped.progression - audioLastSyncedProg) >= 0.003 ||
           mapped.href !== audioLastSyncedHref
         : Math.abs(mapped.progression - audioLastSyncedProg) >= 0.003 ||

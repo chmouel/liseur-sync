@@ -8,7 +8,7 @@
 // is fetched until the player is used, so looking at a book does not
 // mint a credential.
 
-import { seekScrubber } from "./audio-seek.js";
+import { recordingClock, seekScrubber } from "./audio-seek.js";
 import { installMediaSession } from "./audio-media-session.js";
 import { readerAuth } from "./reader-auth.js";
 import { openSession, resolveListeningCheckpointFraction, resolveSessionEndFraction } from "./reader-session.js";
@@ -113,6 +113,8 @@ function player(section) {
     : [];
   const starts = chapters.map((c) => c.start);
   const knownDuration = Number(section.dataset.duration) || 0;
+  const playhead = recordingClock(audio);
+  if (section.dataset.split) playhead.load(audio.src, starts, knownDuration);
   const say = (text) => { if (status) status.textContent = text; };
   const auth = readerAuth({
     apiBase: section.dataset.apiBase,
@@ -171,6 +173,7 @@ function player(section) {
   };
 
   const prepare = () => prepared ??= (async () => {
+    if (section.dataset.preview) return {};
     const [infoResp, workResp] = await Promise.all([
       api(path("/audio/info")),
       api(path("/resolve"), {
@@ -196,7 +199,7 @@ function player(section) {
       return;
     }
     if (!positioned && Number.isFinite(info.audio_time) && info.audio_time > 1) {
-      audio.currentTime = info.audio_time;
+      playhead.currentTime = info.audio_time;
       say("Resumed where you left off, at " + clock(info.audio_time) + ".");
     }
     positioned = true;
@@ -206,7 +209,7 @@ function player(section) {
   // server's alignment says, filed exactly as a page turn is.
   const sync = (keepalive = false) => {
     if (syncing || !workID) return syncing;
-    const t = audio.currentTime;
+    const t = playhead.currentTime;
     if (!Number.isFinite(t) || Math.abs(t - lastSynced) < 2) return null;
     syncing = (async () => {
       try {
@@ -257,7 +260,7 @@ function player(section) {
   // alignment rather than waiting on a locate, so a sitting starts and
   // ends at the playhead and not wherever the last push landed.
   const here = () => {
-    const p = bookAt(mapping, audio.currentTime);
+    const p = bookAt(mapping, playhead.currentTime);
     if (Number.isFinite(p)) fraction = p;
     return fraction;
   };
@@ -338,7 +341,7 @@ function player(section) {
   const endSession = async () => {
     if (!session) return;
     const id = session.id;
-    const end = resolveSessionEndFraction(session, bookAt(mapping, audio.currentTime), fraction);
+    const end = resolveSessionEndFraction(session, bookAt(mapping, playhead.currentTime), fraction);
     const payload = session.close(performance.now(), new Date(), end);
     session = null;
     await settle(payload, id);
@@ -438,8 +441,8 @@ function player(section) {
 
   const skipBy = (by) => {
     positioned = true;
-    const end = Number.isFinite(audio.duration) ? audio.duration : Infinity;
-    audio.currentTime = Math.max(0, Math.min(end, audio.currentTime + by));
+    const end = Number.isFinite(playhead.duration) ? playhead.duration : Infinity;
+    playhead.currentTime = Math.max(0, Math.min(end, playhead.currentTime + by));
   };
   $("reader-audio-back")?.addEventListener("click", () => skipBy(-15));
   $("reader-audio-fwd")?.addEventListener("click", () => skipBy(30));
@@ -462,14 +465,14 @@ function player(section) {
     onCommit: (target) => {
       if (!Number.isFinite(target)) return;
       positioned = true;
-      audio.currentTime = target;
+      playhead.currentTime = target;
       timeline();
     },
     onCancel: () => timeline(),
   });
   const timeline = () => {
-    const cur = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-    const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : knownDuration;
+    const cur = Number.isFinite(playhead.currentTime) ? playhead.currentTime : 0;
+    const dur = Number.isFinite(playhead.duration) && playhead.duration > 0 ? playhead.duration : knownDuration;
     const scrubbing = scrubber.isScrubbing();
     if (currentLabel && !scrubbing) currentLabel.textContent = clock(cur);
     if (durationLabel && dur > 0) durationLabel.textContent = clock(dur);
@@ -486,7 +489,7 @@ function player(section) {
 
   chapterSelect?.addEventListener("change", () => {
     positioned = true;
-    audio.currentTime = Number(chapterSelect.value);
+    playhead.currentTime = Number(chapterSelect.value);
     timeline();
     if (audio.paused) audio.play().catch(() => {});
   });

@@ -989,13 +989,35 @@ rejections and imported listening history keyed as they already were.
 Changing the server URL or remote account starts a separate set of
 links; already imported history stays.
 
+## Local audiobooks
+
+In a plain watched folder, put each recording in its own subdirectory.
+For example, place `Dune/1.mp3`, `Dune/2.mp3` and `Dune/10.mp3` beside
+`Dune.epub`. Sync plays them in numeric filename order. A single EPUB
+inside the recording directory also works. For a separate watched
+audiobook library, use `Author - Title/` or `Author/Title/` to match
+a unique EPUB by title and author. Grant the reader both folders.
+
+Sync reads MP3, Ogg Vorbis and Ogg Opus files directly. The browser
+must support the codec. Keep all tracks for one recording on the same
+directory level. Loose tracks at the watched root are ignored. An M4B
+in the recording directory takes precedence. Calibre, uploads and OPDS
+downloads support single M4B files only.
+
+On upgrade, the first scan includes existing track directories and
+reads each track to compute its digest and duration. Existing M4Bs
+keep their file identity and take priority in automatic matching. Open **Local audio** on the book page to
+listen. When chapter numbers do not line up, playback there is
+unsynced until you add a transcript. A matched recording also plays
+in the reader with position sync.
+
 ## Audiobook transcripts
 
-On the book page, pair a local M4B or link an Audiobookshelf recording.
+On the book page, pair a local audiobook or link an Audiobookshelf recording.
 Choose **Generate transcript** to align the EPUB with the recording.
-Audiobookshelf links support a single M4B or up to 1,000 MP3, OGG or Opus
-tracks. Sync skips excluded tracks and sends the rest in Audiobookshelf
-playback order. Split recordings need a Transcribe server that lists
+Transcribe accepts a single M4B or up to 1,000 MP3, OGG or Opus tracks.
+Local tracks follow filename order. For Audiobookshelf, Sync skips
+excluded tracks and follows the server's playback order. Split recordings need a Transcribe server that lists
 `tracks` in its `/healthz` response.
 You can close the page while it runs. Return to the book to pause, resume
 or cancel the job. If it fails, choose **Retry** before the deadline shown

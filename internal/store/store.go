@@ -2970,15 +2970,26 @@ type Store interface {
 	// PlayableAudiobookBookIDs answers which of bookIDs this viewer can
 	// listen to: an active alignment whose digests still hold, with a
 	// grant on both the book's and the audiobook's folders.
-	PlayableAudiobookBookIDs(ctx context.Context, viewerID string, bookIDs []string) (map[string]bool, error)
+	PlayableAudiobookBookIDs(ctx context.Context, viewerID string, bookIDs []string, singleFileOnly bool) (map[string]bool, error)
 	// ListAudiobookCatalogBooks pages a folder's books like
 	// ListCatalogBooks (ascending) or ListRecentCatalogBooks, keeping
 	// only those PlayableAudiobookBookIDs would answer for.
 	ListAudiobookCatalogBooks(ctx context.Context, viewerID, folderID string, cursor *CatalogBookCursor, limit int, ascending bool) ([]CatalogBook, error)
 }
 
-// CatalogAudiobook is one .m4b audiobook discovered in a watched folder.
+// AudiobookTrack is a private file snapshot in playback order. Only
+// chapter times and titles are exposed to clients.
+type AudiobookTrack struct {
+	Name     string
+	Size     int64
+	MTime    time.Time
+	SHA256   string
+	Duration float64
+}
+
+// CatalogAudiobook is a single M4B or a directory of audio tracks.
 type CatalogAudiobook struct {
+	TracksJSON      []byte
 	ID              string
 	FolderID        string
 	Status          BookStatus
@@ -3003,9 +3014,13 @@ type CatalogAudiobook struct {
 	AbsentAt        *time.Time
 }
 
+// Split reports whether the recording is stored as individual tracks.
+func (a CatalogAudiobook) Split() bool { return len(a.TracksJSON) > 0 && string(a.TracksJSON) != "[]" }
+
 // KnownAudiobook is what ReconcileFolderAudiobooks's caller has on record
 // for one audiobook in a folder.
 type KnownAudiobook struct {
+	TracksJSON    []byte
 	ID            string
 	Status        BookStatus
 	RelativePath  string
@@ -3017,8 +3032,9 @@ type KnownAudiobook struct {
 	CueSizeBytes  int64
 }
 
-// ObservedAudiobook is one .m4b file a watched-folder pass observed.
+// ObservedAudiobook is one recording a watched-folder pass observed.
 type ObservedAudiobook struct {
+	TracksJSON      []byte
 	RelativePath    string
 	CalibreID       *int64
 	SizeBytes       int64

@@ -3,6 +3,7 @@ package api
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -758,5 +759,90 @@ func TestAudiobookEndpointsGrantsStreamingSTTAndSessions(t *testing.T) {
 	})
 	if code != http.StatusBadRequest || badOut["code"] != "bad_mode" {
 		t.Fatalf("expected 400 bad_mode, got %d %v", code, badOut)
+	}
+}
+
+func TestSplitAudiobookStream(t *testing.T) {
+	f := newFolderFixture(t)
+	ctx := t.Context()
+	chapter := `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>The travelers crossed the river.</p></body></html>`
+	bookID, _ := f.writeBook(t, "novel.epub", buildTestAudioEPUB(t, "Example I", "Doe, Jane", chapter, chapter))
+	folder := store.Folder{ID: store.NewID(), Name: "Audio", RootPath: t.TempDir(), Kind: store.FolderPlain}
+	if err := f.st.CreateFolder(ctx, folder); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.AssignUserFolder(ctx, f.user.ID, folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(folder.RootPath, "Jane Doe - Example 1")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Two seconds of MPEG-1 Layer III frames at 48 kHz, then one Opus page.
+	frame := make([]byte, 384)
+	copy(frame, []byte{0xff, 0xfb, 0x94, 0x00})
+	mp3 := bytes.Repeat(frame, 84)
+	ogg := make([]byte, 47)
+	copy(ogg, "OggS")
+	ogg[5] = 6
+	binary.LittleEndian.PutUint64(ogg[6:], 48000*3)
+	ogg[26], ogg[27] = 1, 19
+	copy(ogg[28:], "OpusHead")
+	for name, data := range map[string][]byte{"1.mp3": mp3, "2.ogg": ogg} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.reconcileFolder(t, folder)
+	f.reconcileFolder(t, folder)
+	base := "/v1/books/" + bookID + "/audio"
+	status, info := getJSON(t, f.ts.URL+base+"/info", f.token)
+	if status != 200 || info["stt_enabled"] != false {
+		t.Fatalf("info: %d %v", status, info)
+	}
+	ab := info["audiobook"].(map[string]any)
+	first, second := sha256.Sum256(mp3), sha256.Sum256(ogg)
+	digest := sha256.Sum256(append(first[:], second[:]...))
+	if ab["split"] != true || ab["content_sha256"] != fmt.Sprintf("%x", digest) || math.Abs(ab["duration_seconds"].(float64)-5.016) > 0.00001 {
+		t.Fatalf("unexpected recording: %v", ab)
+	}
+	if ids, err := f.st.PlayableAudiobookBookIDs(ctx, f.user.ID, []string{bookID}, true); err != nil || ids[bookID] {
+		t.Fatalf("single-file downloads = %v, %v", ids, err)
+	}
+	status, ticket := post(t, f.ts.URL+base+"/ticket", f.token, map[string]any{})
+	if status != 200 {
+		t.Fatalf("ticket: %v %v", status, ticket)
+	}
+	stream := "/" + ticket["stream_url"].(string)
+	for _, query := range []string{"", "?track=-1", "?track=2", "?track=../1.mp3", "?track=0&track=1"} {
+		if resp, _ := f.get(t, stream+query, ""); resp.StatusCode != 400 {
+			t.Errorf("%s returned %d", query, resp.StatusCode)
+		}
+	}
+	for i, typ := range []string{"audio/mpeg", "audio/ogg"} {
+		req, _ := http.NewRequest(http.MethodGet, f.ts.URL+stream+fmt.Sprintf("?track=%d", i), nil)
+		req.Header.Set("Range", "bytes=0-3")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		orig := [][]byte{mp3, ogg}[i]
+		if err != nil || resp.StatusCode != 206 || resp.Header.Get("Content-Type") != typ || resp.Header.Get("ETag") != fmt.Sprintf(`"%x"`, sha256.Sum256(orig)) || !bytes.Equal(data, orig[:4]) {
+			t.Fatalf("track %d returned %d %v %x", i, resp.StatusCode, resp.Header, data)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "1.mp3"), frame, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := f.get(t, stream+"?track=0", ""); resp.StatusCode != 409 {
+		t.Fatalf("changed track returned %d", resp.StatusCode)
+	}
+	if err := f.st.UnassignUserFolder(ctx, f.user.ID, folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	if resp, _ := f.get(t, stream+"?track=1", ""); resp.StatusCode != 404 {
+		t.Fatalf("revoked grant returned %d", resp.StatusCode)
 	}
 }

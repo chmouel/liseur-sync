@@ -16,7 +16,7 @@ const catalogAudiobookColumns = `ca.id, ca.folder_id, ca.status,
 	ca.relative_path, ca.calibre_id, ca.size_bytes, ca.mtime, ca.content_sha256,
 	ca.cue_mtime, ca.cue_size_bytes,
 	ca.title, ca.authors_json, ca.narrators_json, ca.series_name, ca.asin, ca.isbn,
-	ca.duration_seconds, ca.chapters_json,
+	ca.duration_seconds, ca.chapters_json, ca.tracks_json,
 	ca.created_at, ca.updated_at, ca.seen_at, ca.absent_at`
 
 func scanCatalogAudiobook(row interface{ Scan(...any) error }) (store.CatalogAudiobook, error) {
@@ -36,7 +36,7 @@ func scanCatalogAudiobook(row interface{ Scan(...any) error }) (store.CatalogAud
 		&a.RelativePath, &calibreID, &a.SizeBytes, &mtime, &a.ContentSHA256,
 		&cueMTime, &a.CueSizeBytes,
 		&a.Title, &authors, &narrs, &a.SeriesName, &a.ASIN, &a.ISBN,
-		&a.DurationSeconds, &chapters,
+		&a.DurationSeconds, &chapters, &a.TracksJSON,
 		&createdAt, &upAt, &seenAt, &absentAt,
 	); err != nil {
 		return store.CatalogAudiobook{}, err
@@ -75,7 +75,7 @@ func scanCatalogAudiobook(row interface{ Scan(...any) error }) (store.CatalogAud
 func (s *Store) AudiobooksInFolder(ctx context.Context, folderID string) ([]store.KnownAudiobook, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, status, relative_path, calibre_id, size_bytes, mtime,
-		        content_sha256, cue_mtime, cue_size_bytes
+		        content_sha256, cue_mtime, cue_size_bytes, tracks_json
 		   FROM catalog_audiobooks WHERE folder_id = ? ORDER BY relative_path`, folderID)
 	if err != nil {
 		return nil, err
@@ -91,7 +91,7 @@ func (s *Store) AudiobooksInFolder(ctx context.Context, folderID string) ([]stor
 			cueMTime  sql.NullString
 		)
 		if err := rows.Scan(&k.ID, &status, &k.RelativePath, &calibreID,
-			&k.SizeBytes, &mtime, &k.ContentSHA256, &cueMTime, &k.CueSizeBytes); err != nil {
+			&k.SizeBytes, &mtime, &k.ContentSHA256, &cueMTime, &k.CueSizeBytes, &k.TracksJSON); err != nil {
 			return nil, err
 		}
 		k.Status = store.BookStatus(status)
@@ -129,6 +129,7 @@ type existingAudiobook struct {
 	isbn         string
 	duration     float64
 	chaptersJSON string
+	tracksJSON   string
 }
 
 func (e existingAudiobook) differsFrom(obs store.ObservedAudiobook) bool {
@@ -150,6 +151,7 @@ func (e existingAudiobook) differsFrom(obs store.ObservedAudiobook) bool {
 		e.asin != obs.ASIN ||
 		e.isbn != obs.ISBN ||
 		e.duration != obs.DurationSeconds ||
+		!bytes.Equal([]byte(e.tracksJSON), normJSONSlice(obs.TracksJSON)) ||
 		!bytes.Equal([]byte(e.chaptersJSON), normJSONSlice(obs.ChaptersJSON))
 }
 
@@ -177,7 +179,7 @@ func existingAudiobooksTx(ctx context.Context, tx *sql.Tx, folderID string, byCa
 	rows, err := tx.QueryContext(ctx,
 		`SELECT id, status, relative_path, calibre_id, size_bytes, mtime, content_sha256,
 		        cue_mtime, cue_size_bytes, title, authors_json, narrators_json,
-		        series_name, asin, isbn, duration_seconds, chapters_json
+		        series_name, asin, isbn, duration_seconds, chapters_json, tracks_json
 		   FROM catalog_audiobooks WHERE folder_id = ?`, folderID)
 	if err != nil {
 		return nil, err
@@ -195,7 +197,7 @@ func existingAudiobooksTx(ctx context.Context, tx *sql.Tx, folderID string, byCa
 		if err := rows.Scan(&e.id, &status, &e.relativePath, &calibreID,
 			&e.sizeBytes, &mtime, &e.sha256, &cueMTime, &e.cueSizeBytes,
 			&e.title, &e.authorsJSON, &e.narrsJSON, &e.seriesName, &e.asin, &e.isbn,
-			&e.duration, &e.chaptersJSON); err != nil {
+			&e.duration, &e.chaptersJSON, &e.tracksJSON); err != nil {
 			return nil, err
 		}
 		e.status = store.BookStatus(status)
@@ -327,7 +329,7 @@ func (s *Store) ReconcileFolderAudiobooks(
 					        cue_mtime = ?, cue_size_bytes = ?,
 					        title = ?, authors_json = ?, narrators_json = ?,
 					        series_name = ?, asin = ?, isbn = ?,
-					        duration_seconds = ?, chapters_json = ?,
+					        duration_seconds = ?, chapters_json = ?, tracks_json = ?,
 					        seen_at = ?, absent_at = NULL
 					  WHERE id = ? AND folder_id = ?`,
 					obs.RelativePath, obs.CalibreID,
@@ -335,7 +337,7 @@ func (s *Store) ReconcileFolderAudiobooks(
 					cueMTime, obs.CueSizeBytes,
 					obs.Title, string(normJSONSlice(obs.AuthorsJSON)), string(normJSONSlice(obs.NarratorsJSON)),
 					obs.SeriesName, obs.ASIN, obs.ISBN,
-					obs.DurationSeconds, string(normJSONSlice(obs.ChaptersJSON)),
+					obs.DurationSeconds, string(normJSONSlice(obs.ChaptersJSON)), string(normJSONSlice(obs.TracksJSON)),
 					stamp, prior.id, folderID); err != nil {
 					return err
 				}
@@ -360,13 +362,13 @@ func (s *Store) ReconcileFolderAudiobooks(
 						id, folder_id, status, relative_path, calibre_id,
 						size_bytes, mtime, content_sha256, cue_mtime, cue_size_bytes,
 						title, authors_json, narrators_json, series_name, asin, isbn,
-						duration_seconds, chapters_json, seen_at, absent_at, created_at, updated_at
-					) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
+						duration_seconds, chapters_json, tracks_json, seen_at, absent_at, created_at, updated_at
+					) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
 					id, folderID, obs.RelativePath, obs.CalibreID,
 					obs.SizeBytes, formatTime(obs.MTime), obs.ContentSHA256, cueMTime, obs.CueSizeBytes,
 					obs.Title, string(normJSONSlice(obs.AuthorsJSON)), string(normJSONSlice(obs.NarratorsJSON)),
 					obs.SeriesName, obs.ASIN, obs.ISBN,
-					obs.DurationSeconds, string(normJSONSlice(obs.ChaptersJSON)),
+					obs.DurationSeconds, string(normJSONSlice(obs.ChaptersJSON)), string(normJSONSlice(obs.TracksJSON)),
 					stamp, stamp, stamp); err != nil {
 					return err
 				}
@@ -503,7 +505,7 @@ func (s *Store) BookAudiobookByBookID(ctx context.Context, viewerID, bookID stri
 		&ca.RelativePath, &caCalibreID, &ca.SizeBytes, &caMTime, &ca.ContentSHA256,
 		&caCueMTime, &ca.CueSizeBytes,
 		&ca.Title, &caAuthors, &caNarrs, &ca.SeriesName, &ca.ASIN, &ca.ISBN,
-		&ca.DurationSeconds, &caChapters,
+		&ca.DurationSeconds, &caChapters, &ca.TracksJSON,
 		&caCreated, &caUp, &caSeen, &caAbsent,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -620,12 +622,15 @@ func (s *Store) DeleteBookAudiobook(ctx context.Context, bookID string) error {
 // viewer, a grant on the audiobook's folder as well as the book's. It
 // leaves the mapping-key check to the audio routes, which a badge does
 // not need to repeat: a changed key re-aligns on the next pass.
-func playableAudiobookClause(viewerID string) (string, []any) {
+func playableAudiobookClause(viewerID string, singleFileOnly bool) (string, []any) {
 	clause := `EXISTS (SELECT 1 FROM book_audiobooks ba
 		JOIN catalog_audiobooks ca ON ca.id = ba.audiobook_id
 		WHERE ba.book_id = b.id AND ba.state = 'active' AND ca.status = 'active'
 		  AND ba.edition_sha = b.content_sha256
 		  AND ba.audiobook_sha = ca.content_sha256`
+	if singleFileOnly {
+		clause += " AND ca.tracks_json = '[]'"
+	}
 	if viewerID == "" {
 		return clause + `)`, nil
 	}
@@ -637,14 +642,14 @@ func playableAudiobookClause(viewerID string) (string, []any) {
 // PlayableAudiobookBookIDs answers which of bookIDs have a playable
 // audiobook for this viewer, for a whole shelf page in one query.
 func (s *Store) PlayableAudiobookBookIDs(
-	ctx context.Context, viewerID string, bookIDs []string,
+	ctx context.Context, viewerID string, bookIDs []string, singleFileOnly bool,
 ) (map[string]bool, error) {
 	out := make(map[string]bool, len(bookIDs))
 	if len(bookIDs) == 0 {
 		return out, nil
 	}
 	placeholders, args := inArgs(bookIDs)
-	clause, clauseArgs := playableAudiobookClause(viewerID)
+	clause, clauseArgs := playableAudiobookClause(viewerID, singleFileOnly)
 	query := `SELECT b.id FROM books b
 		WHERE b.id IN (` + placeholders + `) AND b.status = 'active' AND ` + clause
 	args = append(args, clauseArgs...)

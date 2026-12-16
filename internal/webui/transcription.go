@@ -283,15 +283,36 @@ func playbackFiles(item audiobookshelf.Item) []audiobookshelf.AudioFile {
 	return files
 }
 
-func (s *Server) recording(t transcriptTarget, source, path string) ([]transcribe.Track, error) {
+func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path string) ([]transcribe.Track, error) {
 	if t.remote == nil {
-		return []transcribe.Track{{Ext: ".m4b", Open: func(ctx context.Context) (io.ReadCloser, error) {
-			f, _, err := content.NewFiles(s.St).OpenAudiobook(ctx, t.audio)
-			if err != nil {
-				return nil, errors.New("cannot open the paired M4B")
+		files, err := content.RecordingFiles(t.audio)
+		if err != nil {
+			return nil, errors.New("invalid local recording")
+		}
+		storage := content.NewFiles(s.St)
+		tracks := make([]transcribe.Track, 0, len(files))
+		for _, file := range files {
+			track := transcribe.Track{
+				Ext: strings.ToLower(filepath.Ext(file.RelativePath)),
+				Open: func(ctx context.Context) (io.ReadCloser, error) {
+					f, _, err := storage.OpenAudiobook(ctx, file)
+					if err != nil {
+						return nil, errors.New("cannot open the paired recording")
+					}
+					return f, nil
+				},
 			}
-			return f, nil
-		}}}, nil
+			if t.audio.Split() {
+				f, _, err := storage.OpenAudiobook(ctx, file)
+				if err != nil {
+					return nil, errors.New("cannot open the paired recording")
+				}
+				track.Path = f.Name()
+				f.Close()
+			}
+			tracks = append(tracks, track)
+		}
+		return tracks, nil
 	}
 	files := playbackFiles(t.item)
 	m4b := len(files) == 1 && strings.EqualFold(filepath.Ext(files[0].Metadata.Path), ".m4b")
@@ -385,7 +406,7 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 			return "", "", errors.New("cannot open the EPUB")
 		}
 		defer epub.Close()
-		tracks, err := s.recording(t, source, path)
+		tracks, err := s.recording(ctx, t, source, path)
 		if err != nil {
 			return "", "", err
 		}

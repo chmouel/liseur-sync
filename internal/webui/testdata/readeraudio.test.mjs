@@ -8,7 +8,7 @@ import {
 } from "../static/reader-session.js";
 import * as narrationModule from "../static/reader-narration.js";
 import { sectionHrefIn } from "../static/reader-restore.js";
-import { seekScrubber } from "../static/audio-seek.js";
+import { recordingClock, seekScrubber } from "../static/audio-seek.js";
 import { screenWakeLock } from "../static/audio-wake-lock.js";
 import {
   installMediaSession, updateMediaPosition, setMediaPlaybackState, clearMediaSession,
@@ -77,7 +77,7 @@ function player({ wakeLock } = {}) {
     ...narrationModule, sectionHrefIn,
     // screenWakeLock() is called by the reader itself, so a test that
     // wants to watch the lock pass a factory that hands back one lock.
-    seekScrubber, screenWakeLock: wakeLock || screenWakeLock,
+    recordingClock, seekScrubber, screenWakeLock: wakeLock || screenWakeLock,
     installMediaSession, updateMediaPosition, setMediaPlaybackState, clearMediaSession,
     // The page's Media Session, which the reader reports playback on.
     navigator: { mediaSession: mediaSession },

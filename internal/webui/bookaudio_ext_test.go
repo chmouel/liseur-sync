@@ -361,3 +361,34 @@ type transcriptShelf struct {
 func (s transcriptShelf) BookView(context.Context, string, string) (*audiobookshelf.ItemView, error) {
 	return &audiobookshelf.ItemView{Item: audiobookshelf.Item{ID: s.link.ItemID, Duration: 60}, Link: &s.link}, nil
 }
+
+func TestUnalignedRecordingPlaysOnlyOnBookPage(t *testing.T) {
+	f := newBooksFixture(t)
+	dir := filepath.Join(f.root, "novel")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	frame := make([]byte, 384)
+	copy(frame, []byte{0xff, 0xfb, 0x94, 0x00})
+	for _, name := range []string{"Part 10.mp3", "Part 2.mp3"} {
+		if err := os.WriteFile(filepath.Join(dir, name), bytes.Repeat(frame, 100), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := f.addBook(t, "novel", browserTestEPUB(t))
+	page := "/ui/books/" + id
+	_, body := f.get(t, page, f.cookie)
+	if !strings.Contains(body, `data-preview="true"`) || !strings.Contains(body, `data-split="true"`) ||
+		!strings.Contains(body, "Part 2") || strings.Index(body, "Part 2") >= strings.Index(body, "Part 10") {
+		t.Fatal("missing or unordered preview")
+	}
+	if resp, _ := f.get(t, page+"/audio?track=1", f.cookie); resp.StatusCode != 200 {
+		t.Fatalf("track: %d", resp.StatusCode)
+	}
+	if resp, _ := f.get(t, page+"/audio?track=1", nil); resp.StatusCode == 200 {
+		t.Fatal("anonymous track access")
+	}
+	if ids, err := f.st.PlayableAudiobookBookIDs(t.Context(), "u1", []string{id}, false); err != nil || ids[id] {
+		t.Fatalf("unmapped recording offered for syncing: %v %v", ids, err)
+	}
+}

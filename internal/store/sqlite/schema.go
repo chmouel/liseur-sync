@@ -1729,6 +1729,7 @@ var migrations = []string{
 	store.AlignmentSchema,
 	store.AlignmentWindowsSchema,
 	extendedMetadata,
+	"ALTER TABLE catalog_audiobooks ADD COLUMN tracks_json TEXT NOT NULL DEFAULT '[]';",
 }
 
 // migrationsThrough returns the migrations up to but not including the

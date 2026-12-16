@@ -14,18 +14,20 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/audiomap"
 	"github.com/chmouel/liseur-sync/internal/auth"
+	"github.com/chmouel/liseur-sync/internal/content"
 	"github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/m4b"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
-// AudiobookFiles opens the .m4b file behind a catalog audiobook under its
+// AudiobookFiles opens one file behind a catalog audiobook under its
 // folder's root without following symlinks. *content.Files implements it.
 type AudiobookFiles interface {
 	OpenAudiobook(ctx context.Context, ab store.CatalogAudiobook) (*os.File, int64, error)
@@ -168,7 +170,7 @@ func RedactAudioStreamPath(p string) string {
 }
 
 func (s *Server) loadActiveBookAudiobook(
-	w http.ResponseWriter, r *http.Request, viewerID, bookID string,
+	w http.ResponseWriter, r *http.Request, viewerID, bookID string, preview bool,
 ) (store.CatalogBook, store.BookAudiobook, store.CatalogAudiobook, audiomap.Mapping, bool) {
 	if bookID == "" || len(bookID) > maxFolderIDBytes {
 		writeError(w, http.StatusNotFound, "book not found")
@@ -192,11 +194,16 @@ func (s *Server) loadActiveBookAudiobook(
 		writeError(w, http.StatusGone, "audiobook file is missing")
 		return store.CatalogBook{}, store.BookAudiobook{}, store.CatalogAudiobook{}, audiomap.Mapping{}, false
 	}
-	if link.State != store.BookAudiobookActive ||
+	// The details page can play unaligned tracks without writing a position.
+	unmappedPreview := preview && ab.Split() && link.State == store.BookAudiobookUnmapped
+	if (link.State != store.BookAudiobookActive && !unmappedPreview) ||
 		link.EditionSHA != book.ContentSHA256 || link.AudiobookSHA != ab.ContentSHA256 ||
 		link.MappingKey != audiomap.CatalogMappingKey(book, ab) {
 		writeError(w, http.StatusNotFound, "audiobook is not aligned to this book")
 		return store.CatalogBook{}, store.BookAudiobook{}, store.CatalogAudiobook{}, audiomap.Mapping{}, false
+	}
+	if unmappedPreview {
+		return book, link, ab, audiomap.Mapping{}, true
 	}
 	var mapping audiomap.Mapping
 	if err := json.Unmarshal(link.MappingJSON, &mapping); err != nil || len(mapping.Segments) == 0 {
@@ -215,7 +222,7 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	book, link, ab, mapping, ok := s.loadActiveBookAudiobook(w, r, tok.UserID, r.PathValue("id"))
+	book, link, ab, mapping, ok := s.loadActiveBookAudiobook(w, r, tok.UserID, r.PathValue("id"), false)
 	if !ok {
 		return
 	}
@@ -262,6 +269,7 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 			"series_name":      ab.SeriesName,
 			"duration_seconds": ab.DurationSeconds,
 			"chapters":         chapters,
+			"split":            ab.Split(),
 			"content_sha256":   ab.ContentSHA256,
 		},
 		"mapping": map[string]any{
@@ -271,7 +279,7 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 			"resources":      mapping.Resources,
 			"full_narrative": mapping.FullNarrative,
 		},
-		"stt_enabled": s.sttEnabled() && !mapping.Transcribed,
+		"stt_enabled": s.sttEnabled() && !mapping.Transcribed && !ab.Split(),
 		"audio_time":  audioTime,
 		"progression": progression,
 	})
@@ -284,7 +292,7 @@ func (s *Server) HandleCreateBookAudioTicket(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	book, _, ab, _, ok := s.loadActiveBookAudiobook(w, r, tok.UserID, r.PathValue("id"))
+	book, _, ab, _, ok := s.loadActiveBookAudiobook(w, r, tok.UserID, r.PathValue("id"), false)
 	if !ok {
 		return
 	}
@@ -360,7 +368,7 @@ func (s *Server) isAudioTicketAuthActive(ctx context.Context, p audioTicketPaylo
 	}
 }
 
-// ServeBookAudio streams the linked .m4b file with HTTP Range and strong
+// ServeBookAudio streams a linked audio file with HTTP Range and strong
 // ETag support after verifying the viewer's folder grants on both the
 // book's folder and the audiobook's folder.
 func (s *Server) ServeBookAudio(
@@ -381,13 +389,40 @@ func (s *Server) serveBookAudio(
 		writeError(w, http.StatusServiceUnavailable, "content storage is unavailable")
 		return
 	}
-	_, _, ab, _, ok := s.loadActiveBookAudiobook(w, r, viewerID, bookID)
+	_, _, ab, _, ok := s.loadActiveBookAudiobook(w, r, viewerID, bookID, !attachment && expectedAudiobookID == "")
 	if !ok {
 		return
 	}
 	if expectedAudiobookID != "" && (ab.ID != expectedAudiobookID || ab.ContentSHA256 != expectedSHA) {
 		writeError(w, http.StatusUnauthorized, "stream ticket no longer matches active audiobook")
 		return
+	}
+	mediaType := "audio/mp4"
+	if attachment && ab.Split() {
+		writeError(w, http.StatusNotFound, "no single-file audiobook")
+		return
+	}
+	indices, selected := r.URL.Query()["track"]
+	if ab.Split() || selected {
+		if !ab.Split() || len(indices) != 1 {
+			writeError(w, http.StatusBadRequest, "select one track for a split audiobook")
+			return
+		}
+		tracks, err := content.RecordingFiles(ab)
+		if err != nil {
+			writeError(w, http.StatusConflict, "invalid recording")
+			return
+		}
+		i, err := strconv.Atoi(indices[0])
+		if err != nil || i < 0 || i >= len(tracks) {
+			writeError(w, http.StatusBadRequest, "invalid audio track")
+			return
+		}
+		ab = tracks[i]
+		mediaType = "audio/ogg"
+		if strings.EqualFold(path.Ext(ab.RelativePath), ".mp3") {
+			mediaType = "audio/mpeg"
+		}
 	}
 	file, _, err := af.OpenAudiobook(r.Context(), ab)
 	if err != nil {
@@ -396,7 +431,7 @@ func (s *Server) serveBookAudio(
 	}
 	defer file.Close()
 
-	w.Header().Set("Content-Type", "audio/mp4")
+	w.Header().Set("Content-Type", mediaType)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Strong ETag so RFC 9110 If-Range byte-range resumptions succeed in
 	// http.ServeContent.
@@ -431,7 +466,7 @@ func (s *Server) HandleBookAudioLocate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	book, _, ab, mapping, ok := s.loadActiveBookAudiobook(w, r, tok.UserID, r.PathValue("id"))
+	book, _, ab, mapping, ok := s.loadActiveBookAudiobook(w, r, tok.UserID, r.PathValue("id"), false)
 	if !ok {
 		return
 	}
@@ -466,7 +501,7 @@ func (s *Server) HandleBookAudioLocate(w http.ResponseWriter, r *http.Request) {
 		sttMatched := false
 		transcript := ""
 		var before, highlight, after string
-		if !mapping.Transcribed && req.RefineSTT && s.sttEnabled() && href != "" {
+		if !ab.Split() && !mapping.Transcribed && req.RefineSTT && s.sttEnabled() && href != "" {
 			if _, refProg, tr, bef, hi, aft, ok := s.refineAudioTimeWithSTT(
 				r.Context(), tok.UserID, book, ab, mapping, seg, href, t,
 			); ok {

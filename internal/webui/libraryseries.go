@@ -169,7 +169,7 @@ func (s *Server) librarySeriesForRows(
 		volumeIDs = append(volumeIDs, volume.BookID)
 	}
 	authors, _ := s.St.CatalogAuthorsForBooks(r.Context(), userID, volumeIDs)
-	playable, _ := s.St.PlayableAudiobookBookIDs(r.Context(), userID, volumeIDs)
+	playable, _ := s.St.PlayableAudiobookBookIDs(r.Context(), userID, volumeIDs, false)
 
 	groups := make(map[string]*LibrarySeries)
 	for _, volume := range volumes {

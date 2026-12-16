@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { seekScrubber } from "../static/audio-seek.js";
+import { recordingClock, seekScrubber } from "../static/audio-seek.js";
 
 function range(value) {
   const listeners = new Map();
@@ -89,4 +89,42 @@ test("detach removes every listener, and a missing element is inert", () => {
   const none = seekScrubber(null);
   assert.equal(none.isScrubbing(), false);
   assert.equal(none.commit(), undefined);
+});
+
+test("a split recording seeks on one timeline and ends only after the last track", () => {
+  const audio = Object.assign(new EventTarget(), {
+    paused: true, ended: false, playbackRate: 1.5,
+    async play() { this.paused = false; this.ended = false; },
+  });
+  const clock = recordingClock(audio);
+  let stops = 0;
+  for (const type of ["pause", "ended"]) audio.addEventListener(type, () => stops++);
+  clock.load("https://example.test/ticket", [0, 40, 100], 150, 73);
+  assert.equal(audio.src, "https://example.test/ticket?track=1");
+  assert.equal(audio.currentTime, 33);
+  assert.equal(clock.duration, 150);
+  clock.currentTime = 12;
+  assert.equal(audio.paused, true);
+  assert.equal(audio.currentTime, 12);
+  audio.ended = true;
+  audio.dispatchEvent(new Event("pause"));
+  audio.dispatchEvent(new Event("ended"));
+  assert.equal(stops, 0);
+  assert.equal(clock.currentTime, 40);
+  assert.equal(audio.paused, false);
+  assert.equal(audio.playbackRate, 1.5);
+  audio.dispatchEvent(new Event("playing"));
+  clock.currentTime = 100;
+  audio.dispatchEvent(new Event("pause"));
+  assert.equal(stops, 0);
+  assert.equal(audio.defaultPlaybackRate, 1.5);
+  audio.dispatchEvent(new Event("playing"));
+  assert.equal(audio.src, "https://example.test/ticket?track=2");
+  assert.equal(audio.currentTime, 0);
+  clock.load("https://example.test/renewed", [0, 40, 100], 150, 110);
+  assert.equal(audio.src, "https://example.test/renewed?track=2");
+  assert.equal(clock.currentTime, 110);
+  audio.ended = true;
+  audio.dispatchEvent(new Event("ended"));
+  assert.equal(stops, 1);
 });
