@@ -264,6 +264,7 @@ func cmdServe(args []string) error {
 	// account it names and keeps its own bookkeeping.
 	mirrorRunners := mirrorRunners(st, cfg)
 	absService := audiobookshelf.NewService(st, cfg.Audiobookshelf)
+	apiSrv.Audiobookshelf = absService
 	absRunner := &audiobookshelf.Runner{Service: absService, Log: slog.Default()}
 	spotifySrv, err := spotify.NewService(st, cfg.Spotify)
 	if err != nil {

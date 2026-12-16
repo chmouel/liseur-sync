@@ -2106,6 +2106,7 @@ That document names the authorization server, whose metadata is at
 | `mcp:text` | `list_chapters`, `book_outline`, `read_chapter`, `read_at`, `search_text`, `find_mentions` |
 | `mcp:library-write` | `edit_books`, `set_book_cover`, `edit_series` (also requires `mcp:library`) |
 | `mcp:external` | `lookup_metadata` and URL downloads in `set_book_cover` (also requires `mcp:library`) |
+| `mcp:audiobookshelf` | `search_audiobooks`, `link_audiobook` (requires `mcp:library` and the configured listening account) |
 | `mcp:vocabulary-write` | `edit_vocabulary` (also requires `mcp:vocabulary`) |
 | `mcp:reading-write` | `edit_reading`, `edit_annotation` (also requires `mcp:reading`) |
 | `mcp:shared-write` | `edit_shared_series` (also requires `mcp:library` and administrator status) |
@@ -2115,6 +2116,12 @@ to request new permissions. To preview, omit `confirm`. Show the returned
 `before` and `after` to the reader. On approval repeat the arguments with
 the returned `confirm`. A changed proposal or observed state requires a
 new preview. The assistant client is responsible for obtaining approval.
+
+With Audiobookshelf enabled, use `search_audiobooks` with a `query`
+to find up to 25 unlinked recordings. Pass an `item_id` and the library
+EPUB’s `book_id` to `link_audiobook`. Check the recording and edition
+before approving progress sync. A link may still need chapter mapping
+on the book page. An existing link must be managed there.
 
 `edit_vocabulary` uses the pair `language`, `normalized` from
 `list_vocabulary`. Choose `add` with a display `word`, `edit` to change

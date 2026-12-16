@@ -29,6 +29,7 @@ const (
 	ScopeInsights        = "mcp:insights"
 	ScopeVocabulary      = "mcp:vocabulary"
 	ScopeText            = "mcp:text"
+	ScopeAudio           = "mcp:audiobookshelf"
 	ScopeVocabularyWrite = "mcp:vocabulary-write"
 	ScopeReadingWrite    = "mcp:reading-write"
 	ScopeLibraryWrite    = "mcp:library-write"
@@ -45,7 +46,11 @@ type ScopeInfo struct {
 
 // OptIn permissions are never preselected on the consent form.
 func (s ScopeInfo) OptIn() bool {
-	return s.Name == ScopeVocabularyWrite || s.Name == ScopeReadingWrite || s.Name == ScopeLibraryWrite || s.Name == ScopeSharedWrite || s.Name == ScopeExternal
+	switch s.Name {
+	case ScopeAudio, ScopeVocabularyWrite, ScopeReadingWrite, ScopeLibraryWrite, ScopeSharedWrite, ScopeExternal:
+		return true
+	}
+	return false
 }
 
 // Scopes lists every scope in the order the consent screen shows them.
@@ -56,6 +61,7 @@ var Scopes = []ScopeInfo{
 	{ScopeVocabulary, "Your vocabulary", "See saved words, definitions, notes and example sentences."},
 	{ScopeText, "Book text", "Read any chapter or passage from your books, including text beyond your reading position."},
 	{ScopeExternal, "Look up books online", "Send titles, author names or ISBNs to Open Library and fetch images from public HTTPS addresses. Requires library access."},
+	{ScopeAudio, "Link audiobooks", "Search your configured Audiobookshelf account and link recordings to books for progress sync. Requires library access."},
 	{ScopeVocabularyWrite, "Edit your vocabulary", "Add words, edit definitions and notes, or delete words with their reviews. Requires vocabulary access."},
 	{ScopeReadingWrite, "Edit your reading", "Update status, see and edit ratings and reviews, and create, edit or delete notes, highlights and bookmarks. Requires reading access."},
 	{ScopeLibraryWrite, "Edit your library", "View and edit your private book details, covers, collections and series. Requires library access."},

@@ -14,8 +14,8 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
-func arrayProp(item map[string]any, max int) map[string]any {
-	return map[string]any{"type": "array", "maxItems": max, "items": item}
+func arrayProp(item map[string]any, maximum int) map[string]any {
+	return map[string]any{"type": "array", "maxItems": maximum, "items": item}
 }
 
 // Bind a preview to the connection, target, proposed change and observed

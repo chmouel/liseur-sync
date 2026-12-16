@@ -385,6 +385,12 @@ func (s *Service) itemViews(ctx context.Context, userID, peer string, me Me) ([]
 }
 
 func (s *Service) Link(ctx context.Context, userID, itemID, bookID string) error {
+	return s.LinkIf(ctx, userID, itemID, bookID, nil)
+}
+
+// LinkIf checks the proposed recording under the sync lock, before any
+// work resolution. Returning false from approve leaves the book untouched.
+func (s *Service) LinkIf(ctx context.Context, userID, itemID, bookID string, approve func(string, store.CatalogBook, Item) (bool, error)) error {
 	if err := s.lock(ctx); err != nil {
 		return err
 	}
@@ -407,7 +413,14 @@ func (s *Service) Link(ctx context.Context, userID, itemID, bookID string) error
 	if err != nil {
 		return err
 	}
-	l, err := s.newLink(ctx, userID, PeerIdentity(s.Cfg.BaseURL, me.ID), book, item, "manual")
+	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
+	if approve != nil {
+		ok, err := approve(peer, book, item)
+		if err != nil || !ok {
+			return err
+		}
+	}
+	l, err := s.newLink(ctx, userID, peer, book, item, "manual")
 	if err != nil {
 		return err
 	}

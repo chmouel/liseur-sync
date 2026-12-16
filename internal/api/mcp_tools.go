@@ -246,6 +246,9 @@ func (m *mcpService) tools() []mcp.Tool {
 	tools = append(tools, m.seriesTool(false), m.seriesTool(true), m.metadataTool(), m.vocabularyTool())
 	tools = append(tools, m.coverTools()...)
 	tools = append(tools, m.readingTools()...)
+	if m.s.Audiobookshelf != nil && m.s.Audiobookshelf.Cfg.Enabled {
+		tools = append(tools, m.audioTools()...)
+	}
 	return append(tools, m.textTools()...)
 }
 
