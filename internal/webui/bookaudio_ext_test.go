@@ -306,7 +306,11 @@ func TestBookTranscriptUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer encoder.Close()
+	defer func() {
+		if err := encoder.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if loc := upload(link.AudiobookSHA, "Wrong quote!"); !strings.Contains(loc, "problem=") {
 		t.Fatal("accepted mismatched compressed transcript", loc)
 	}

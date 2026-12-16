@@ -2,25 +2,49 @@ package webui
 
 import "net/url"
 
-templ generationStatus(prefix, book, provider string, v generationView) {
-	<div class="transcription-progress" role="status" hx-get={ prefix + "books/" + book + "/generate?provider=" + provider } hx-trigger="every 3s" hx-swap="outerHTML">
-		<span>{ v.Message }</span>
-		if v.Percent != "" {
-			<strong>{ v.Percent }%</strong>
-		}
-		<progress
-			aria-label="Transcription progress"
-			max="100"
+templ generationStatus(prefix, csrf, book, provider string, v generationView) {
+	<div class="transcription-job">
+		<div class="transcription-progress" role="status" hx-get={ prefix + "books/" + book + "/generate?provider=" + provider } hx-trigger="every 3s" hx-target="closest .transcription-job" hx-swap="outerHTML">
+			<span>{ v.Message }</span>
 			if v.Percent != "" {
-				value={ v.Percent }
+				<strong>{ v.Percent }%</strong>
 			}
-		></progress>
+			if v.Percent != "" || v.State != "failed" && v.State != "paused" {
+				<progress
+					aria-label="Transcription progress"
+					max="100"
+					if v.Percent != "" {
+						value={ v.Percent }
+					}
+				></progress>
+			}
+		</div>
+		if token := v.token(); token != "" {
+			<form class="audio-generation" id={ "controls-" + token + "-" + v.State } hx-preserve="true" method="post" action={ prefix + "books/" + book + "/generate" }>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<input type="hidden" name="provider" value={ provider }/>
+				<input type="hidden" name="generation" value={ v.job.Generation }/>
+				<input type="hidden" name="job" value={ token }/>
+				switch v.State {
+					case "queued", "running":
+						<button type="submit" name="action" value="pause">Pause</button>
+					case "paused":
+						<button type="submit" name="action" value="resume">Resume</button>
+					case "failed":
+						<button type="submit" name="action" value="resume">Retry</button>
+				}
+				<button class="danger" type="submit" name="action" value="cancel" hx-confirm="Cancel transcription and discard its progress? Your book and recording will stay intact.">Cancel</button>
+				if v.Deadline != "" {
+					<small class="muted">Saved progress expires { v.Deadline }.</small>
+				}
+			</form>
+		}
 	</div>
 }
 
 templ generateTranscript(prefix, csrf, book, provider, generation string, passages int, v generationView) {
 	if v.Running {
-		@generationStatus(prefix, book, provider, v)
+		@generationStatus(prefix, csrf, book, provider, v)
 	} else {
 		if v.Message != "" {
 			<p role="status">{ v.Message }</p>

@@ -107,6 +107,7 @@ func TestGenerateTranscript(t *testing.T) {
 				form.Set("source", source)
 				form.Set("path", path)
 			}
+			var resumed atomic.Bool
 			deleted := make(chan struct{})
 			const jobID = "0123456789abcdef0123456789abcdef"
 			peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -129,7 +130,14 @@ func TestGenerateTranscript(t *testing.T) {
 					}
 					w.WriteHeader(202)
 					fmt.Fprintf(w, `{"id":%q,"state":"queued"}`, jobID)
+				case "POST /jobs/" + jobID + "/resume":
+					resumed.Store(true)
+					w.WriteHeader(202)
 				case "GET /jobs/" + jobID:
+					if source == "stream" && !resumed.Load() {
+						fmt.Fprintf(w, `{"id":%q,"state":"failed","progress_percent":67.5,"expires_at":%f}`, jobID, float64(time.Now().Add(time.Hour).Unix())+0.3)
+						return
+					}
 					if source == "revoked" {
 						if err := f.st.SetFolderUploads(ctx, "folder-audio", false, time.Now()); err != nil {
 							t.Error(err)
@@ -161,16 +169,31 @@ func TestGenerateTranscript(t *testing.T) {
 			if source == "browse" {
 				testRecordingBrowser(t, f, id, path, form)
 			}
-			req, _ := http.NewRequest("POST", f.ts.URL+"/ui/books/"+id+"/generate", strings.NewReader(form.Encode()))
-			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req.AddCookie(f.cookie)
-			resp, err := noRedirectClient().Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			resp.Body.Close()
-			if resp.StatusCode != 303 {
+			endpoint := "/ui/books/" + id + "/generate"
+			if resp := f.postForm(t, endpoint, f.cookie, form); resp.StatusCode != 303 {
 				t.Fatal(resp.StatusCode)
+			}
+			if source == "stream" {
+				deadline := time.Now().Add(5 * time.Second)
+				for {
+					_, body := f.get(t, endpoint+"?provider=audiobookshelf", f.cookie)
+					if strings.Contains(body, ">Retry</button>") {
+						if !strings.Contains(body, "67.5%") || !strings.Contains(body, "Saved progress expires") || strings.Contains(body, jobID) {
+							t.Fatal("expected saved progress and expiry without the server job ID")
+						}
+						_, tail, _ := strings.Cut(body, `name="job" value="`)
+						token, _, _ := strings.Cut(tail, `"`)
+						control := url.Values{"provider": {"audiobookshelf"}, "generation": {form.Get("generation")}, "job": {token}, "action": {"resume"}, "csrf": {csrfFrom(t, body)}}
+						if r := f.postForm(t, endpoint, f.cookie, control); r.StatusCode != 303 || !resumed.Load() {
+							t.Fatalf("retry failed: %d", r.StatusCode)
+						}
+						break
+					}
+					if time.Now().After(deadline) {
+						t.Fatalf("no retry offered: %.200s", body)
+					}
+					time.Sleep(25 * time.Millisecond)
+				}
 			}
 			select {
 			case <-deleted:

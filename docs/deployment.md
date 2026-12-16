@@ -993,7 +993,12 @@ links; already imported history stays.
 
 On the book page, pair a local M4B or link an Audiobookshelf recording.
 Choose **Generate transcript** to align the EPUB with a single M4B.
-You can close the page while it runs. To use an existing transcript,
+You can close the page while it runs. Return to the book to pause, resume
+or cancel the job. If it fails, choose **Retry** before the deadline shown
+to continue from the last saved point. Transcribe keeps paused and failed
+jobs for 24 hours. Cancelling discards the job and leaves the originals intact.
+
+To use an existing transcript,
 choose **Upload transcript** and select a `.transcribe` file or its
 Zstandard-compressed `.zst` version. The 128 MiB limit applies before
 and after decompression.

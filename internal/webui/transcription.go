@@ -35,14 +35,15 @@ type transcriptionJobs struct {
 type generationView struct {
 	Enabled, Running bool
 	Message, Percent string
-	Owner            string
+	State, Deadline  string
+	job              pendingTranscript
 }
 
 // Persist only the identity needed to resume polling, never the books or credentials.
 type pendingTranscript struct {
 	User, Book, Provider, Generation string
 	Revision, URL, ID                string
-	Cleanup                          bool
+	Cleanup, Cancel                  bool
 }
 
 func (p pendingTranscript) key() string {
@@ -134,7 +135,7 @@ func (jobs *transcriptionJobs) save(p pendingTranscript) error {
 func (jobs *transcriptionJobs) update(p pendingTranscript, v generationView) {
 	jobs.mu.Lock()
 	defer jobs.mu.Unlock()
-	v.Owner = p.User
+	v.job = p
 	jobs.views[p.key()] = v
 }
 
@@ -146,11 +147,52 @@ func (s *Server) generation(user, book, provider string) generationView {
 	defer s.jobs.mu.Unlock()
 	p := pendingTranscript{Book: book, User: user, Provider: provider}
 	v := s.jobs.views[p.key()]
-	if v.Owner != user && !v.Running {
-		v = generationView{}
+	if v.job.User != user {
+		if !v.Running {
+			v = generationView{}
+		}
+		v.job = pendingTranscript{}
 	}
 	v.Enabled = s.jobs.available || v.Running
 	return v
+}
+
+// A stale form must never control a later job for the same recording.
+func (v generationView) token() string {
+	if v.job.ID == "" || v.State == "" {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(v.job.ID)))
+}
+
+func (s *Server) controlTranscript(ctx context.Context, target pendingTranscript, token, action string) error {
+	jobs := s.jobs
+	jobs.mu.Lock()
+	v := jobs.views[target.key()]
+	p := v.job
+	if token == "" || v.token() != token || p.User != target.User || p.Generation != target.Generation ||
+		(action != "cancel" && p.Revision != target.Revision) {
+		jobs.mu.Unlock()
+		return store.ErrConflict
+	}
+	if action == "cancel" {
+		p.Cancel = true
+		err := jobs.save(p)
+		if err == nil {
+			jobs.views[p.key()] = generationView{job: p, Running: true, Message: "Cancelling transcription…"}
+		}
+		jobs.mu.Unlock()
+		return err
+	}
+	jobs.mu.Unlock()
+	switch {
+	case action == "pause" && (v.State == "running" || v.State == "queued"),
+		action == "resume" && (v.State == "paused" || v.State == "failed"):
+		server := transcribe.Server{URL: p.URL}
+		return server.Control(ctx, p.ID, action)
+	default:
+		return store.ErrConflict
+	}
 }
 
 func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User) {
@@ -165,6 +207,19 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request, a store.
 		return
 	}
 	p.Revision = t.revision()
+	back := "../" + url.PathEscape(p.Book) + "?tab=" + p.Provider + "#audiobook"
+	if action := r.FormValue("action"); action != "" {
+		if err := s.controlTranscript(r.Context(), p, r.FormValue("job"), action); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				s.uploadDone(w, r, back, "", "The transcription has changed. Check its current status.")
+			} else {
+				s.uploadDone(w, r, back, "", "Could not update transcription. Try again.")
+			}
+			return
+		}
+		redirectRel(w, back, http.StatusSeeOther)
+		return
+	}
 	source, path := r.FormValue("source"), r.FormValue("path")
 	if mapping := r.FormValue("mapping"); p.Provider == "audiobookshelf" && source == "file" && mapping != "" {
 		i, err := strconv.Atoi(mapping)
@@ -179,11 +234,11 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request, a store.
 	jobs := s.jobs
 	jobs.mu.Lock()
 	if !jobs.views[p.key()].Running {
-		jobs.views[p.key()] = generationView{Owner: p.User, Running: true, Message: "Preparing transcription…"}
+		jobs.views[p.key()] = generationView{job: p, Running: true, Message: "Preparing transcription…"}
 		go s.submitTranscript(p, t, source, path)
 	}
 	jobs.mu.Unlock()
-	redirectRel(w, "../"+url.PathEscape(p.Book)+"?tab="+p.Provider+"#audiobook", http.StatusSeeOther)
+	redirectRel(w, back, http.StatusSeeOther)
 }
 
 func (s *Server) handleGenerationStatus(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User) {
@@ -209,7 +264,7 @@ func (s *Server) handleGenerationStatus(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	fragmentHTML(w)
-	_ = generationStatus(bookPagePrefix(id), id, provider, view).Render(r.Context(), w)
+	_ = generationStatus(bookPagePrefix(id), csrfFor(a), id, provider, view).Render(r.Context(), w)
 }
 
 func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path string) (io.ReadCloser, error) {
@@ -284,8 +339,17 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 }
 
 func describeJob(j transcribe.Job) generationView {
-	v := generationView{Running: true}
+	v := generationView{Running: true, State: j.State}
+	if j.ExpiresAt > 0 && (j.State == "paused" || j.State == "failed") {
+		v.Deadline = time.Unix(int64(j.ExpiresAt), 0).UTC().Format("2 Jan, 15:04 UTC")
+	}
 	switch {
+	case j.State == "failed":
+		v.Message = "Transcription failed"
+	case j.State == "done":
+		return generationView{Running: true, Message: "Importing transcript…"}
+	case j.State == "mismatch":
+		return generationView{Message: "The recording does not match the book."}
 	case j.State == "queued":
 		v.Message = "Transcription queued"
 		if j.Position > 0 {
@@ -333,27 +397,42 @@ func (s *Server) pollTranscript(p pendingTranscript) {
 		} else {
 			var job transcribe.Job
 			job, err = server.Status(ctx, p.ID)
+			v := describeJob(job)
+			if errors.Is(err, transcribe.ErrGone) {
+				v = generationView{Message: "Transcription expired. Generate a new transcript."}
+			} else if err != nil {
+				v = generationView{Running: true, Message: "Waiting for transcription server…"}
+			}
+
+			// Claim a completed result before importing it. A cancellation
+			// accepted during the status request takes priority.
+			jobs.mu.Lock()
+			p.Cancel = p.Cancel || jobs.views[p.key()].job.Cancel
+			if p.Cancel {
+				v = generationView{Running: true, Message: "Cancelling transcription…"}
+			}
+			v.job = p
+			jobs.views[p.key()] = v
+			jobs.mu.Unlock()
+
 			var msg string
 			switch {
-			case errors.Is(err, transcribe.ErrGone):
-				msg = err.Error()
-			case err != nil:
-				jobs.update(p, generationView{Running: true, Message: "Waiting for transcription server…"})
-			case job.State == "failed":
-				msg = "Transcription failed. Check the model and recording."
-			case job.State == "mismatch":
-				msg = "The recording does not match the book."
-			case job.State == "done":
-				jobs.update(p, generationView{Running: true, Message: "Importing transcript…"})
+			case p.Cancel && (job.State == "running" || job.State == "queued"):
+				err = server.Control(ctx, p.ID, "pause")
+			case p.Cancel && (errors.Is(err, transcribe.ErrGone) || (err == nil && job.State != "pausing")):
+				msg = "Transcription cancelled."
+			case !v.Running:
+				msg = v.Message
+			case !p.Cancel && job.State == "done":
 				msg, err = s.collectTranscript(ctx, p, server)
 				if err != nil {
 					jobs.update(p, generationView{Running: true, Message: "Waiting to retrieve the transcript…"})
 				}
-			default:
-				jobs.update(p, describeJob(job))
 			}
 			if msg != "" && jobs.ctx.Err() == nil {
-				jobs.update(p, generationView{Message: msg})
+				if v.Running {
+					jobs.update(p, generationView{Message: msg})
+				}
 				p.Cleanup = true
 				if err := jobs.save(p); err != nil {
 					slog.Warn("could not record transcription cleanup", "error", err)

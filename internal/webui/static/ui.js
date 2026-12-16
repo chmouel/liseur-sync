@@ -205,7 +205,7 @@
     const form = e.target;
     if (!(form instanceof HTMLFormElement)) return;
     if (form.closest('[hx-post],[hx-get],[hx-put],[hx-patch],[hx-delete]')) return;
-    const question = form.getAttribute('hx-confirm');
+    const question = e.submitter?.getAttribute('hx-confirm') || form.getAttribute('hx-confirm');
     if (question && !window.confirm(question)) {
       e.preventDefault();
       return;

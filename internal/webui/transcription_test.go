@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -102,7 +103,7 @@ func TestGenerationProgress(t *testing.T) {
 	} {
 		var out strings.Builder
 		view := describeJob(tc.job)
-		if err := generationStatus("/ui/", "b1", "local", view).Render(t.Context(), &out); err != nil {
+		if err := generationStatus("/ui/", "csrf", "b1", "local", view).Render(t.Context(), &out); err != nil {
 			t.Fatal(err)
 		}
 		html := out.String()
@@ -116,5 +117,68 @@ func TestGenerationProgress(t *testing.T) {
 		} else if !strings.Contains(html, `value="`+tc.value+`"`) || !strings.Contains(html, tc.value+"%") {
 			t.Errorf("wrong progress: %s", html)
 		}
+	}
+}
+
+func TestCancelTranscriptSurvivesRestart(t *testing.T) {
+	const id = "0123456789abcdef0123456789abcdef"
+	var paused atomic.Bool
+	deleted := make(chan struct{})
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /healthz":
+			fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"instance_id":"test","transfers":["upload"],"status":"ok"}`)
+		case "GET /jobs/" + id:
+			if paused.Load() {
+				fmt.Fprint(w, `{"state":"paused"}`)
+			} else {
+				fmt.Fprint(w, `{"state":"running"}`)
+			}
+		case "POST /jobs/" + id + "/pause":
+			paused.Store(true)
+			w.WriteHeader(http.StatusAccepted)
+		case "DELETE /jobs/" + id:
+			if !paused.Load() {
+				t.Error("deleted an active job")
+			}
+			w.WriteHeader(http.StatusNoContent)
+			close(deleted)
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+		}
+	}))
+	defer peer.Close()
+	cache := t.TempDir()
+	dir := filepath.Join(cache, "transcribe")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s := Server{Cfg: config.Default(), jobs: &transcriptionJobs{dir: dir, views: make(map[string]generationView)}}
+	s.Cfg.Transcribe.URL = peer.URL
+	p := pendingTranscript{Book: "b1", Provider: "local", User: "u1", ID: id, URL: peer.URL}
+	s.jobs.update(p, describeJob(transcribe.Job{State: "running"}))
+	token := s.generation("u1", p.Book, p.Provider).token()
+	other := p
+	other.User = "u2"
+	if s.generation("u2", p.Book, p.Provider).token() != "" ||
+		s.controlTranscript(t.Context(), other, token, "cancel") == nil ||
+		s.controlTranscript(t.Context(), p, "stale", "cancel") == nil {
+		t.Fatal("another user or stale tab could cancel a shared job")
+	}
+	if err := s.controlTranscript(t.Context(), p, token, "cancel"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := s.StartTranscription(ctx, cache); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-deleted:
+	case <-time.After(8 * time.Second):
+		t.Fatal("cancel did not pause and remove the job")
+	}
+	if v := s.generation("u1", p.Book, p.Provider); v.Running || v.Message != "Transcription cancelled." {
+		t.Fatal(v)
 	}
 }

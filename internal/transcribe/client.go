@@ -45,6 +45,7 @@ type Job struct {
 	Progress   *float64 `json:"progress_percent"`
 	Position   int      `json:"queue_position"`
 	ETA        *int     `json:"eta_seconds"`
+	ExpiresAt  float64  `json:"expires_at"`
 }
 
 var validID = regexp.MustCompile("^[0-9a-f]{32}$")
@@ -180,7 +181,8 @@ func (s Server) request(ctx context.Context, method, id, suffix string) (io.Read
 		resp.Body.Close()
 		return nil, ErrGone
 	}
-	if resp.StatusCode != 200 && resp.StatusCode != 204 {
+	accepted := method == http.MethodPost && resp.StatusCode == http.StatusAccepted
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent && !accepted {
 		resp.Body.Close()
 		return nil, ErrUnavailable
 	}
@@ -196,6 +198,17 @@ func (s Server) Status(ctx context.Context, id string) (Job, error) {
 	var job Job
 	err = json.NewDecoder(io.LimitReader(body, 65536)).Decode(&job)
 	return job, err
+}
+
+func (s Server) Control(ctx context.Context, id, action string) error {
+	if action != "pause" && action != "resume" {
+		return errors.New("invalid transcription action")
+	}
+	body, err := s.request(ctx, http.MethodPost, id, "/"+action)
+	if err != nil {
+		return err
+	}
+	return body.Close()
 }
 
 func (s Server) Result(ctx context.Context, id string) (io.ReadCloser, error) {
