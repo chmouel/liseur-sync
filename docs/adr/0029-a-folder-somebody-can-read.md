@@ -118,10 +118,10 @@ URL.
 That path carried a trap worth recording. `WorkBookIDs` is
 grant-filtered, so a revoked reader's work looked unmapped, and the page
 offered a delete that ADR-0024 refuses while a catalog book still maps
-the work. `WorksWithCatalogMappings(ctx, userID, workIDs)` therefore
-answers the ungranted question, returning existence booleans and nothing
-else, and `Bookless` is set from it. `WorkBookIDs` keeps its own job of
-choosing which book id this reader may follow.
+the work. `WorkBookLinks(ctx, userID)` returns one entry per mapped work.
+The page sets `Bookless` from the absence of an entry. When no active
+copy is visible, the entry conveys only that a mapping exists. Otherwise
+it identifies the first active book in `WorkBookIDs` order.
 
 ### The admin Folders page marks a folder nobody can read
 

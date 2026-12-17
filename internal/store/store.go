@@ -814,6 +814,14 @@ type UserBookWork struct {
 	CreatedAt time.Time
 }
 
+// WorkBookLink describes the first active book a reader can open for a
+// mapped work. The zero value means every copy is missing or hidden.
+type WorkBookLink struct {
+	BookID    string
+	MediaType string
+	CreatedAt time.Time
+}
+
 // CatalogBookCursor is the exclusive cursor for catalog listings. It
 // pairs the sort key with the id so that books created in the same
 // instant still page deterministically.
@@ -2579,16 +2587,11 @@ type Store interface {
 	UserBookWork(ctx context.Context, userID, bookID string) (UserBookWork, error)
 	// WorkBookIDs lists the caller's books mapped to one work.
 	WorkBookIDs(ctx context.Context, userID, workID string) ([]string, error)
-	// WorksWithCatalogMappings reports which of these works this account
-	// still has a user_book_works row for, ignoring folder grants.
-	//
-	// It exists because WorkBookIDs applies the grant filter, so a reader
-	// whose folder was revoked looks bookless — and a bookless work is
-	// offered a delete that DeleteWork then refuses, since a catalog book
-	// does still map it (ADR-0024, ADR-0029). This is the signal that
-	// affordance is drawn from. Existence booleans only: no book id, no
-	// folder id, no count.
-	WorksWithCatalogMappings(ctx context.Context, userID string, workIDs []string) (map[string]bool, error)
+	// WorkBookLinks returns one entry per mapped work for this account.
+	// The lowest active book ID visible through a folder grant wins.
+	// Presence alone blocks deletion (ADR-0024), even when the entry
+	// reveals no book because all copies are missing or hidden.
+	WorkBookLinks(ctx context.Context, userID string) (map[string]WorkBookLink, error)
 
 	// Works / editions / aliases.
 	// ResolveWork atomically resolves identifiers ordered strongest-first,

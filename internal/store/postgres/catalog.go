@@ -704,39 +704,35 @@ func scanUserBookWork(row interface{ Scan(...any) error }) (store.UserBookWork, 
 	return out, nil
 }
 
-// WorksWithCatalogMappings deliberately skips the grant filter that
-// WorkBookIDs applies. It answers whether a catalog book still maps this
-// work at all, which is what decides whether the reader may delete it
-// (ADR-0024): a folder that was revoked hides the book, it does not
-// unmap it, and offering a delete the write path would refuse is worse
-// than offering none.
-func (s *Store) WorksWithCatalogMappings(
-	ctx context.Context, userID string, workIDs []string,
-) (map[string]bool, error) {
-	mapped := make(map[string]bool, len(workIDs))
-	if userID == "" || len(workIDs) == 0 {
-		return mapped, nil
-	}
-	for _, id := range workIDs {
-		mapped[id] = false
-	}
-	placeholders, args := inArgs(workIDs)
-	args = append(args, userID)
+func (s *Store) WorkBookLinks(ctx context.Context, userID string) (map[string]store.WorkBookLink, error) {
+	// Keep the mapping even when the grant or active book is absent.
+	// NULLS LAST puts a usable copy ahead of any hidden or missing ones.
 	rows, err := s.db.QueryContext(ctx, q(
-		`SELECT DISTINCT work_id FROM user_book_works
-		 WHERE work_id IN (`+placeholders+`) AND user_id = ?`), args...)
+		`SELECT ubw.work_id, COALESCE(b.id, ''), COALESCE(b.media_type, ''), b.created_at
+		 FROM user_book_works ubw
+		 LEFT JOIN user_folders uf ON uf.user_id = ubw.user_id AND uf.folder_id = ubw.folder_id
+		 LEFT JOIN books b ON b.folder_id = uf.folder_id AND b.id = ubw.book_id AND b.status = 'active'
+		 WHERE ubw.user_id = ?
+		 ORDER BY ubw.work_id, b.id NULLS LAST`), userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	links := make(map[string]store.WorkBookLink)
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var workID string
+		var link store.WorkBookLink
+		var created sql.NullTime
+		if err := rows.Scan(&workID, &link.BookID, &link.MediaType, &created); err != nil {
 			return nil, err
 		}
-		mapped[id] = true
+		if _, ok := links[workID]; ok {
+			continue
+		}
+		link.CreatedAt = created.Time.UTC()
+		links[workID] = link
 	}
-	return mapped, rows.Err()
+	return links, rows.Err()
 }
 
 func (s *Store) WorkBookIDs(ctx context.Context, userID, workID string) ([]string, error) {

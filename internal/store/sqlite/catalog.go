@@ -87,67 +87,6 @@ func (s *Store) CatalogBookByID(ctx context.Context, viewerID, bookID string) (s
 	return book, err
 }
 
-// CatalogBooksByIDs answers CatalogBookByID for many books at once.
-//
-// The per-book answer is a round trip each. A shelf with tens of thousands
-// of books cannot be drawn that way, so the ids go out in chunks: one query
-// per chunk, never more bound variables than SQLite allows.
-func (s *Store) CatalogBooksByIDs(
-	ctx context.Context, viewerID string, ids []string,
-) (map[string]store.CatalogBook, error) {
-	const chunk = 4096
-	out := make(map[string]store.CatalogBook, len(ids))
-	seen := make(map[string]bool, len(ids))
-	batch := make([]string, 0, chunk)
-	flush := func() error {
-		if len(batch) == 0 {
-			return nil
-		}
-		placeholders, args := inArgs(batch)
-		query := `SELECT ` + bookColumns + ` FROM books b WHERE b.id IN (` + placeholders + `)`
-		if viewerID != "" {
-			query += ` AND EXISTS (SELECT 1 FROM user_folders uf
-				WHERE uf.folder_id = b.folder_id AND uf.user_id = ?)`
-			args = append(args, viewerID)
-		}
-		rows, err := s.db.QueryContext(ctx, query, args...)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			book, err := scanCatalogBook(rows)
-			if err != nil {
-				rows.Close()
-				return err
-			}
-			out[book.ID] = book
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return err
-		}
-		batch = batch[:0]
-		return nil
-	}
-	for _, id := range ids {
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		batch = append(batch, id)
-		if len(batch) >= chunk {
-			if err := flush(); err != nil {
-				return nil, err
-			}
-		}
-	}
-	if err := flush(); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 // CatalogBookByDigest finds an active book by content digest. Two
 // folders may hold the same bytes; the oldest row wins, so the answer
 // does not change as the catalog grows.
@@ -782,41 +721,39 @@ func scanUserBookWork(row interface{ Scan(...any) error }) (store.UserBookWork, 
 	return out, err
 }
 
-// WorksWithCatalogMappings deliberately skips the grant filter that
-// WorkBookIDs applies. It answers whether a catalog book still maps this
-// work at all, which is what decides whether the reader may delete it
-// (ADR-0024): a folder that was revoked hides the book, it does not
-// unmap it, and offering a delete the write path would refuse is worse
-// than offering none.
-func (s *Store) WorksWithCatalogMappings(
-	ctx context.Context, userID string, workIDs []string,
-) (map[string]bool, error) {
-	mapped := make(map[string]bool, len(workIDs))
-	if userID == "" || len(workIDs) == 0 {
-		return mapped, nil
-	}
-	args := make([]any, 0, len(workIDs)+1)
-	args = append(args, userID)
-	for _, id := range workIDs {
-		mapped[id] = false
-		args = append(args, id)
-	}
+func (s *Store) WorkBookLinks(ctx context.Context, userID string) (map[string]store.WorkBookLink, error) {
+	// Keep the mapping even when the grant or active book is absent.
+	// NULLS LAST puts a usable copy ahead of any hidden or missing ones.
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT DISTINCT work_id FROM user_book_works
-		 WHERE user_id = ? AND work_id IN (`+
-			strings.TrimSuffix(strings.Repeat("?,", len(args)-1), ",")+`)`, args...)
+		`SELECT ubw.work_id, COALESCE(b.id, ''), COALESCE(b.media_type, ''), b.created_at
+		 FROM user_book_works ubw
+		 LEFT JOIN user_folders uf ON uf.user_id = ubw.user_id AND uf.folder_id = ubw.folder_id
+		 LEFT JOIN books b ON b.folder_id = uf.folder_id AND b.id = ubw.book_id AND b.status = 'active'
+		 WHERE ubw.user_id = ?
+		 ORDER BY ubw.work_id, b.id NULLS LAST`, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	links := make(map[string]store.WorkBookLink)
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var workID string
+		var link store.WorkBookLink
+		var created sql.NullString
+		if err := rows.Scan(&workID, &link.BookID, &link.MediaType, &created); err != nil {
 			return nil, err
 		}
-		mapped[id] = true
+		if _, ok := links[workID]; ok {
+			continue
+		}
+		if created.Valid {
+			if link.CreatedAt, err = parseTime(created.String); err != nil {
+				return nil, err
+			}
+		}
+		links[workID] = link
 	}
-	return mapped, rows.Err()
+	return links, rows.Err()
 }
 
 func (s *Store) WorkBookIDs(ctx context.Context, userID, workID string) ([]string, error) {
@@ -839,31 +776,6 @@ func (s *Store) WorkBookIDs(ctx context.Context, userID, workID string) ([]strin
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
-}
-
-// WorkBookIDsAll answers WorkBookIDs for every work the caller can see, in
-// one query. The per-work answer is a round trip each, and a library of tens
-// of thousands of works cannot be drawn that way.
-func (s *Store) WorkBookIDsAll(ctx context.Context, userID string) (map[string][]string, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT ubw.work_id, ubw.book_id FROM user_book_works ubw
-		 WHERE ubw.user_id = ?
-		 AND EXISTS (SELECT 1 FROM user_folders uf
-			WHERE uf.folder_id = ubw.folder_id AND uf.user_id = ?)
-		 ORDER BY ubw.work_id, ubw.book_id`, userID, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	mapped := map[string][]string{}
-	for rows.Next() {
-		var workID, bookID string
-		if err := rows.Scan(&workID, &bookID); err != nil {
-			return nil, err
-		}
-		mapped[workID] = append(mapped[workID], bookID)
-	}
-	return mapped, rows.Err()
 }
 
 // inArgs builds an IN list. Ids are always bound, never interpolated.
