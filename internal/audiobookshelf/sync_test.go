@@ -605,6 +605,9 @@ func TestExistingLinksRequireTranscript(t *testing.T) {
 		if rep := f.pass(t); rep.Pulled != 0 || rep.Pushed != 0 || f.linked(t).State != store.AudiobookLinkNeedsMapping {
 			t.Fatal(rep)
 		}
+		if got := f.linked(t); got.ConfirmedLinear || got.MappingKey != ChaptersKey(l.EditionSHA, f.audio, 300, false) || len(got.Mapping) != 0 {
+			t.Fatal("obsolete alignment survived demotion")
+		}
 		f.attach(t)
 		if rep := f.pass(t); rep.Pulled != 1 {
 			t.Fatal(rep)
@@ -628,9 +631,6 @@ func TestPushUsesIntraChapterLocatorAndClosesOpenSessions(t *testing.T) {
 		ClientTS:    time.Now(),
 		Progression: 0.45,
 		LocatorJSON: locJSON,
-		if got := f.linked(t); got.ConfirmedLinear || got.MappingKey != ChaptersKey(l.EditionSHA, f.audio, 300, false) || len(got.Mapping) != 0 {
-			t.Fatal("obsolete alignment survived demotion")
-		}
 		Origin:      store.OriginNative,
 	}
 	if _, err := f.st.AppendOps(t.Context(), f.user.ID, "phone", []store.Op{op}); err != nil {
@@ -678,9 +678,12 @@ func TestFinishedAtTheSharedThreshold(t *testing.T) {
 func TestTranscriptExchange(t *testing.T) {
 	titles := []string{"Chapter 1", "Chapter 2", "Chapter 3"}
 	f := newABSFixture(t, titles, titles)
-	l := f.link(t)
+	// Overlapping chapter timestamps do not affect verified passages.
+	f.audio[1].Start = f.audio[0].End - 1
+	l := f.pending(t)
+	l.State = store.AudiobookLinkActive
 	l.Mapping = []byte(`{"duration":300,"transcribed":true,"resources":[{"href":"one.xhtml","start":0,"end":1}],"segments":[{"href":"one.xhtml","quote":"A timed passage","a0":20,"a1":40,"b0":0.5,"b1":0.7}]}`)
-	if err := f.st.AdjustAudiobookMapping(t.Context(), f.user.ID, l); err != nil {
+	if err := f.st.UpdateAudiobookLink(t.Context(), f.user.ID, l); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().Add(-time.Minute)
@@ -705,12 +708,9 @@ func TestTranscriptExchange(t *testing.T) {
 func TestTranscriptNearEndDoesNotFinishBook(t *testing.T) {
 	titles := []string{"Chapter 1", "Chapter 2", "Chapter 3"}
 	f := newABSFixture(t, titles, titles)
-	// Overlapping chapter timestamps do not affect verified passages.
-	f.audio[1].Start = f.audio[0].End - 1
-	l := f.pending(t)
-	l.State = store.AudiobookLinkActive
+	l := f.link(t)
 	l.Mapping = []byte(`{"duration":300,"transcribed":true,"resources":[{"href":"first","start":0,"end":0.999},{"href":"last","start":0.999,"end":1}],"segments":[{"href":"last","quote":"The end.","a0":290,"a1":300,"b0":0.999,"b1":1}]}`)
-	if err := f.st.UpdateAudiobookLink(t.Context(), f.user.ID, l); err != nil {
+	if err := f.st.AdjustAudiobookMapping(t.Context(), f.user.ID, l); err != nil {
 		t.Fatal(err)
 	}
 	f.remote(time.Now().Add(-time.Minute), 295.0/300, false)
