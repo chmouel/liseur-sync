@@ -28,6 +28,7 @@ type absFixture struct {
 	failPage       int
 	bookID         string
 	audio          []Chapter
+	files          []AudioFile
 }
 
 func newABSFixture(t *testing.T, bookTitles, audioTitles []string) *absFixture {
@@ -57,7 +58,7 @@ func newABSFixture(t *testing.T, bookTitles, audioTitles []string) *absFixture {
 			fmt.Fprint(w, `{"total":1,"results":[{"id":"item","mediaType":"book","media":{"duration":300,"metadata":{"title":"The Book","authorName":"An Author"}}}]}`)
 		case "/api/items/item":
 			write(map[string]any{"id": "item", "mediaType": "book", "media": map[string]any{
-				"duration": float64(len(f.audio) * 100), "chapters": f.audio,
+				"duration": float64(len(f.audio) * 100), "chapters": f.audio, "audioFiles": f.files,
 				"metadata": map[string]any{"title": "The Book", "authorName": "An Author"}}})
 		case "/api/me/progress/item":
 			if r.Method == http.MethodPatch {
@@ -133,6 +134,7 @@ func (f *absFixture) attach(t *testing.T) store.AudiobookLink {
 		t.Fatal(err)
 	}
 	m.Transcribed = true
+	m.RecordingRevision = Item{AudioFiles: f.files}.RecordingRevision()
 	l.Mapping, err = json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
@@ -579,6 +581,38 @@ func TestChangedRecordingStillNeedsTranscriptAfterSuspension(t *testing.T) {
 	f.pass(t)
 	if got := f.linked(t); got.State != store.AudiobookLinkNeedsMapping {
 		t.Fatalf("suspension confirmed an unaccepted preview: %+v", got)
+	}
+}
+
+func TestTranscriptSurvivesOnlyMetadataEdits(t *testing.T) {
+	titles := []string{"Chapter 1", "Chapter 2"}
+	f := newABSFixture(t, titles, titles)
+	f.files = []AudioFile{{Ino: "file1", Duration: 200}}
+	l := f.link(t)
+	f.remote(time.Now().Add(-time.Minute), .25, false)
+	if rep := f.pass(t); rep.Pulled != 1 {
+		t.Fatal(rep)
+	}
+	before := f.linked(t)
+	before.SessionsWatermarkMs = time.Now().Add(-time.Hour).UnixMilli()
+	if err := f.st.UpdateAudiobookCursor(t.Context(), f.user.ID, before); err != nil {
+		t.Fatal(err)
+	}
+	f.audio[0].Title = "Introduction"
+	if rep := f.pass(t); rep.Pushed != 0 || rep.Pulled != 0 {
+		t.Fatal(rep)
+	}
+	got := f.linked(t)
+	if got.PushedSeq != before.PushedSeq || got.RemoteUpdatedMs != before.RemoteUpdatedMs || got.SessionsWatermarkMs != before.SessionsWatermarkMs {
+		t.Fatal("chapter edit reset sync cursors")
+	}
+	if got.State != store.AudiobookLinkActive || string(got.Mapping) != string(l.Mapping) || got.MappingKey == l.MappingKey {
+		t.Fatal("chapter edit lost transcript or did not refresh the key")
+	}
+	f.files[0].Ino = "replacement"
+	f.pass(t)
+	if got := f.linked(t); got.State != store.AudiobookLinkNeedsMapping || len(got.Mapping) != 0 {
+		t.Fatal("replacement reused the old transcript")
 	}
 }
 

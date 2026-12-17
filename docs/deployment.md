@@ -932,7 +932,9 @@ history stay in place. The first successful check discards the old
 chapter or percentage mapping and any offset. Position exchange and listening session imports
 pause for each link until it has a transcript. Links with a current
 transcript continue syncing. If the EPUB or recording changes, generate
-a new transcript for that edition.
+a new transcript for that edition. Editing chapter titles alone preserves
+timings. Embedding metadata in audio files can change their size or
+modification time, so Sync may require a new transcript.
 
 Unlinking prevents that pair from matching automatically again.
 Administrators see job status in the overview. Only the configured reader

@@ -87,6 +87,7 @@ func testAudiobookLinks(t *testing.T, open OpenFunc) {
 	if cursor := linksByItem(t, s, u.ID)["item-1"]; cursor.PushedSeq != 7 || cursor.PushedMark != "12:false" {
 		t.Fatalf("cursor not stored: %+v", cursor)
 	}
+	got.MappingKey = "revised"
 	got.Mapping = []byte(`{"offset":0.02}`)
 	if err := s.AdjustAudiobookMapping(ctx, u.ID, got); err != nil {
 		t.Fatal(err)
@@ -95,7 +96,7 @@ func testAudiobookLinks(t *testing.T, open OpenFunc) {
 		t.Fatalf("stale adjustment: %v", err)
 	}
 	got = linksByItem(t, s, u.ID)["item-1"]
-	if got.PushedSeq != 7 || got.PushedMark != "12:false" || string(got.Mapping) != `{"offset":0.02}` {
+	if got.MappingKey != "revised" || got.PushedSeq != 7 || got.PushedMark != "12:false" || string(got.Mapping) != `{"offset":0.02}` {
 		t.Fatalf("adjustment changed cursor or lost mapping: %+v", got)
 	}
 	if got.State != store.AudiobookLinkActive || !got.ConfirmedLinear {

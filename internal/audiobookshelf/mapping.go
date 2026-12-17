@@ -51,15 +51,16 @@ type Segment struct {
 // Mapping is a link's alignment. Positions outside its segments are not
 // exchanged: nothing is clamped onto the nearest chapter.
 type Mapping struct {
-	Transcribed   bool       `json:"transcribed,omitempty"`
-	Offset        float64    `json:"offset,omitempty"`
-	Duration      float64    `json:"duration"`
-	Segments      []Segment  `json:"segments"`
-	Resources     []Resource `json:"resources"`
-	CoversFirst   bool       `json:"covers_first,omitempty"`
-	CoversLast    bool       `json:"covers_last,omitempty"`
-	FullNarrative bool       `json:"full_narrative,omitempty"`
-	Linear        bool       `json:"linear,omitempty"`
+	RecordingRevision string     `json:"recording_revision,omitempty"`
+	Transcribed       bool       `json:"transcribed,omitempty"`
+	Offset            float64    `json:"offset,omitempty"`
+	Duration          float64    `json:"duration"`
+	Segments          []Segment  `json:"segments"`
+	Resources         []Resource `json:"resources"`
+	CoversFirst       bool       `json:"covers_first,omitempty"`
+	CoversLast        bool       `json:"covers_last,omitempty"`
+	FullNarrative     bool       `json:"full_narrative,omitempty"`
+	Linear            bool       `json:"linear,omitempty"`
 }
 
 // ErrNoAlignment is a book and an audiobook whose chapters could not be

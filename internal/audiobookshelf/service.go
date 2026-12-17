@@ -598,14 +598,25 @@ func (s *Service) revalidate(ctx context.Context, userID string, l store.Audiobo
 		key := ChaptersKey(book.ContentSHA256, item.Chapters, item.Duration, l.ConfirmedLinear)
 		if e := s.validatePair(ctx, book, item); e != nil {
 			l.State = store.AudiobookLinkSuspended
-		} else if key != l.MappingKey || book.ID != l.BookID {
-			changed = true
-			l.BookID, l.EditionSHA, l.MappingKey = book.ID, book.ContentSHA256, key
-			l.Mapping = nil
-			l.State = store.AudiobookLinkNeedsMapping
-		} else if l.State != store.AudiobookLinkNeedsMapping {
-			l.State = store.AudiobookLinkActive
-			m = transcriptMapping(&l)
+		} else {
+			if l.State != store.AudiobookLinkNeedsMapping {
+				l.State = store.AudiobookLinkActive
+				m = transcriptMapping(&l)
+			}
+			editionChanged := book.ID != l.BookID || book.ContentSHA256 != l.EditionSHA
+			// A chapter edit alone leaves verified passage timings intact.
+			// Split transcripts use their own timeline. The revision covers
+			// every playable track's duration, including rounding differences.
+			sameRecording := m.RecordingRevision != "" && m.RecordingRevision == item.RecordingRevision() &&
+				(m.Duration == item.Duration || len(item.PlaybackFiles()) > 1)
+			if editionChanged || key != l.MappingKey || m.RecordingRevision != "" && !sameRecording {
+				changed = true
+				l.BookID, l.EditionSHA, l.MappingKey = book.ID, book.ContentSHA256, key
+				if editionChanged || !sameRecording {
+					l.Mapping = nil
+					l.State = store.AudiobookLinkNeedsMapping
+				}
+			}
 		}
 	}
 	if l.State == store.AudiobookLinkNeedsMapping && l.ConfirmedLinear {
@@ -614,7 +625,11 @@ func (s *Service) revalidate(ctx context.Context, userID string, l store.Audiobo
 		changed = true
 	}
 	if l.State != original || changed {
-		if err := s.Store.UpdateAudiobookLink(ctx, userID, l); err != nil {
+		update := s.Store.UpdateAudiobookLink
+		if original == store.AudiobookLinkActive && l.State == original {
+			update = s.Store.AdjustAudiobookMapping
+		}
+		if err := update(ctx, userID, l); err != nil {
 			return l, Mapping{}, err
 		}
 		links, err := s.links(ctx, userID, l.PeerIdentity)
