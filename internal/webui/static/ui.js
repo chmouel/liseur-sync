@@ -312,6 +312,7 @@
     }
 
     function updateQueueUI() {
+      fileInput.required = queuedFiles.length === 0;
       if (queuedFiles.length === 0) {
         if (queue) queue.hidden = true;
         if (queueList) queueList.innerHTML = '';
