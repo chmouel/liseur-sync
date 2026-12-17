@@ -76,7 +76,7 @@ For CrossPoint, the Devices page provides a pairing code for positions, an OPDS 
 
 ## Install
 
-The installer works with Docker and rootless Podman. It starts the server and helps create the first account.
+You need Docker. The installer asks for your books folder, starts the server with audiobook transcription, and creates your account with those books already in the library.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/chmouel/liseur-sync/main/scripts/install.sh | bash
@@ -92,7 +92,7 @@ docker compose --profile sqlite up -d
 
 Use `--profile postgres` for bundled PostgreSQL or `--profile external` for an existing PostgreSQL server. See the [deployment guide](docs/deployment.md) for configuration, TLS, storage, and backups.
 
-Once the server is running, open `/ui/` to create the first account and add a folder of books. Folders are read-only until you explicitly enable uploads.
+With Compose directly, open `/ui/` to create the first account and add a folder of books. Folders are read-only until you explicitly enable uploads.
 
 ## Build from source
 

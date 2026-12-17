@@ -27,21 +27,41 @@ recover a server-wide furthest position after reinstalling.
 
 ## Install script
 
-`scripts/install.sh` automates the two most common setups: Docker
-Compose (sqlite or bundled-postgres profile) when Docker is present, and
-a rootless Podman + systemd user quadlet otherwise (it offers to install
-podman). It starts the server, waits for `/healthz`, and optionally
-creates the first user, a device token, and a kosync pairing code.
+`scripts/install.sh` sets up Docker Compose (SQLite or bundled
+PostgreSQL) in `~/.local/share/liseur-sync`. It asks for a books folder,
+how the server will be reached, and whether to run the bundled
+transcriber, then starts everything, waits for `/healthz`, creates the
+first account as an administrator, and adds the books folder to that
+account's library.
 
 ```
 curl -fsSL https://raw.githubusercontent.com/chmouel/liseur-sync/main/scripts/install.sh | bash
 ```
 
-Knobs: `LISEUR_VERSION` (image tag, default `latest`), `LISEUR_REF` (git
-ref for the fetched `compose.yaml`, default `main`),
-`LISEUR_COMPOSE_URL` (full URL override), and `--yes --db=… --runtime=…
---port=…` for non-interactive runs. The rest of this document applies
-regardless of how the server was installed.
+Its choices go in `compose.override.yaml` next to `compose.yaml`, which
+Compose merges on every command run from that directory:
+
+- The books folder is mounted at the same path in the app and the
+  transcriber, read-only unless you allowed uploads, and becomes
+  `LISEUR_FOLDER_ROOTS`. Allowing uploads only makes the mount writable:
+  tick **Accepts uploads** on the folder in the admin settings as well.
+- **Local access** publishes the port on all interfaces and sets
+  `LISEUR_INSECURE_HTTP=true`, so logging in over `http://` works on a
+  home network. **Proxy access** publishes on `127.0.0.1` only and
+  trusts `X-Forwarded-Proto` from the Compose subnet; see [TLS](#tls).
+- Declining transcription moves `liseur-transcribe` into a profile that
+  is never started.
+
+Re-running is safe: it keeps `.env`, the existing `compose.yaml` unless
+you ask for a fresh one, and the books folder from the last run.
+
+Non-interactive: `--yes --db=sqlite|postgres --port=N --books=PATH
+--access=local|proxy --no-transcribe --install-dir=PATH`. In that mode
+no account is created; sign up at `/ui/` and add the folder there.
+`LISEUR_VERSION` picks the image tag (default `latest`), `LISEUR_REF`
+the git ref `compose.yaml` comes from (default `main`), and
+`LISEUR_COMPOSE_URL` overrides that URL outright. The rest of this
+document applies however the server was installed.
 
 ## Postures
 

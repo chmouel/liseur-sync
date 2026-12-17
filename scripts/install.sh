@@ -3,10 +3,11 @@
 #
 # https://github.com/chmouel/liseur-sync
 #
-# Picks a runtime (Docker Compose, or rootless Podman + a systemd user
-# quadlet), a database (SQLite or bundled PostgreSQL), starts the
-# server, and walks you through creating the first user and device
-# credentials. Safe to re-run; existing installs are detected.
+# Runs liseur-sync with Docker Compose: picks a database (SQLite or
+# bundled PostgreSQL), mounts your books folder, starts the server with
+# the bundled audiobook transcriber, and creates the first account with
+# that folder already in its library. Safe to re-run; existing installs
+# are detected.
 #
 # Environment knobs:
 #   LISEUR_VERSION   image tag to deploy            (default: latest)
@@ -14,7 +15,7 @@
 #   NO_COLOR         disable colored output
 #
 # Non-interactive use:
-#   ./install.sh --yes --db=sqlite --runtime=docker --port=8585
+#   ./install.sh --yes --db=sqlite --port=8585 --books=/srv/books
 set -euo pipefail
 
 REPO="chmouel/liseur-sync"
@@ -204,14 +205,10 @@ rand_hex() { # url-safe random secret
 	fi
 }
 
-version_ge() { # version_ge "5.1" "4.4" -> 0 if $1 >= $2
-	[ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]
-}
-
 # ---------------------------------------------------------------- CLI args
 
 ASSUME_YES=0
-ARG_DB="" ARG_RUNTIME="" ARG_PORT="" ARG_DIR=""
+ARG_DB="" ARG_PORT="" ARG_DIR="" ARG_BOOKS="" ARG_ACCESS="" ARG_TRANSCRIBE=""
 
 usage() {
 	cat <<EOF
@@ -221,9 +218,12 @@ usage: install.sh [options]
 
   --yes                accept all defaults, never prompt
   --db=sqlite|postgres database backend        (default: ask)
-  --runtime=docker|podman   container runtime  (default: ask/detect)
   --port=N             host port               (default: 8585)
-  --install-dir=PATH   docker-mode install dir (default: ~/.local/share/liseur-sync)
+  --install-dir=PATH   install dir             (default: ~/.local/share/liseur-sync)
+  --books=PATH         books folder to mount and add to the library
+  --access=local|proxy local/LAN over plain HTTP, or behind an HTTPS
+                       reverse proxy           (default: local)
+  --no-transcribe      do not run the bundled audiobook transcriber
   -h, --help           this help
 
 env: LISEUR_VERSION (image tag, default latest), LISEUR_REF (compose source, default main)
@@ -235,7 +235,9 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--yes | -y) ASSUME_YES=1 ;;
 	--db=*) ARG_DB="${1#*=}" ;;
-	--runtime=*) ARG_RUNTIME="${1#*=}" ;;
+	--books=*) ARG_BOOKS="${1#*=}" ;;
+	--access=*) ARG_ACCESS="${1#*=}" ;;
+	--no-transcribe) ARG_TRANSCRIBE=no ;;
 	--port=*) ARG_PORT="${1#*=}" ;;
 	--install-dir=*) ARG_DIR="${1#*=}" ;;
 	-h | --help)
@@ -257,23 +259,16 @@ asked() { [ "$ASSUME_YES" = 0 ] && [ -t 0 ]; }
 
 # ---------------------------------------------------------------- phases
 
-OS="" DISTRO="" SUDO="" PORT="" DB="" RUNTIME="" INSTALL_DIR=""
-HAVE_DOCKER=0 HAVE_COMPOSE=0 HAVE_PODMAN=0 PODMAN_VER=""
+OS="" DISTRO="" PORT="" BIND="" DB="" INSTALL_DIR=""
+BOOKS="" UPLOADS=0 ACCESS="" TRANSCRIBE=1 FOLDER_ADDED=0
 
 preflight() {
 	ui_phase "1/6" "Preflight"
 	OS=$(uname -s)
 	case "$OS" in
-	Linux) ;;
-	Darwin)
-		# Docker Desktop only; no systemd, so the podman path is out.
-		ui_info "macOS detected — will use Docker Compose (requires Docker Desktop)."
-		;;
-	*)
-		die "unsupported OS: $OS. Supported: Linux (docker or podman+systemd) and macOS (Docker Desktop)."
-		;;
+	Linux | Darwin) ;;
+	*) die "unsupported OS: $OS. Supported: Linux and macOS, with Docker." ;;
 	esac
-
 	if [ -r /etc/os-release ]; then
 		# shellcheck disable=SC1091
 		DISTRO=$(. /etc/os-release && echo "${ID:-unknown}")
@@ -281,29 +276,14 @@ preflight() {
 	need_cmd curl "Install it with your package manager."
 	need_cmd sed "Install it with your package manager."
 
-	if [ "$(id -u)" -eq 0 ]; then
-		SUDO=""
-	elif command -v sudo >/dev/null 2>&1; then
-		SUDO="sudo"
-	else
-		SUDO=""
-	fi
-
-	if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-		HAVE_DOCKER=1
-		if docker compose version >/dev/null 2>&1 || command -v docker-compose >/dev/null 2>&1; then
-			HAVE_COMPOSE=1
-		fi
-	fi
-	if command -v podman >/dev/null 2>&1; then
-		HAVE_PODMAN=1
-		PODMAN_VER=$(podman version --format '{{.Client.Version}}' 2>/dev/null || echo "0")
-	fi
+	command -v docker >/dev/null 2>&1 ||
+		die "Docker is not installed. Get it from https://docs.docker.com/get-docker/ and run this again."
+	docker info >/dev/null 2>&1 ||
+		die "Docker is installed but not reachable. Start it (or add yourself to the docker group: sudo usermod -aG docker \$USER, then log in again) and run this again."
+	resolve_compose
 
 	ui_ok "os: ${OS}${DISTRO:+ ($DISTRO)}, arch: $(uname -m)"
-	[ "$HAVE_DOCKER" = 1 ] && ui_ok "docker: $(docker version --format '{{.Server.Version}}' 2>/dev/null || echo present)"
-	[ "$HAVE_PODMAN" = 1 ] && ui_ok "podman: ${PODMAN_VER}"
-	return 0
+	ui_ok "docker: $(docker version --format '{{.Server.Version}}' 2>/dev/null || echo present), compose: ${COMPOSE_CMD[*]}"
 }
 
 choose_db() {
@@ -323,109 +303,85 @@ choose_db() {
 	ui_ok "database: $DB"
 }
 
-install_podman_pkg() {
-	ui_info "installing podman…"
-	case "$DISTRO" in
-	debian | ubuntu | linuxmint | pop)
-		$SUDO apt-get update -qq && $SUDO apt-get install -y podman
-		;;
-	fedora)
-		$SUDO dnf install -y podman
-		;;
-	rhel | centos | rocky | alma)
-		$SUDO dnf install -y podman || $SUDO yum install -y podman
-		;;
-	arch | manjaro | endeavouros | cachyos)
-		$SUDO pacman -S --needed --noconfirm podman
-		;;
-	opensuse* | sles)
-		$SUDO zypper install -y podman
-		;;
-	*)
-		return 1
-		;;
-	esac
-}
-
-choose_runtime() {
-	ui_phase "3/6" "Runtime"
-	if [ -n "$ARG_RUNTIME" ]; then
-		RUNTIME="$ARG_RUNTIME"
-	elif [ "$HAVE_DOCKER" = 1 ] && [ "$HAVE_COMPOSE" = 1 ] && [ "$OS" = "Linux" ] && asked; then
-		local c
-		c=$(ui_choose "Docker detected — how do you want to run liseur-sync?" 1 \
-			"Docker Compose — standard multi-container setup (recommended)" \
-			"Podman + systemd user service — rootless, no daemon")
-		[ "$c" = 1 ] && RUNTIME="docker" || RUNTIME="podman"
-	elif [ "$HAVE_DOCKER" = 1 ] && [ "$HAVE_COMPOSE" = 1 ]; then
-		RUNTIME="docker"
-	elif [ "$OS" = "Linux" ]; then
-		RUNTIME="podman"
-	else
-		die "no Docker found. On macOS install Docker Desktop first: https://docs.docker.com/get-docker/"
-	fi
-
-	case "$RUNTIME" in
-	docker)
-		if [ "$HAVE_DOCKER" != 1 ] || [ "$HAVE_COMPOSE" != 1 ]; then
-			die "docker runtime selected but Docker (with the compose plugin) is not available."
-		fi
-		;;
-	podman)
-		[ "$OS" = "Linux" ] ||
-			die "the podman+systemd path requires Linux (no systemd on $OS). Use --runtime=docker."
-		;;
-	*)
-		die "--runtime must be docker or podman"
-		;;
-	esac
-
-	if [ "$RUNTIME" = "podman" ] && [ "$HAVE_PODMAN" != 1 ]; then
-		ui_warn "podman is not installed."
-		# Installing a system package always requires explicit consent —
-		# never auto-install in --yes mode.
-		if ! asked || ! ui_confirm "Install podman now?" 1; then
-			die "podman is required for this path. See https://podman.io/docs/installation"
-		fi
-		install_podman_pkg || {
-			ui_warn "no package-manager rule for distro '${DISTRO:-unknown}'; trying the official installer."
-			curl -fsSL https://get.podman.io | sh -s -- --prefix "$HOME/.local"
-			export PATH="$HOME/.local/bin:$PATH"
-		}
-		command -v podman >/dev/null 2>&1 || die "podman installation failed — install it manually: https://podman.io/docs/installation"
-		HAVE_PODMAN=1
-		PODMAN_VER=$(podman version --format '{{.Client.Version}}' 2>/dev/null || echo "0")
-		ui_ok "podman ${PODMAN_VER} installed"
-	fi
-
-	ui_ok "runtime: $RUNTIME"
-}
-
 ask_common() {
-	ui_phase "4/6" "Settings"
+	ui_phase "3/6" "Settings"
 	if [ -n "$ARG_PORT" ]; then
 		PORT="$ARG_PORT"
 	elif asked; then
-		PORT=$(ui_input "Host port (published on 127.0.0.1 only)" "8585")
+		PORT=$(ui_input "Port" "8585")
 	else
 		PORT="8585"
 	fi
 	[[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] ||
 		die "invalid port: $PORT"
 
-	if [ "$RUNTIME" = "docker" ]; then
-		local def_dir="$HOME/.local/share/liseur-sync"
-		[ "$(id -u)" -eq 0 ] && def_dir="/opt/liseur-sync"
-		if [ -n "$ARG_DIR" ]; then
-			INSTALL_DIR="$ARG_DIR"
-		elif asked; then
-			INSTALL_DIR=$(ui_input "Install directory (compose.yaml + .env live here)" "$def_dir")
-		else
-			INSTALL_DIR="$def_dir"
-		fi
-		ui_ok "install dir: $INSTALL_DIR"
+	# The server refuses logins over plain HTTP unless told otherwise,
+	# loopback included, so this choice decides whether the first login
+	# works at all.
+	if [ -n "$ARG_ACCESS" ]; then
+		ACCESS="$ARG_ACCESS"
+	elif asked; then
+		local c
+		c=$(ui_choose "How will you open liseur-sync?" 1 \
+			"From this machine or my home network, plain http:// (recommended to start)" \
+			"Behind my own HTTPS reverse proxy (Caddy, nginx, Traefik…)")
+		[ "$c" = 1 ] && ACCESS="local" || ACCESS="proxy"
+	else
+		ACCESS="local"
 	fi
-	ui_ok "url: http://127.0.0.1:${PORT}"
+	case "$ACCESS" in local | proxy) ;; *) die "--access must be local or proxy" ;; esac
+
+	local def_dir="$HOME/.local/share/liseur-sync"
+	[ "$(id -u)" -eq 0 ] && def_dir="/opt/liseur-sync"
+	if [ -n "$ARG_DIR" ]; then
+		INSTALL_DIR="$ARG_DIR"
+	elif asked; then
+		INSTALL_DIR=$(ui_input "Install directory (compose.yaml + .env live here)" "$def_dir")
+	else
+		INSTALL_DIR="$def_dir"
+	fi
+	ui_ok "install dir: $INSTALL_DIR"
+	if [ "$ACCESS" = local ]; then BIND=0.0.0.0; else BIND=127.0.0.1; fi
+	if [ "$ACCESS" = local ]; then
+		ui_ok "access: plain HTTP on port ${PORT}, reachable from your network"
+	else
+		ui_ok "access: http://127.0.0.1:${PORT} for your reverse proxy"
+	fi
+}
+
+ask_library() {
+	ui_phase "4/6" "Library"
+	local path="$ARG_BOOKS"
+	if [ -z "$path" ] && asked; then
+		ui_dim "Point at a folder of EPUBs, or a Calibre library. It is mounted"
+		ui_dim "read-only unless you allow uploads. Leave empty to skip."
+		path=$(ui_input "Books folder" "")
+	fi
+	if [ -n "$path" ]; then
+		path="${path/#\~/$HOME}"
+		[ -d "$path" ] || die "books folder not found: $path"
+		BOOKS=$(cd "$path" && pwd -P)
+		case "$BOOKS" in *[:\"\\]*) die "a books path containing ':', '\"' or '\\' cannot be mounted by Docker: $BOOKS" ;; esac
+		# The server runs as uid 65532; it needs to traverse and read.
+		if [ -z "$(find "$BOOKS" -maxdepth 0 -perm -o+rx)" ]; then
+			ui_warn "$BOOKS is not world-readable; the server (uid 65532) may see no books. Fix with: chmod -R o+rX '$BOOKS'"
+		fi
+		if asked && ui_confirm "Allow uploading and deleting books in this folder from the apps?" 0; then
+			UPLOADS=1
+		fi
+		ui_ok "books: $BOOKS ($([ "$UPLOADS" = 1 ] && echo "read-write" || echo "read-only"))"
+	else
+		ui_dim "no books folder — add one later in Settings → Administration → Folders."
+	fi
+
+	if [ "$ARG_TRANSCRIBE" = no ]; then
+		TRANSCRIBE=0
+	elif asked; then
+		ui_dim "Transcription syncs audiobooks to the text, word by word. It runs"
+		ui_dim "locally and downloads a speech model (~700 MB) on first start."
+		ui_confirm "Enable audiobook transcription?" 1 || TRANSCRIBE=0
+	fi
+	ui_ok "transcription: $([ "$TRANSCRIBE" = 1 ] && echo on || echo off)"
 }
 
 # COMPOSE_CMD: resolved once (array) so ui_spin/gum can exec it directly
@@ -461,8 +417,54 @@ wait_healthz() {
 	return 1
 }
 
+# app_service -> the compose service that runs the server for $DB
+app_service() { [ "$DB" = "postgres" ] && echo app-pg || echo app-sqlite; }
+
+# write_override writes compose.override.yaml, which compose merges over
+# compose.yaml on every command run from the install dir. Everything the
+# installer decides lives here, so a fresh compose.yaml never loses it.
+write_override() {
+	local f="$INSTALL_DIR/compose.override.yaml" app books
+	app=$(app_service)
+	if [ -z "$BOOKS" ] && [ -f "$f" ] && grep -q '^# books: ' "$f"; then
+		# A re-run without --books keeps the folder mounted last time.
+		BOOKS=$(sed -n 's/^# books: //p' "$f")
+		grep -q "^# uploads: 1" "$f" && UPLOADS=1
+		ui_dim "keeping books folder $BOOKS from the previous install"
+	fi
+	books="${BOOKS//\$/\$\$}" # compose interpolates '$'
+	{
+		echo "# Written by install.sh; re-running the installer rewrites it."
+		[ -n "$BOOKS" ] && echo "# books: $BOOKS" && echo "# uploads: $UPLOADS"
+		echo "services:"
+		echo "  $app:"
+		echo "    environment:"
+		if [ "$ACCESS" = local ]; then
+			echo '      LISEUR_INSECURE_HTTP: "true"'
+		else
+			# shellcheck disable=SC2016 # compose interpolates it, not bash
+			echo '      LISEUR_TRUSTED_PROXIES: "${LISEUR_DOCKER_SUBNET:-172.29.0.0/16}"'
+		fi
+		if [ -n "$BOOKS" ]; then
+			echo "      LISEUR_FOLDER_ROOTS: \"$books\""
+			echo "    volumes:"
+			echo "      - \"$books:$books$([ "$UPLOADS" = 1 ] || echo ":ro")\""
+		fi
+		echo "  liseur-transcribe:"
+		if [ "$TRANSCRIBE" = 0 ]; then
+			echo '    profiles: ["disabled"]'
+		elif [ -n "$BOOKS" ]; then
+			# Same path in both containers: the transcriber reads the
+			# file in place instead of receiving it over HTTP.
+			echo "    volumes:"
+			echo "      - \"$books:$books:ro\""
+		fi
+	} >"$f"
+	ui_ok "wrote compose.override.yaml"
+}
+
 install_docker() {
-	ui_phase "5/6" "Install (Docker Compose)"
+	ui_phase "5/6" "Install"
 	mkdir -p "$INSTALL_DIR"
 	local compose_file="$INSTALL_DIR/compose.yaml"
 
@@ -503,7 +505,8 @@ install_docker() {
 		# always used, so drop the `build:` line from the anchor. Publish
 		# on the requested port instead of the file's default.
 		sed -e '/^  build: \.$/d' \
-			-e "s|\"127.0.0.1:8585:8585\"|\"127.0.0.1:${PORT}:8585\"|" \
+			-e "s|ghcr.io/chmouel/liseur-sync:latest|${IMAGE_REPO}:${VERSION}|" \
+			-e "s|\"127.0.0.1:8585:8585\"|\"${BIND}:${PORT}:8585\"|" \
 			"$tmp" >"$compose_file"
 		rm -f "$tmp"
 		ui_ok "fetched compose.yaml ($GIT_REF)"
@@ -532,7 +535,8 @@ install_docker() {
 		ui_dim "keeping existing .env"
 	fi
 
-	compose version >/dev/null # resolves COMPOSE_CMD
+	write_override
+
 	(cd "$INSTALL_DIR" && ui_spin "pulling images (this can take a minute)" \
 		"${COMPOSE_CMD[@]}" --profile "$DB" pull) ||
 		ui_warn "image pull failed; compose will try again on 'up'"
@@ -541,6 +545,9 @@ install_docker() {
 		ui_spin "starting liseur-sync ($DB profile)" \
 			"${COMPOSE_CMD[@]}" --profile "$DB" up -d) ||
 		die "docker compose up failed"
+	if [ "$TRANSCRIBE" = 0 ]; then
+		(cd "$INSTALL_DIR" && compose rm -sf liseur-transcribe >/dev/null 2>&1) || true
+	fi
 
 	if ! wait_healthz; then
 		(cd "$INSTALL_DIR" && compose --profile "$DB" logs --tail 40) || true
@@ -548,161 +555,46 @@ install_docker() {
 	fi
 }
 
-install_podman() {
-	ui_phase "5/6" "Install (Podman + systemd)"
-
-	if ! version_ge "$PODMAN_VER" "4.4"; then
-		die "podman >= 4.4 is required for quadlets (found ${PODMAN_VER}). Upgrade podman: https://podman.io/docs/installation"
-	fi
-	if ! systemctl --user show-environment >/dev/null 2>&1; then
-		die "no systemd user session available. Log in via a session with a user bus (or use --runtime=docker)."
-	fi
-
-	local image="${IMAGE_REPO}:${VERSION}"
-	ui_spin "pulling ${image}" podman pull "$image" || die "image pull failed"
-
-	podman volume exists liseur-sync-data 2>/dev/null || podman volume create liseur-sync-data >/dev/null
-
-	local db_url="" pg_pw=""
-	if [ "$DB" = "postgres" ]; then
-		pg_pw=$(rand_hex)
-		ui_spin "pulling postgres:17-alpine" podman pull docker.io/library/postgres:17-alpine
-		podman volume exists liseur-sync-pgdata 2>/dev/null || podman volume create liseur-sync-pgdata >/dev/null
-		db_url="postgres://liseur:${pg_pw}@liseur-sync-postgres:5432/liseur_sync"
-	else
-		db_url="/data/liseur-sync.db"
-	fi
-
-	# Quadlet files. The app data mount uses Podman's :U option so the
-	# named volume is owned by the image's non-root UID inside the user
-	# namespace; :Z applies the SELinux label.
-	local qdir="$HOME/.config/containers/systemd"
-	mkdir -p "$qdir"
-
-	if [ "$DB" = "postgres" ]; then
-		cat >"$qdir/liseur-sync.network" <<EOF
-[Network]
-NetworkName=liseur-sync
-EOF
-		cat >"$qdir/liseur-sync-postgres.container" <<EOF
-[Unit]
-Description=liseur-sync bundled PostgreSQL
-
-[Container]
-Image=docker.io/library/postgres:17-alpine
-ContainerName=liseur-sync-postgres
-Network=liseur-sync.network
-Volume=liseur-sync-pgdata:/var/lib/postgresql/data:Z
-Environment=POSTGRES_USER=liseur
-Environment=POSTGRES_PASSWORD=${pg_pw}
-Environment=POSTGRES_DB=liseur_sync
-HealthCmd=pg_isready -U liseur -d liseur_sync
-HealthInterval=5s
-HealthRetries=12
-
-[Service]
-Restart=always
-
-[Install]
-WantedBy=default.target
-EOF
-	fi
-
-	{
-		echo "[Unit]"
-		echo "Description=liseur-sync reading sync server"
-		echo "After=network-online.target"
-		if [ "$DB" = "postgres" ]; then
-			# Requires + After + restart-on-failure: the app exits if the
-			# DSN is unreachable (no in-app retry), so ordering plus the
-			# restart loop converges once postgres is accepting.
-			echo "Requires=liseur-sync-postgres.service"
-			echo "After=liseur-sync-postgres.service"
-		fi
-		echo ""
-		echo "[Container]"
-		echo "Image=${image}"
-		echo "ContainerName=liseur-sync"
-		[ "$DB" = "postgres" ] && echo "Network=liseur-sync.network"
-		cat <<EOF
-PublishPort=127.0.0.1:${PORT}:8585
-Volume=liseur-sync-data:/data:Z,U
-Environment=LISEUR_LISTEN_ADDR=0.0.0.0:8585
-Environment=LISEUR_DATABASE_DRIVER=${DB}
-Environment=LISEUR_DATABASE_URL=${db_url}
-Environment=LISEUR_CACHE_DIR=/data/cache
-Exec=serve
-
-[Service]
-Restart=always
-
-[Install]
-WantedBy=default.target
-EOF
-	} >"$qdir/liseur-sync.container"
-
-	if [ "$DB" = "postgres" ]; then
-		chmod 600 "$qdir/liseur-sync-postgres.container" "$qdir/liseur-sync.container"
-		ui_ok "wrote quadlets: liseur-sync.{container,network} + liseur-sync-postgres.container"
-	else
-		ui_ok "wrote quadlet: $qdir/liseur-sync.container"
-	fi
-
-	systemctl --user daemon-reload
-	if [ "$DB" = "postgres" ]; then
-		ui_spin "starting liseur-sync + postgres" systemctl --user start liseur-sync-postgres liseur-sync
-	else
-		ui_spin "starting liseur-sync" systemctl --user start liseur-sync
-	fi || {
-		journalctl --user -u liseur-sync --no-pager -n 40 || true
-		die "service failed to start (logs above)"
-	}
-
-	if loginctl show-user "$USER" --property=Linger 2>/dev/null | grep -q 'Linger=no'; then
-		ui_info "enabling lingering so the service survives logout…"
-		if ! loginctl enable-linger "$USER" 2>/dev/null; then
-			$SUDO loginctl enable-linger "$USER" ||
-				ui_warn "could not enable lingering; the service stops when you log out. Run: sudo loginctl enable-linger $USER"
-		fi
-	fi
-
-	wait_healthz || {
-		journalctl --user -u liseur-sync --no-pager -n 40 || true
-		die "check the logs above"
-	}
-}
-
 # ---------------------------------------------------------------- bootstrap
 
-# app_container -> prints the running app container id (docker path)
+# app_container -> prints the running app container id
 app_container() {
-	local svc="app-sqlite"
-	[ "$DB" = "postgres" ] && svc="app-pg"
-	(cd "$INSTALL_DIR" && compose --profile "$DB" ps -q "$svc" 2>/dev/null) | head -n1
+	(cd "$INSTALL_DIR" && compose --profile "$DB" ps -q "$(app_service)" 2>/dev/null) | head -n1
 }
 
 run_admin() {
-	if [ "$RUNTIME" = "docker" ]; then
-		# docker exec -i keeps stdin open; compose's non-TTY exec closes
-		# it, which would break the binary's password prompt.
-		local cid
-		cid=$(app_container)
-		[ -n "$cid" ] || die "app container not found (is the stack up?)"
-		docker exec -i "$cid" "$APP_BIN" admin "$@"
+	# docker exec -i keeps stdin open; compose's non-TTY exec closes it,
+	# which would break the binary's password prompt.
+	local cid
+	cid=$(app_container)
+	[ -n "$cid" ] || die "app container not found (is the stack up?)"
+	docker exec -i "$cid" "$APP_BIN" admin "$@"
+}
+
+# add_books_folder <user> registers $BOOKS and grants it to <user>, so
+# the library is not empty on first login.
+add_books_folder() {
+	local user="$1" name
+	name=$(basename "$BOOKS")
+	if run_admin add-folder -assign "$user" "$name" "$BOOKS"; then
+		FOLDER_ADDED=1
+		if [ "$UPLOADS" = 1 ]; then
+			ui_dim "to accept uploads, tick \"Accepts uploads\" on this folder in Settings → Administration → Folders."
+		fi
 	else
-		podman exec -i liseur-sync "$APP_BIN" admin "$@"
+		ui_warn "could not add $BOOKS (already added?). Check Settings → Administration → Folders."
 	fi
 }
 
 bootstrap() {
-	ui_phase "6/6" "First user"
-	asked || {
-		ui_dim "non-interactive mode — skipping bootstrap. Create a user with the admin command from the summary."
+	ui_phase "6/6" "First account"
+	if ! asked; then
+		ui_dim "non-interactive — open the URL below to create the first account."
+		[ -z "$BOOKS" ] || ui_dim "then add $BOOKS in Settings → Administration → Folders."
 		return 0
-	}
-
-	if ! ui_confirm "Create the first user account now?" 1; then
-		ui_dim "skipped — create one later with the admin command from the summary."
+	fi
+	if ! ui_confirm "Create your account now? (you can also do it in the browser)" 1; then
+		[ -z "$BOOKS" ] || ui_dim "after signing up, add $BOOKS in Settings → Administration → Folders."
 		return 0
 	fi
 	local name
@@ -719,7 +611,7 @@ bootstrap() {
 		tty_restore # gum TUI may have left the terminal in raw mode
 	fi
 
-	ui_info "the server will prompt for a password (min 8 chars)."
+	ui_info "choose a password (at least 8 characters)."
 	local created=0
 	if [ "$have_tty" = 1 ]; then
 		run_admin create-user "$name" </dev/tty && created=1
@@ -727,54 +619,70 @@ bootstrap() {
 		run_admin create-user "$name" && created=1
 	fi
 	if [ "$created" = 0 ]; then
-		ui_warn "create-user failed — skipping token/pairing steps. Retry later with the admin command from the summary."
+		ui_warn "account not created — sign up in the browser instead."
 		return 0
 	fi
-
-	if ui_confirm "Mint a device token for '${name}' (e.g. for the Liseur app)?" 1; then
-		local dev
-		dev=$(ui_input "Device name" "my-reader")
-		ui_info "the secret below is shown exactly once — save it now:"
-		run_admin mint-token "$name" "$dev" || ui_warn "mint-token failed"
-	fi
-
-	if ui_confirm "Generate a KOReader kosync pairing code (15-minute TTL)?" 1; then
-		run_admin pairing-code "$name" || ui_warn "pairing-code failed"
-	fi
+	run_admin grant-admin "$name" >/dev/null ||
+		ui_warn "could not make $name an administrator; run: admin grant-admin $name"
+	[ -z "$BOOKS" ] || add_books_folder "$name"
 }
 
 # ---------------------------------------------------------------- summary
 
 summary() {
-	local manage admin_cmd db_desc
-	if [ "$RUNTIME" = "docker" ]; then
-		manage="cd ${INSTALL_DIR} && docker compose --profile ${DB} {ps,logs -f,down}"
-		admin_cmd="cd ${INSTALL_DIR} && docker compose --profile ${DB} exec app-$([ "$DB" = postgres ] && echo pg || echo sqlite) ${APP_BIN} admin …"
-		db_desc="${DB} (docker volume)"
-	else
-		manage="systemctl --user {status,restart} liseur-sync · journalctl --user -u liseur-sync -f"
-		admin_cmd="podman exec -it liseur-sync ${APP_BIN} admin …"
-		db_desc="${DB} (podman volume liseur-sync-data)"
+	local url="http://127.0.0.1:${PORT}/ui/" lan="" ip=""
+	if [ "$ACCESS" = local ]; then
+		if [ "$OS" = Linux ]; then
+			ip=$({ hostname -I 2>/dev/null || ip -4 route get 1.1.1.1 2>/dev/null |
+				sed -n 's/.* src \([0-9.]*\).*/\1/p'; } | awk '{print $1; exit}' || true)
+		else
+			ip=$(ipconfig getifaddr en0 2>/dev/null || true)
+		fi
+		[ -z "$ip" ] || lan="http://${ip}:${PORT}/ui/"
 	fi
 
-	ui_summary <<EOF
+	local books_line="none — add one in Settings → Administration → Folders"
+	if [ -n "$BOOKS" ]; then
+		books_line="$BOOKS"
+		[ "$FOLDER_ADDED" = 0 ] || books_line="$BOOKS (in your library, scanning now)"
+	fi
+
+	local access_note
+	if [ "$ACCESS" = local ]; then
+		access_note="  · Plain HTTP: fine at home, but passwords cross the network
+    unencrypted. For access from outside, put an HTTPS reverse
+    proxy in front and re-run with --access=proxy."
+	else
+		access_note="  · Point your HTTPS reverse proxy at 127.0.0.1:${PORT} and send
+    X-Forwarded-Proto. Logins only work through the proxy."
+	fi
+
+	local transcribe_note="  · Transcription: off. Re-run without --no-transcribe to enable."
+	if [ "$TRANSCRIBE" = 1 ]; then
+		transcribe_note="  · Transcription: the speech model downloads in the background on
+    first start; open a book with its audiobook → Generate transcript."
+	fi
+
+	local open_lines="  Open      ${url}"
+	[ -z "$lan" ] || open_lines="${open_lines}
+            ${lan}  (other devices on your network)"
+
+	ui_summary <<SUMMARY
 ${_c_bold}liseur-sync is up${_c_reset}
 
-  URL       http://127.0.0.1:${PORT}
-  Database  ${db_desc}
-  Runtime   ${RUNTIME}
+${open_lines}
+  Books     ${books_line}
+  Database  ${DB}
 
-  Manage    ${manage}
-  Admin     ${admin_cmd}
+  Manage    cd ${INSTALL_DIR} && docker compose --profile ${DB} {ps,logs -f,pull,up -d,down}
+  Admin     cd ${INSTALL_DIR} && docker compose --profile ${DB} exec $(app_service) ${APP_BIN} admin help
 
   Next steps
-  · Put a TLS reverse proxy in front (Caddy/nginx) — see docs/deployment.md.
-    The server binds 127.0.0.1 only; without a trusted proxy it refuses
-    credential traffic over plain HTTP.
-  · LAN-only without TLS: set LISEUR_INSECURE_HTTP=true (see docs).
-  · Backups: SQLite → VACUUM INTO, Postgres → pg_dump (docs/deployment.md).
-  · Pair KOReader: admin pairing-code <user>  (15-minute TTL, single use)
-EOF
+${access_note}
+${transcribe_note}
+  · Readers: Settings → Devices sets up Liseur, KOReader and CrossPoint.
+  · Backups: docs/deployment.md#backup
+SUMMARY
 	ui_ok "done — happy reading!"
 }
 
@@ -783,12 +691,9 @@ EOF
 main() {
 	preflight
 	choose_db
-	choose_runtime
 	ask_common
-	case "$RUNTIME" in
-	docker) install_docker ;;
-	podman) install_podman ;;
-	esac
+	ask_library
+	install_docker
 	bootstrap
 	summary
 }
