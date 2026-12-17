@@ -260,61 +260,80 @@ func testFolderGrantCreation(t *testing.T, open OpenFunc) {
 		t.Fatalf("empty request = %+v, %v", flags, err)
 	}
 
-	// WorksWithCatalogMappings answers the question WorkBookIDs cannot,
-	// because that one is grant-filtered: is this work still mapped to a
-	// catalog book at all? A work whose book is merely hidden must not
-	// be offered a delete the store would refuse (ADR-0024).
-	if _, err := s.ReconcileFolder(ctx, mine.ID, []store.ObservedBook{{
+	// Both copies resolve to the same work. Only an active, granted
+	// copy can supply book details, but either mapping prevents deletion.
+	copies := []store.ObservedBook{{
 		RelativePath: "m.epub", SizeBytes: 1, MTime: now,
-		ContentSHA256: "sha-gc", OriginalFilename: "m.epub",
-		MediaType: "application/epub+zip", Title: "Mapped",
-	}}, true, now); err != nil {
+		ContentSHA256: "sha-gc", MediaType: "application/epub+zip", Title: "Mapped",
+	}, {
+		RelativePath: "m.pdf", SizeBytes: 2, MTime: now,
+		ContentSHA256: "sha-gc-pdf", MediaType: "application/pdf", Title: "Mapped",
+	}}
+	if err := s.AssignUserFolder(ctx, "creator", ungranted.ID); err != nil {
 		t.Fatal(err)
-	}
-	books, err := s.ListCatalogBooks(ctx, "creator", mine.ID, nil, 10)
-	if err != nil || len(books) != 1 {
-		t.Fatalf("catalog = %+v, %v", books, err)
 	}
 	mapped := store.Work{ID: "gc-mapped", UserID: "creator", Title: "Mapped", CreatedAt: now}
-	if _, err := s.ResolveCatalogBookWork(
-		ctx, "creator", books[0].ID, mapped, nil, nil, true, now,
-	); err != nil {
-		t.Fatal(err)
+	for i, folderID := range []string{mine.ID, ungranted.ID} {
+		doReconcile(t, s, folderID, []store.ObservedBook{copies[i]}, true, now)
+		book := knownByPath(t, s, folderID)[copies[i].RelativePath]
+		res, err := s.ResolveCatalogBookWork(ctx, "creator", book.ID, mapped, nil,
+			[]store.Identifier{{Kind: "partial-md5", Value: "gc-copies"}}, true, now)
+		if err != nil || res.WorkID != mapped.ID {
+			t.Fatalf("resolve copy = %+v, %v", res, err)
+		}
 	}
 	loose := store.Work{ID: "gc-loose", UserID: "creator", Title: "Loose", CreatedAt: now}
 	if err := s.CreateWork(ctx, loose, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	check := func(when string) {
+	check := func(when string, want store.WorkBookLink) {
 		t.Helper()
-		got, err := s.WorksWithCatalogMappings(ctx, "creator", []string{mapped.ID, loose.ID})
+		got, err := s.WorkBookLinks(ctx, "creator")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !got[mapped.ID] {
-			t.Fatalf("%s: a work a catalog book still maps looked unmapped", when)
+		if link, ok := got[mapped.ID]; !ok || link != want {
+			t.Fatalf("%s: links = %+v, want %s mapped to %+v", when, got, mapped.ID, want)
 		}
-		if got[loose.ID] {
+		if _, ok := got[loose.ID]; ok {
 			t.Fatalf("%s: a work no book maps looked mapped", when)
 		}
 	}
-	check("granted")
-	if err := s.UnassignUserFolder(ctx, "creator", mine.ID); err != nil {
+	ids, err := s.WorkBookIDs(ctx, "creator", mapped.ID)
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("mapped copies = %v, %v", ids, err)
+	}
+	first, err := s.CatalogBookByID(ctx, "creator", ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.CatalogBookByID(ctx, "creator", ids[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("both active", store.WorkBookLink{
+		BookID: first.ID, MediaType: first.MediaType, CreatedAt: first.CreatedAt,
+	})
+	if err := s.UnassignUserFolder(ctx, "creator", first.FolderID); err != nil {
+		t.Fatal(err)
+	}
+	check("first revoked", store.WorkBookLink{
+		BookID: second.ID, MediaType: second.MediaType, CreatedAt: second.CreatedAt,
+	})
+	doReconcile(t, s, second.FolderID, []store.ObservedBook{{
+		RelativePath: "other.epub", SizeBytes: 1, MTime: now, ContentSHA256: "other",
+	}}, true, now.Add(time.Minute))
+	check("one revoked, one missing", store.WorkBookLink{})
+	if err := s.UnassignUserFolder(ctx, "creator", second.FolderID); err != nil {
 		t.Fatal(err)
 	}
 	if ids, err := s.WorkBookIDs(ctx, "creator", mapped.ID); err != nil || len(ids) != 0 {
 		t.Fatalf("WorkBookIDs leaked a hidden book: %+v, %v", ids, err)
 	}
-	check("revoked")
+	check("revoked", store.WorkBookLink{})
 
-	// Another account's works are not this account's business.
-	if got, err := s.WorksWithCatalogMappings(
-		ctx, "bystander", []string{mapped.ID, loose.ID},
-	); err != nil || got[mapped.ID] || got[loose.ID] {
+	if got, err := s.WorkBookLinks(ctx, "bystander"); err != nil || len(got) != 0 {
 		t.Fatalf("another account was told about these works: %+v, %v", got, err)
-	}
-	if got, err := s.WorksWithCatalogMappings(ctx, "creator", nil); err != nil || len(got) != 0 {
-		t.Fatalf("empty request = %+v, %v", got, err)
 	}
 }

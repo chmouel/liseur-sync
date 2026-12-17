@@ -4,6 +4,7 @@ package webui_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"html"
 	"io"
@@ -856,5 +857,34 @@ func TestExtendedStatusFilterSearchesBeyondCatalogPage(t *testing.T) {
 	_, page := f.get(t, "/ui/library?folder="+f.folder+"&filter=want_to_read", f.cookie)
 	if !strings.Contains(grid(page), ">wanted-old<") {
 		t.Fatal("status filter omitted a book beyond the first catalog page")
+	}
+}
+
+type libraryLookupStore struct {
+	store.Store
+	t *testing.T
+}
+
+func (s libraryLookupStore) WorkBookIDs(ctx context.Context, userID, workID string) ([]string, error) {
+	s.t.Errorf("library queried an individual work %q", workID)
+	return s.Store.WorkBookIDs(ctx, userID, workID)
+}
+
+func (s libraryLookupStore) CatalogBookByID(ctx context.Context, userID, bookID string) (store.CatalogBook, error) {
+	s.t.Errorf("library queried an individual book %q", bookID)
+	return s.Store.CatalogBookByID(ctx, userID, bookID)
+}
+
+func TestLibraryAvoidsPerItemLookups(t *testing.T) {
+	f, ids := libraryFixture(t)
+	f.ui.St = libraryLookupStore{Store: f.st, t: t}
+	for _, path := range []string{
+		"/ui/library?filter=here", "/ui/library?filter=reading",
+		"/ui/library?filter=all", "/ui/export/library.csv?filter=all",
+	} {
+		resp, body := f.get(t, path, f.cookie)
+		if resp.StatusCode != http.StatusOK || !strings.Contains(grid(body), ids["midway"]) {
+			t.Fatalf("%s: expected the in-progress book, status %d", path, resp.StatusCode)
+		}
 	}
 }

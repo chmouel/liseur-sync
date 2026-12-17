@@ -90,12 +90,6 @@ func (s *Server) listBooksPage(
 	}), nil
 }
 
-// catalogBooksBatch is an optional store capability: many catalog books in
-// one answer.
-type catalogBooksBatch interface {
-	CatalogBooksByIDs(ctx context.Context, viewerID string, ids []string) (map[string]store.CatalogBook, error)
-}
-
 // booksByID reads a bounded set of catalog books by id. A book is one
 // row and one file now, so everything a shelf asks about it — its media
 // type, whether the last pass could still find it — is on the row, and
@@ -104,15 +98,6 @@ type catalogBooksBatch interface {
 // rows it needs.
 func (s *Server) booksByID(ctx context.Context, userID string, ids []string) map[string]store.CatalogBook {
 	out := make(map[string]store.CatalogBook, len(ids))
-	// The store answers this one book at a time. A shelf asks about every
-	// book it draws, so a large library issues one query per book and the
-	// request runs out of time. If the store can answer them all at once,
-	// ask it once.
-	if batch, ok := s.St.(catalogBooksBatch); ok {
-		if found, err := batch.CatalogBooksByIDs(ctx, userID, ids); err == nil {
-			return found
-		}
-	}
 	for _, id := range ids {
 		if id == "" {
 			continue

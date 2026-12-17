@@ -320,7 +320,7 @@ const folderPickerLimit = 200
 // export draws all of it, and neither should be paying for it twice.
 type librarySource struct {
 	works    []store.WorkSummary
-	links    bookLinks
+	links    map[string]store.WorkBookLink
 	readings map[string]store.WorkReading
 	byBook   map[string]store.WorkSummary
 	loc      *time.Location
@@ -332,127 +332,23 @@ func (s *Server) librarySource(r *http.Request, u *store.User) (librarySource, e
 	if err != nil {
 		return librarySource{}, err
 	}
-	links := s.workBookIDs(r.Context(), u.ID, works)
+	links, err := s.St.WorkBookLinks(r.Context(), u.ID)
+	if err != nil {
+		return librarySource{}, err
+	}
 	readings, err := s.St.WorkReadings(r.Context(), u.ID, nil)
 	if err != nil {
 		return librarySource{}, err
 	}
 	byBook := make(map[string]store.WorkSummary, len(works))
 	for _, ws := range works {
-		if id := links.active[ws.Work.ID]; id != "" {
+		if id := links[ws.Work.ID].BookID; id != "" {
 			byBook[id] = ws
 		}
 	}
 	return librarySource{
 		works: works, links: links, readings: readings, byBook: byBook, loc: loc,
 	}, nil
-}
-
-// workBookIDsBatch is an optional store capability: the caller's whole
-// work to book mapping in one answer.
-type workBookIDsBatch interface {
-	WorkBookIDsAll(ctx context.Context, userID string) (map[string][]string, error)
-}
-
-// workBookIDs maps each of the caller's works to the catalog book it was
-// resolved from, where there is one.
-//
-// It is one lookup per work, because the store answers this question for
-// a single work at a time. The union this page draws needs the whole map
-// at once — which shelf row is which work, and which works have no book
-// on this server at all — so the mismatch is paid for here rather than
-// hidden in a shape the store does not have.
-// When the store can answer the whole map in one query, this asks it once
-// instead of once per work.
-// workBookIDs answers "which book on this server is this work", and
-// answers it only with a book this server can actually serve. A work
-// whose only book is missing is treated as having no book here, so it
-// renders as a text tile through orphanRows rather than as a cover that
-// resolves to a 410. The mapping itself is untouched: the file coming
-// back restores the tile.
-// The second answer is the one deletion needs: whether the catalog
-// lists any book for this work at all, missing file or not. A work
-// whose book is only missing looks bookless on this page, and must not
-// be offered a delete — the row is the record of a disk, and the disk
-// comes back.
-func (s *Server) workBookIDs(
-	ctx context.Context, userID string, works []store.WorkSummary,
-) bookLinks {
-	candidates := make(map[string][]string, len(works))
-	var all []string
-	// The store answers this one work at a time. This page asks about every
-	// work the reader owns, so a large library issues one query per work and
-	// the request runs out of time. If the store can answer the whole
-	// mapping at once, ask it once.
-	batched := false
-	if batch, ok := s.St.(workBookIDsBatch); ok {
-		mapped, err := batch.WorkBookIDsAll(ctx, userID)
-		if err == nil {
-			batched = true
-			for _, ws := range works {
-				ids := mapped[ws.Work.ID]
-				if len(ids) == 0 {
-					continue
-				}
-				candidates[ws.Work.ID] = ids
-				all = append(all, ids...)
-			}
-		}
-	}
-	if !batched {
-		for _, ws := range works {
-			ids, err := s.St.WorkBookIDs(ctx, userID, ws.Work.ID)
-			if err != nil || len(ids) == 0 {
-				continue
-			}
-			candidates[ws.Work.ID] = ids
-			all = append(all, ids...)
-		}
-	}
-	books := s.booksByID(ctx, userID, all)
-	links := bookLinks{
-		active: make(map[string]string, len(candidates)),
-		mapped: make(map[string]bool, len(candidates)),
-	}
-	for workID, ids := range candidates {
-		for _, id := range ids {
-			if book, ok := books[id]; ok && book.Status == store.BookActive {
-				links.active[workID] = id
-				break
-			}
-		}
-	}
-	// mapped is asked without the folder filter, because it decides
-	// whether a delete is offered and a delete is refused whenever a
-	// catalog book still maps the work (ADR-0024). WorkBookIDs above
-	// applies the grant filter, so a reader whose folder was revoked
-	// would look bookless and be offered a delete the store throws out
-	// (ADR-0029). Absence of a grant hides a book; it does not unmap it.
-	//
-	// A failure here says every work is mapped, which withholds a delete
-	// rather than offering one that cannot work.
-	ids := make([]string, 0, len(works))
-	for _, ws := range works {
-		ids = append(ids, ws.Work.ID)
-	}
-	mapped, err := s.St.WorksWithCatalogMappings(ctx, userID, ids)
-	if err != nil {
-		for _, id := range ids {
-			links.mapped[id] = true
-		}
-		return links
-	}
-	links.mapped = mapped
-	return links
-}
-
-// bookLinks is what one reader's works resolve to on this server: the
-// book each work opens from, and whether the catalog lists a book for
-// it at all. The two differ for a work whose only book is missing, and
-// that difference decides what a row may do.
-type bookLinks struct {
-	active map[string]string
-	mapped map[string]bool
 }
 
 // libraryRows builds the union, and returns the cursor for the next page
@@ -469,7 +365,7 @@ type bookLinks struct {
 // book you are in the middle of.
 func (s *Server) libraryRows(
 	r *http.Request, userID string, v LibraryView,
-	works []store.WorkSummary, links bookLinks, readings map[string]store.WorkReading,
+	works []store.WorkSummary, links map[string]store.WorkBookLink, readings map[string]store.WorkReading,
 	byBook map[string]store.WorkSummary, loc *time.Location,
 ) ([]LibraryRow, []LibraryEntry, string, error) {
 	if v.Filter == filterReading || v.Filter == filterFinished || v.Filter == filterWantToRead ||
@@ -563,24 +459,19 @@ func (v LibraryView) groupedGrid() bool {
 // newest read first.
 func (s *Server) readingRows(
 	r *http.Request, userID string, v LibraryView,
-	works []store.WorkSummary, links bookLinks, readings map[string]store.WorkReading,
+	works []store.WorkSummary, links map[string]store.WorkBookLink, readings map[string]store.WorkReading,
 	loc *time.Location,
 ) []LibraryRow {
 	rows := make([]LibraryRow, 0, len(works))
 	for _, ws := range works {
-		row := workRowOf(ws, links.active[ws.Work.ID], readings, loc)
-		row.Bookless = !links.mapped[ws.Work.ID]
-		if !catalogFilter(v.Filter) && !keepRow(row, v.Filter) {
+		row := workRowOf(ws, links, readings, loc)
+		if v.Filter != filterAudio && !keepRow(row, v.Filter) {
 			continue
 		}
 		rows = append(rows, row)
 	}
-	rows = s.markLibraryReadable(r, userID, rows)
 	s.markLibraryAudio(r.Context(), userID, rows)
-	// A filter about the catalog, answered from reading data, still has
-	// to mean what it says on the chip, and can only be applied once the
-	// rows know what their books are.
-	if catalogFilter(v.Filter) {
+	if v.Filter == filterAudio {
 		kept := rows[:0]
 		for _, row := range rows {
 			if keepRow(row, v.Filter) {
@@ -602,16 +493,15 @@ func (s *Server) readingRows(
 // text tiles, because there is no cover to show and inventing one would
 // be pretending the file is here.
 func orphanRows(
-	works []store.WorkSummary, links bookLinks, readings map[string]store.WorkReading,
+	works []store.WorkSummary, links map[string]store.WorkBookLink, readings map[string]store.WorkReading,
 	loc *time.Location,
 ) []LibraryRow {
 	rows := make([]LibraryRow, 0)
 	for _, ws := range works {
-		if links.active[ws.Work.ID] != "" {
+		if links[ws.Work.ID].BookID != "" {
 			continue
 		}
-		row := workRowOf(ws, "", readings, loc)
-		row.Bookless = !links.mapped[ws.Work.ID]
+		row := workRowOf(ws, links, readings, loc)
 		rows = append(rows, row)
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
@@ -621,10 +511,16 @@ func orphanRows(
 }
 
 func workRowOf(
-	ws store.WorkSummary, bookID string, readings map[string]store.WorkReading, loc *time.Location,
+	ws store.WorkSummary, links map[string]store.WorkBookLink,
+	readings map[string]store.WorkReading, loc *time.Location,
 ) LibraryRow {
+	link, mapped := links[ws.Work.ID]
 	row := LibraryRow{
-		BookID:      bookID,
+		BookID:      link.BookID,
+		Bookless:    !mapped,
+		CanGet:      link.BookID != "",
+		CanRead:     isEPUB(link.MediaType),
+		addedAt:     link.CreatedAt,
 		WorkID:      ws.Work.ID,
 		Title:       ws.Work.Title,
 		Author:      ws.Work.Author,
@@ -667,13 +563,6 @@ func keepRow(row LibraryRow, filter string) bool {
 	}
 }
 
-// catalogFilter is a chip about what this server holds rather than
-// about reading, so a row built from reading data alone cannot be
-// judged by it until its book has been looked up.
-func catalogFilter(filter string) bool {
-	return filter == filterHere || filter == filterAudio
-}
-
 // markLibraryAudio flags the rows whose book has an audiobook to play,
 // in one store read for the whole page.
 func (s *Server) markLibraryAudio(ctx context.Context, userID string, rows []LibraryRow) {
@@ -701,17 +590,16 @@ func (s *Server) markLibraryAudio(ctx context.Context, userID string, rows []Lib
 // view of the list below it.
 func (s *Server) libraryHero(
 	r *http.Request, userID string,
-	works []store.WorkSummary, links bookLinks, readings map[string]store.WorkReading,
+	works []store.WorkSummary, links map[string]store.WorkBookLink, readings map[string]store.WorkReading,
 	loc *time.Location,
 ) *LibraryRow {
 	best := LibraryRow{}
 	found := false
 	for _, ws := range works {
-		bookID := links.active[ws.Work.ID]
-		if bookID == "" || ws.LastActive == nil {
+		if ws.LastActive == nil || links[ws.Work.ID].BookID == "" {
 			continue
 		}
-		row := workRowOf(ws, bookID, readings, loc)
+		row := workRowOf(ws, links, readings, loc)
 		if !row.Started() {
 			continue
 		}
@@ -719,41 +607,12 @@ func (s *Server) libraryHero(
 			best, found = row, true
 		}
 	}
-	if !found {
+	if !found || !best.CanRead {
 		return nil
 	}
-	// A hero with no Read button is a picture of a book and a dead end,
-	// so it only exists when the file is here and openable.
-	rows := s.markLibraryReadable(r, userID, []LibraryRow{best})
-	if !rows[0].CanRead {
-		return nil
-	}
+	rows := []LibraryRow{best}
 	s.markLibraryAudio(r.Context(), userID, rows)
 	return &rows[0]
-}
-
-// markLibraryReadable fills in what each row's book can do. Rows built
-// from a catalog listing already know — the book is in hand there — so
-// this is for the rows that came from the reading half of the union,
-// where all that is known is which book a work was resolved from.
-func (s *Server) markLibraryReadable(r *http.Request, userID string, rows []LibraryRow) []LibraryRow {
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if row.BookID != "" {
-			ids = append(ids, row.BookID)
-		}
-	}
-	books := s.booksByID(r.Context(), userID, ids)
-	for i := range rows {
-		book, ok := books[rows[i].BookID]
-		if !ok {
-			continue
-		}
-		rows[i].CanGet = book.Status == store.BookActive
-		rows[i].CanRead = bookReadable(book)
-		rows[i].addedAt = book.CreatedAt
-	}
-	return rows
 }
 
 // normalizeFilter is the chip a request is asking for.
