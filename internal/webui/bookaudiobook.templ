@@ -204,6 +204,24 @@ templ transcriptForm(prefix, csrf, bookID, provider, generation string, passages
 	</div>
 }
 
+templ regenerateTranscriptAction(prefix, csrf, bookID, provider, generation string, hasTranscript bool) {
+	<form method="post" action={ prefix + "books/" + bookID + "/generate" }>
+		<input type="hidden" name="csrf" value={ csrf }/>
+		<input type="hidden" name="provider" value={ provider }/>
+		if generation != "" {
+			<input type="hidden" name="generation" value={ generation }/>
+		}
+		if provider == "audiobookshelf" {
+			<input type="hidden" name="source" value="auto"/>
+		}
+		if hasTranscript {
+			<button type="submit" class="linkish">Regenerate transcript</button>
+		} else {
+			<button type="submit" class="linkish">Generate transcript</button>
+		}
+	</form>
+}
+
 templ transcriptUpload(prefix, csrf, bookID, provider, generation string) {
 	<form class="upload audiobook-upload" method="post" enctype="multipart/form-data" action={ prefix + "books/" + bookID + "/transcript?provider=" + provider + "&generation=" + generation + "&csrf=" + csrf } data-transcript-upload={ provider }>
 		<input id={ "transcript-" + provider } type="file" aria-label="Transcript file" name="file" accept=".transcribe,.zst" aria-describedby={ "formats-" + provider } required/>
@@ -252,6 +270,9 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 					<details class="bookmenu">
 						<summary aria-label="More recording actions" title="More recording actions"><span aria-hidden="true">⋯</span></summary>
 						<div class="menu">
+							if !item.AudioMissing && link.State != store.AudiobookLinkSuspended && v.Generation.Enabled && !v.Generation.Running {
+								@regenerateTranscriptAction(prefix, csrf, v.BookID, "audiobookshelf", link.Generation, item.Mapping.Transcribed)
+							}
 							<form
 								method="post"
 								action={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
@@ -508,6 +529,16 @@ templ bookLocalAudioPanel(prefix, csrf string, b BookView) {
 						<span class="tag abs-warning">Needs alignment</span>
 					}
 				</div>
+				if b.Audio.CanMap && b.Audio.Generation.Enabled && !b.Audio.Generation.Running {
+					<div class="audiobook-status-actions">
+						<details class="bookmenu">
+							<summary aria-label="More recording actions" title="More recording actions"><span aria-hidden="true">⋯</span></summary>
+							<div class="menu">
+								@regenerateTranscriptAction(prefix, csrf, b.ID, "local", "", b.Audio.TranscriptPassages > 0)
+							</div>
+						</details>
+					</div>
+				}
 			</div>
 			@transcriptPanel(prefix, csrf, b.ID, "local", "", b.Audio.TranscriptPassages, b.Audio.CanMap, b.Audio.Generation)
 			if b.Audio.Preview {

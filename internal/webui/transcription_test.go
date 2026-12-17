@@ -200,6 +200,109 @@ func TestTranscriptActions(t *testing.T) {
 	}
 }
 
+func TestRecordingMenuRegenerateTranscript(t *testing.T) {
+	renderABS := func(transcribed, missing bool, state store.AudiobookLinkState, job generationView) string {
+		t.Helper()
+		var out strings.Builder
+		v := BookAudiobookshelfView{
+			BookID:     "book",
+			Generation: job,
+			Item: &audiobookshelf.ItemView{
+				AudioMissing: missing,
+				Link: &store.AudiobookLink{
+					ItemID:     "abs-1",
+					Generation: "g1",
+					State:      state,
+				},
+				Mapping: audiobookshelf.Mapping{Transcribed: transcribed},
+			},
+		}
+		if err := bookAudiobookshelfPanel("/ui/", "csrf", v).Render(t.Context(), &out); err != nil {
+			t.Fatal(err)
+		}
+		_, after, ok := strings.Cut(out.String(), `aria-label="More recording actions"`)
+		if !ok {
+			t.Fatalf("missing recording actions menu: %s", out.String())
+		}
+		menu, _, _ := strings.Cut(after, `</details>`)
+		return menu
+	}
+
+	menu := renderABS(true, false, store.AudiobookLinkActive, generationView{Enabled: true})
+	for _, want := range []string{
+		`action="/ui/books/book/generate"`,
+		`name="provider" value="audiobookshelf"`,
+		`name="generation" value="g1"`,
+		`name="source" value="auto"`,
+		`>Regenerate transcript</button>`,
+	} {
+		if !strings.Contains(menu, want) {
+			t.Fatalf("audiobookshelf menu missing %q: %s", want, menu)
+		}
+	}
+
+	if m := renderABS(false, false, store.AudiobookLinkActive, generationView{Enabled: true}); !strings.Contains(m, `>Generate transcript</button>`) {
+		t.Fatalf("expected Generate transcript when none attached: %s", m)
+	}
+	for _, m := range []string{
+		renderABS(true, false, store.AudiobookLinkActive, generationView{Enabled: false}),
+		renderABS(true, false, store.AudiobookLinkActive, generationView{Enabled: true, Running: true}),
+		renderABS(true, true, store.AudiobookLinkActive, generationView{Enabled: true}),
+		renderABS(true, false, store.AudiobookLinkSuspended, generationView{Enabled: true}),
+	} {
+		if strings.Contains(m, `/generate`) {
+			t.Fatalf("unexpected generate action in menu: %s", m)
+		}
+	}
+
+	renderLocal := func(passages int, canMap bool, job generationView) string {
+		t.Helper()
+		var out strings.Builder
+		b := BookView{
+			ID: "book",
+			Audio: &BookAudioView{
+				Title:              "Local book",
+				Playable:           true,
+				CanMap:             canMap,
+				TranscriptPassages: passages,
+				Generation:         job,
+			},
+		}
+		if err := bookLocalAudioPanel("/ui/", "csrf", b).Render(t.Context(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+
+	localHTML := renderLocal(42, true, generationView{Enabled: true})
+	_, after, ok := strings.Cut(localHTML, `aria-label="More recording actions"`)
+	if !ok {
+		t.Fatalf("missing local recording actions menu: %s", localHTML)
+	}
+	localMenu, _, _ := strings.Cut(after, `</details>`)
+	for _, want := range []string{
+		`action="/ui/books/book/generate"`,
+		`name="provider" value="local"`,
+		`>Regenerate transcript</button>`,
+	} {
+		if !strings.Contains(localMenu, want) {
+			t.Fatalf("local menu missing %q: %s", want, localMenu)
+		}
+	}
+	if h := renderLocal(0, true, generationView{Enabled: true}); !strings.Contains(h, `>Generate transcript</button>`) {
+		t.Fatalf("expected Generate transcript in local menu: %s", h)
+	}
+	for _, h := range []string{
+		renderLocal(42, false, generationView{Enabled: true}),
+		renderLocal(42, true, generationView{Enabled: false}),
+		renderLocal(42, true, generationView{Enabled: true, Running: true}),
+	} {
+		if strings.Contains(h, `aria-label="More recording actions"`) {
+			t.Fatalf("unexpected local recording actions menu: %s", h)
+		}
+	}
+}
+
 func TestManualRecordingFolder(t *testing.T) {
 	root := t.TempDir()
 	mount := filepath.Join(t.TempDir(), "shared")
