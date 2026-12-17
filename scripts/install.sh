@@ -378,7 +378,7 @@ ask_library() {
 		TRANSCRIBE=0
 	elif asked; then
 		ui_dim "Transcription syncs audiobooks to the text, word by word. It runs"
-		ui_dim "locally and downloads a speech model (~700 MB) on first start."
+		ui_dim "locally and downloads each language model (~76 MB) on first use."
 		ui_confirm "Enable audiobook transcription?" 1 || TRANSCRIBE=0
 	fi
 	ui_ok "transcription: $([ "$TRANSCRIBE" = 1 ] && echo on || echo off)"
@@ -659,8 +659,8 @@ summary() {
 
 	local transcribe_note="  · Transcription: off. Re-run without --no-transcribe to enable."
 	if [ "$TRANSCRIBE" = 1 ]; then
-		transcribe_note="  · Transcription: the speech model downloads in the background on
-    first start; open a book with its audiobook → Generate transcript."
+		transcribe_note="  · Transcription: language models download on demand on first use;
+    open a book with its audiobook → Generate transcript."
 	fi
 
 	local open_lines="  Open      ${url}"

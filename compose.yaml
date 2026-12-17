@@ -46,15 +46,14 @@ services:
     pull_policy: always
     restart: unless-stopped
     user: "0:65532"
-    command: ["serve", "--engine", "parakeet", "--threads", "${LISEUR_TRANSCRIBE_THREADS:-2}", "--socket", "/run/liseur/liseur-transcribe.sock"]
+    command: ["serve", "--threads", "${LISEUR_TRANSCRIBE_THREADS:-2}", "--socket", "/run/liseur/liseur-transcribe.sock"]
     environment:
-      LISEUR_SETUP_PARAKEET: "${LISEUR_SETUP_PARAKEET:-1}"
-      LISEUR_PARAKEET_MODEL_DIR: "${LISEUR_PARAKEET_MODEL_DIR:+/data/cache/liseur-transcribe}"
-      OPENBLAS_NUM_THREADS: "1"
+      LISEUR_ALLOW_DOWNLOAD: "${LISEUR_ALLOW_DOWNLOAD:-1}"
+      LISEUR_MODEL_DIR: "${LISEUR_MODEL_DIR:+/data/cache/liseur-transcribe}"
     volumes:
       - transcribe-data:/data
       # A supplied host directory replaces the cache with a read-only model.
-      - ${LISEUR_PARAKEET_MODEL_DIR:-transcribe-models}:/data/cache/liseur-transcribe${LISEUR_PARAKEET_MODEL_DIR:+:ro}
+      - ${LISEUR_MODEL_DIR:-transcribe-models}:/data/cache/liseur-transcribe${LISEUR_MODEL_DIR:+:ro}
       - transcribe-socket:/run/liseur
       # - /srv/books:/books:ro
       # - /srv/audiobooks:/audiobooks:ro

@@ -1059,9 +1059,10 @@ one second but cannot verify the remote audio hash.
 ### Transcription server
 
 Compose starts [liseur-transcribe](https://github.com/chmouel/liseur-transcribe)
-by default. It downloads Parakeet once into the `transcribe-models` volume.
-In `.env`, set `LISEUR_SETUP_PARAKEET=0` to skip downloads or
-`LISEUR_PARAKEET_MODEL_DIR=/srv/models/parakeet` to mount your own model
+by default. It downloads each language's QuartzNet model (~76 MB) on first
+use into the `transcribe-models` volume. In `.env`, set
+`LISEUR_ALLOW_DOWNLOAD=0` to disable downloads or
+`LISEUR_MODEL_DIR=/srv/models/quartznet` to mount a pre-downloaded model
 read-only. `LISEUR_TRANSCRIBE_THREADS` defaults to 2.
 
 To use another server, open **Transcription** in the admin settings.
