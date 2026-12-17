@@ -149,7 +149,7 @@ templ transcriptPanel(prefix, csrf, bookID, provider, generation string, passage
 						} else if job.Tracks > 1 {
 							<p class="muted">Liseur Transcribe uses { strconv.Itoa(job.Tracks) } tracks in Audiobookshelf order.</p>
 						} else {
-							<p class="muted">Liseur Transcribe aligns the EPUB with your Audiobookshelf recording.</p>
+							<p class="muted">Generate a transcript with Liseur Transcribe to sync your reading and listening positions.</p>
 						}
 					</div>
 				</div>
@@ -196,7 +196,7 @@ templ transcriptForm(prefix, csrf, bookID, provider, generation string, passages
 				if provider == "local" {
 					<p class="muted">Timings apply to everyone with access to this audiobook.</p>
 				} else {
-					<p class="muted">Audiobookshelf provides the duration but no transcript.</p>
+					<p class="muted">Upload a Liseur Transcribe transcript to sync your reading and listening positions.</p>
 				}
 			</div>
 		</div>
@@ -253,7 +253,7 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 					if item.AudioMissing {
 						<span class="tag abs-warning">Recording unavailable</span>
 					} else if link.State == store.AudiobookLinkNeedsMapping {
-						<span class="tag abs-warning">Needs chapter confirmation</span>
+						<span class="tag abs-warning">Needs transcript</span>
 					} else if link.State == store.AudiobookLinkSuspended {
 						<span class="tag abs-warning">Sync paused</span>
 					} else {
@@ -301,48 +301,6 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 				}
 				@transcriptPanel(prefix, csrf, v.BookID, "audiobookshelf", link.Generation, passages, true, v.Generation)
 			}
-			if link.State == store.AudiobookLinkNeedsMapping && !item.AudioMissing {
-				<div class="audiobook-confirm-bar">
-					<p class="muted">
-						Use a transcript, confirm chapter sync or use percentage sync.
-					</p>
-					<div class="audiobook-inline-actions">
-						if len(item.Mapping.Segments) > 0 {
-							<form
-								method="post"
-								action={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
-								hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
-								hx-target="#audiobookshelf-panel"
-								hx-swap="outerHTML"
-							>
-								<input type="hidden" name="csrf" value={ csrf }/>
-								<input type="hidden" name="item_id" value={ link.ItemID }/>
-								<input type="hidden" name="generation" value={ link.Generation }/>
-								<input type="hidden" name="action" value="confirm"/>
-								<button type="submit" class="btn primary">Confirm chapter sync</button>
-							</form>
-						}
-						if item.LinearAllowed {
-							<form
-								method="post"
-								action={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
-								hx-post={ prefix + "books/" + v.BookID + "/audiobookshelf/action" }
-								hx-target="#audiobookshelf-panel"
-								hx-swap="outerHTML"
-							>
-								<input type="hidden" name="csrf" value={ csrf }/>
-								<input type="hidden" name="item_id" value={ link.ItemID }/>
-								<input type="hidden" name="generation" value={ link.Generation }/>
-								<input type="hidden" name="action" value="linear"/>
-								<button type="submit" class="btn">Sync by percentage</button>
-							</form>
-						}
-					</div>
-				</div>
-			}
-			if link.State == store.AudiobookLinkActive && !item.AudioMissing && !item.Mapping.Transcribed {
-				@bookAudioOffset(prefix, csrf, v)
-			}
 		} else {
 			<p class="muted">
 				Search your Audiobookshelf library to link a recording to this book.
@@ -350,78 +308,6 @@ templ bookAudiobookshelfPanel(prefix, csrf string, v BookAudiobookshelfView) {
 			@bookAudiobookshelfSearchForm(prefix, csrf, v)
 		}
 	</div>
-}
-
-templ bookAudioOffset(prefix, csrf string, v BookAudiobookshelfView) {
-	{{ item := v.Item }}
-	{{ adj := item.Adjustment }}
-	{{ action := prefix + "books/" + v.BookID + "/audiobookshelf/action" }}
-	<form class="abs-offset" method="post" action={ action } hx-post={ action } hx-target="#audiobookshelf-panel" hx-swap="outerHTML" hx-sync="this:drop">
-		<input type="hidden" name="csrf" value={ csrf }/>
-		<input type="hidden" name="item_id" value={ item.Link.ItemID }/>
-		<input type="hidden" name="generation" value={ item.Link.Generation }/>
-		<input type="hidden" name="seq" value={ strconv.FormatInt(adj.Seq, 10) }/>
-		if adj.Holding {
-			<div class="abs-offset-info">
-				<strong>Match this passage</strong>
-				if adj.Seq > 0 {
-					<p>{ adj.Chapter } · { offsetPoints(adj.Fraction) }% in the EPUB</p>
-				}
-				<p class="muted">Pause Audiobookshelf at the same passage, then use its latest saved position. Sync resumes automatically after 10 minutes.</p>
-			</div>
-			<div class="abs-offset-actions">
-				<button class="btn primary" type="submit" name="action" value="match">Use current audio position</button>
-				<button class="linkish" type="submit" name="action" value="resume">Cancel</button>
-			</div>
-		} else {
-			<div class="audio-setting abs-offset-info">
-				@uiIcon("Settings")
-				<div>
-					<label for="abs-offset-points">Audio offset<span class="visually-hidden"> in percent</span></label>
-					if item.Link.ConfirmedLinear {
-						<p class="muted">Positive values start the audio later across the whole book.</p>
-					} else {
-						<p class="muted">Positive values start the audio later in each chapter.</p>
-					}
-					if adj.Seq > 0 {
-						<p class="abs-offset-preview">
-							if adj.Chapter != "" && !item.Link.ConfirmedLinear {
-								{ adj.Chapter + " · " }
-							}
-							<output for="abs-offset-points" data-seconds={ strconv.FormatFloat(adj.SecondsPerPoint(), 'f', -1, 64) }>{ offsetPreview(item.Mapping.Offset*100*adj.SecondsPerPoint()) }</output>
-						</p>
-					}
-				</div>
-			</div>
-			<div class="abs-offset-options">
-				<div class="abs-offset-actions">
-					<label class="abs-offset-step">Step
-						<select id="abs-offset-step" hx-preserve aria-label="Adjustment step">
-							<option value="0.01">0.01%</option>
-							<option value="0.1">0.1%</option>
-							<option value="0.5" selected>0.5%</option>
-							<option value="1">1%</option>
-						</select>
-					</label>
-					<div class="abs-offset-stepper">
-						<button type="button" aria-label="Start audio earlier" data-shift="-1">−</button>
-						<input type="number" id="abs-offset-points" name="offset" value={ offsetPoints(item.Mapping.Offset) } min="-10" max="10" step="0.01" required/>
-						<span aria-hidden="true">%</span>
-						<button type="button" aria-label="Start audio later" data-shift="1">+</button>
-					</div>
-					<button class="btn primary" type="submit" name="action" value="offset">Save</button>
-				</div>
-				<div class="abs-offset-actions">
-					<button type="button" class="linkish" data-shift="0">Reset</button>
-					if adj.Seq > 0 {
-						<button type="submit" name="action" value="calibrate" class="linkish" formnovalidate>Calibrate here</button>
-					} else {
-						<span class="muted">Sync a reading position to calibrate.</span>
-					}
-				</div>
-			</div>
-		}
-	</form>
 }
 
 templ bookAudiobookshelfSearchForm(prefix, csrf string, v BookAudiobookshelfView) {

@@ -122,9 +122,8 @@ func TestALegacyAddressKeepsItsStoredHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if seed.State != store.AudiobookLinkActive {
-		t.Fatalf("the seed link is not active: %+v", seed)
-	}
+	seed.State = store.AudiobookLinkActive
+	seed.Mapping = []byte(`{"duration":300,"transcribed":true,"segments":[{"href":"one.xhtml","quote":"A timed passage","a0":0,"a1":100,"b0":0,"b1":0.33}]}`)
 	if err := f.st.CreateAudiobookLink(ctx, f.user.ID, seed); err != nil {
 		t.Fatal(err)
 	}

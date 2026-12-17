@@ -923,44 +923,20 @@ reader’s folders. **Suggested** lists possible editions for you to review,
 including recordings named like `07 - Title - Author - 1974`. Credits
 inferred from that pattern are used only for suggestions. Select **Find
 ebook** to search by title or author, including for translated editions.
-**Needs review** shows links waiting for confirmation before positions
-sync. Unlinking prevents that pair from matching automatically again.
+**Needs transcript** lists recordings waiting for a transcript. Open the
+book’s **Audiobookshelf** tab and generate a transcript with Liseur
+Transcribe or upload an existing one. Sync follows the passages that
+match the EPUB. Gaps in the transcript do not move your position.
+
+**Upgrading from chapter or percentage sync:** Existing links and reading
+history stay in place. Position exchange and listening session imports
+pause for each link until it has a transcript. Links with a current
+transcript continue syncing. If the EPUB or recording changes, generate
+a new transcript for that edition.
+
+Unlinking prevents that pair from matching automatically again.
 Administrators see job status in the overview. Only the configured reader
 sees the audiobook list.
-
-Positions follow matching chapter numbers, including a recording that
-covers only part of an ebook. Listening 37.25% into a matched chapter
-opens the EPUB at 37.25% of that chapter. The reverse uses the reading
-position inside the EPUB resource when available. The calculation keeps
-fractional seconds. Narration speed and pauses can shift the exact phrase.
-This sync needs no worker and sends no audio for transcription.
-
-On the book page, open **Audiobookshelf → Audio offset**. Use **+** if
-audio starts too early, or **−** if it starts too late. Choose **Save**
-to apply the correction to future syncs for this recording. **Reset**
-sets the field to zero. Save again to remove the correction.
-
-For example, +2 moves the audio 36 seconds later in a 30-minute chapter.
-The reverse conversion undoes the same correction. The offset ranges from
-−10 to +10 percentage points and fades to zero over the first and last
-12.5% so that chapter boundaries stay fixed. For a confirmed whole-book
-link, the percentage refers to the entire recording.
-
-For automatic adjustment, sync a reading position inside the chapter, then
-choose **Calibrate here**. Pause Audiobookshelf at the same passage and
-choose **Use current audio position** once the player has saved it. Only
-position exchange for this book pauses, for up to ten minutes. **Cancel**
-resumes the previous setting. Relinking clears the offset.
-
-The chapter preview shows coverage and approximate ebook anchors.
-The web reader follows named chapter fragments.
-Android currently restores the approximate position within the resource.
-A partial recording cannot mark the ebook
-finished, even if it narrates the final chapter. Finishing an ebook can
-finish a recording that covers its final chapter. A whole-book linear
-claim is available when numbered chapters provide no alignment; confirm
-it only for a recording that narrates the whole ebook. Individual chapter
-pair editing is not available.
 
 The newer timestamp wins, with local winning a tie. A remote zero does
 not replace local progress. Audiobookshelf has no conditional progress

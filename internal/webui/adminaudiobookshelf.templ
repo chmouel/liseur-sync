@@ -3,9 +3,8 @@ package webui
 templ adminAudiobookshelfBody(prefix string, csrf string, v audiobookshelfAdminView, flash Flash) {
 	<h2>Follow audiobooks on Audiobookshelf</h2>
 	<p class="muted">
-		One Audiobookshelf server, one local account, one API key. Read
-		and listened positions cross through matching chapters, and
-		listening counts in statistics but not in measured reading pace.
+		One Audiobookshelf server, one local account, one API key. A transcript
+		syncs reading and listening positions for each linked book. Listening counts in statistics but not in measured reading pace.
 	</p>
 	@adminFlash(flash)
 	<section class="card">

@@ -100,7 +100,6 @@ func (s *Service) importSession(ctx context.Context, userID string, l store.Audi
 		client = string(r[:40])
 	}
 	device := peerPrefix(l.PeerIdentity) + client
-	mapping.HoldUntil = 0
 	raw, err := json.Marshal(mapping)
 	if err != nil {
 		return err

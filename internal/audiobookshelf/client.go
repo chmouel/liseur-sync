@@ -1,6 +1,6 @@
 // Package audiobookshelf follows audiobooks on one Audiobookshelf server
-// (ADR-0055). Listening and reading positions cross through matching
-// chapters, and listening sessions are imported into statistics.
+// (ADR-0055). A transcript connects listening and reading positions.
+// Listening sessions are imported into statistics.
 //
 // It is not a mirror protocol: an audiobook and an EPUB share no bytes,
 // so nothing here joins on a fingerprint, and listening never goes

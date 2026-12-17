@@ -3,11 +3,8 @@ package webui
 import (
 	"context"
 	"errors"
-	"fmt"
-	"math"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -248,26 +245,7 @@ func (s *Server) handleBookAudiobookshelfAction(
 	defer cancel()
 
 	action := strings.TrimSpace(r.FormValue("action"))
-	switch action {
-	case "offset", "calibrate", "match", "resume":
-		req := audiobookshelf.AdjustmentRequest{Book: bookID, Item: r.PostFormValue("item_id"), Generation: r.PostFormValue("generation"), Action: action}
-		if action == "offset" {
-			req.Points, err = strconv.ParseFloat(strings.TrimSpace(r.PostFormValue("offset")), 64)
-			if err != nil || math.IsNaN(req.Points) || math.IsInf(req.Points, 0) || math.Abs(req.Points) > 10 {
-				err = audiobookshelf.ErrOffset
-			}
-		} else if action != "resume" {
-			req.Seq, err = strconv.ParseInt(r.PostFormValue("seq"), 10, 64)
-			if err != nil {
-				err = store.ErrConflict
-			}
-		}
-		if err == nil {
-			err = s.Audiobookshelf.Adjust(ctx, u.ID, req)
-		}
-	default:
-		err = s.Audiobookshelf.Mutate(ctx, u.ID, r.FormValue("item_id"), r.FormValue("generation"), action)
-	}
+	err = s.Audiobookshelf.Mutate(ctx, u.ID, r.FormValue("item_id"), r.FormValue("generation"), action)
 	v := s.bookAudiobookshelfView(r.Context(), u, book)
 	if v == nil {
 		http.NotFound(w, r)
@@ -276,14 +254,7 @@ func (s *Server) handleBookAudiobookshelfAction(
 	if err != nil {
 		v.ErrMsg = absMutationError(err)
 	} else {
-		v.Notice = map[string]string{
-			"offset":  "Audio offset saved for this recording.",
-			"match":   "Calibrated. Position sync resumed.",
-			"resume":  "Position sync resumed without changing the offset.",
-			"confirm": "Chapter sync confirmed.",
-			"linear":  "Percentage sync enabled.",
-			"unlink":  "Recording unlinked.",
-		}[action]
+		v.Notice = "Recording unlinked."
 	}
 	if isHTMX(r) {
 		s.renderBookAudiobookshelfPanel(w, r, a, u, *v)
@@ -311,39 +282,14 @@ func (s *Server) renderBookAudiobookshelfPanel(
 	bookPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), page).Render(r.Context(), w)
 }
 
-func offsetPoints(f float64) string {
-	return strconv.FormatFloat(math.Round(f*10000)/100, 'f', -1, 64)
-}
-
-func offsetPreview(seconds float64) string {
-	tenths := int(math.Round(math.Abs(seconds) * 10))
-	if tenths == 0 {
-		return "No shift"
-	}
-	sign, direction := "+", "later"
-	if seconds < 0 {
-		sign, direction = "−", "earlier"
-	}
-	if tenths < 600 {
-		return fmt.Sprintf("%s%d.%ds %s", sign, tenths/10, tenths%10, direction)
-	}
-	return fmt.Sprintf("%s%dm %02d.%ds %s (%d.%d s)", sign, tenths/600, tenths/10%60, tenths%10, direction, tenths/10, tenths%10)
-}
-
 func absMutationError(err error) string {
 	switch {
-	case errors.Is(err, audiobookshelf.ErrOffset):
-		return "Use an offset between −10% and +10%. Check that both positions are at the same passage."
-	case errors.Is(err, audiobookshelf.ErrNoAnchor):
-		return "Read part of a chapter and sync your reading position first."
-	case errors.Is(err, audiobookshelf.ErrDifferentChapter):
-		return "Pause Audiobookshelf at the same passage in this chapter, then try again."
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, audiobookshelf.ErrNotFound):
 		return "The ebook or recording is no longer available."
 	case errors.Is(err, store.ErrConflict):
 		return "The link changed or that recording is already linked. Refresh and try again."
 	case errors.Is(err, store.ErrInvalidInput), errors.Is(err, audiobookshelf.ErrNoAlignment):
-		return "These chapters cannot be confirmed. Choose another recording."
+		return "Could not link this recording. Check the ebook and recording."
 	default:
 		return "Audiobookshelf is unavailable. Try again later."
 	}

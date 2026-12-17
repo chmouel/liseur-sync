@@ -573,16 +573,6 @@
         return;
       }
 
-      const shift = e.target.closest && e.target.closest('.abs-offset [data-shift]');
-      if (shift) {
-        const input = shift.form.elements.offset;
-        const delta = Number(shift.dataset.shift) * Number(shift.form.querySelector('#abs-offset-step').value);
-        const value = delta ? (input.valueAsNumber || 0) + delta : 0;
-        input.value = String(Math.round(Math.min(10, Math.max(-10, value)) * 100) / 100);
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        return;
-      }
-
       const toggle = e.target.closest && e.target.closest('[data-toggle-target]');
       if (toggle) {
         const panel = document.getElementById(toggle.dataset.toggleTarget);
@@ -596,31 +586,6 @@
         }
       }
     });
-
-    function updateOffset(input) {
-      const save = input.form.querySelector('button[value="offset"]');
-      const changed = input.valueAsNumber !== Number(input.defaultValue);
-      save.disabled = !input.validity.valid || !changed;
-      const preview = input.form.querySelector('output[data-seconds]');
-      if (!preview) return;
-      if (!changed) {
-        // Calibration stores finer precision than the editable percentage.
-        preview.value = preview.defaultValue;
-        return;
-      }
-      if (!input.validity.valid) {
-        preview.value = 'Enter −10 to +10';
-        return;
-      }
-      const seconds = input.valueAsNumber * Number(preview.dataset.seconds);
-      const tenths = Math.round(Math.abs(seconds) * 10);
-      const minutes = Math.floor(tenths / 600);
-      const rest = ((tenths % 600) / 10).toFixed(1);
-      const time = minutes ? minutes + 'm ' + rest.padStart(4, '0') : rest;
-      preview.value = tenths === 0 ? 'No shift'
-        : (seconds < 0 ? '−' : '+') + time + 's ' + (seconds < 0 ? 'earlier' : 'later')
-          + (minutes ? ' (' + (tenths / 10).toFixed(1) + ' s)' : '');
-    }
 
     // Mirror the same recording and transcription fragments the tabs receive.
     function updateAudioLinks() {
@@ -643,7 +608,6 @@
       });
     }
     updateAudioLinks();
-    document.querySelectorAll('#abs-offset-points').forEach(updateOffset);
     document.addEventListener('htmx:afterSwap', function (e) {
       if (e.target.closest('#audiobook')) updateAudioLinks();
       if (!e.target.matches('.audiobook-provider-body')) return;
@@ -651,11 +615,6 @@
       if (!panel) return;
       const tab = document.getElementById(panel.getAttribute('aria-labelledby'));
       tab.querySelector('.tab-indicator').hidden = !panel.querySelector('.audiobook-recording-head');
-      const input = panel.querySelector('#abs-offset-points');
-      if (input) updateOffset(input);
-    });
-    document.addEventListener('input', function (e) {
-      if (e.target.id === 'abs-offset-points') updateOffset(e.target);
     });
 
     document.addEventListener('keydown', function (e) {

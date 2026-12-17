@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -131,7 +130,7 @@ func (s *Service) exchange(ctx context.Context, userID string, l *store.Audioboo
 			return "skipped", nil
 		}
 	}
-	// Changing an offset doesn't make an already exchanged pair new.
+	// An updated mapping alone does not make an exchanged pair new.
 	if have && localSeq > 0 && localSeq == l.PushedSeq && remote.LastUpdate == l.RemoteUpdatedMs {
 		return "skipped", nil
 	}
@@ -322,18 +321,13 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 		rep.fail(listed.ID, err)
 		return nil
 	}
-	l, err = s.revalidate(ctx, u.ID, l, item)
+	l, m, err := s.revalidate(ctx, u.ID, l, item)
 	if err != nil {
 		rep.fail(listed.ID, err)
 		return nil
 	}
 	if l.State != store.AudiobookLinkActive {
 		rep.Skipped++
-		return nil
-	}
-	var m Mapping
-	if err := json.Unmarshal(l.Mapping, &m); err != nil {
-		rep.fail(listed.ID, err)
 		return nil
 	}
 	p, have := progress[l.ItemID]
@@ -355,7 +349,7 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 		return nil
 	}
 	outcome := "skipped"
-	if !skipPosition && m.HoldUntil <= now.UnixMilli() {
+	if !skipPosition {
 		outcome, err = s.exchange(ctx, u.ID, &l, m, local, p, have)
 	}
 	if err != nil {

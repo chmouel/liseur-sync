@@ -196,7 +196,7 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	tab := r.URL.Query().Get("tab")
 	if tab == "" {
 		switch a := v.Audiobookshelf; {
-		case a != nil && (a.Generation.Running || a.Linked() && a.Item.Adjustment.Holding):
+		case a != nil && a.Generation.Running:
 			tab = "audiobookshelf"
 		case v.Audio != nil && v.Audio.CanMap && v.Audio.Generation.Running:
 			tab = "local"

@@ -16,7 +16,6 @@ import (
 )
 
 type bookPageABSFake struct {
-	adjustment   audiobookshelf.AdjustmentRequest
 	linked       *audiobookshelf.ItemView
 	searchItems  []audiobookshelf.Item
 	linkCalls    []string
@@ -66,7 +65,7 @@ func (f *bookPageABSFake) Link(_ context.Context, _, itemID, bookID string) erro
 					BookID:     bookID,
 					ItemID:     itemID,
 					Generation: "g-new",
-					State:      store.AudiobookLinkActive,
+					State:      store.AudiobookLinkNeedsMapping,
 				},
 			}
 			break
@@ -87,7 +86,7 @@ func (f *bookPageABSFake) ReplaceLink(_ context.Context, _, oldItemID, oldGenera
 					BookID:     bookID,
 					ItemID:     newItemID,
 					Generation: "g-new",
-					State:      store.AudiobookLinkActive,
+					State:      store.AudiobookLinkNeedsMapping,
 				},
 			}
 			return nil
@@ -95,11 +94,6 @@ func (f *bookPageABSFake) ReplaceLink(_ context.Context, _, oldItemID, oldGenera
 	}
 	return store.ErrNotFound
 }
-func (f *bookPageABSFake) Adjust(_ context.Context, _ string, r audiobookshelf.AdjustmentRequest) error {
-	f.adjustment = r
-	return nil
-}
-
 func (f *bookPageABSFake) Mutate(_ context.Context, _, itemID, gen, action string) error {
 	f.mutateCalls = append(f.mutateCalls, action+":"+itemID+":"+gen)
 	if action == "unlink" && f.linked != nil && f.linked.Link != nil && f.linked.Link.ItemID == itemID {
@@ -187,7 +181,7 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 			BookID:     bookID,
 			ItemID:     "abs-1",
 			Generation: "g1",
-			State:      store.AudiobookLinkActive,
+			State:      store.AudiobookLinkNeedsMapping,
 		},
 	}
 
@@ -211,10 +205,10 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		`tab-indicator-linked`,
 		"Liu Cixin · Read by Vincent Schmitt · French · 16h 42m",
 		`aria-label="More recording actions"`,
-		`aria-label="Adjustment step"`,
+		"Needs transcript",
 		`data-transcript-upload="audiobookshelf"`,
 		"Change recording",
-		"Positive values start the audio later in each chapter.",
+		"Upload a Liseur Transcribe transcript",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("book page missing %q", want)
@@ -226,8 +220,9 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		t.Fatal("an explicit audio tab should open the section")
 	}
 	if strings.Contains(body, "Transcript attached") || !strings.Contains(body, "Upload transcript") {
-		t.Fatal("expected an empty transcript form for chapter sync")
+		t.Fatal("expected an empty transcript form before sync")
 	}
+	absFake.linked.Link.State = store.AudiobookLinkActive
 	absFake.linked.Mapping = audiobookshelf.Mapping{Transcribed: true, Segments: make([]audiobookshelf.Segment, 13881)}
 	_, attached := page(t, ts, aliceCookie, "/ui/books/"+bookID)
 	for _, want := range []string{"Transcript attached", "13,881 synced passages", "Replace transcript", `<details><summary class="audiobook-status-row">`} {
@@ -272,17 +267,6 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		defer resp.Body.Close()
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
-	}
-
-	params := url.Values{"csrf": {csrf}, "item_id": {"abs-1"}, "generation": {"g1"}, "action": {"offset"}, "offset": {"NaN"}}
-	path := "/ui/books/" + bookID + "/audiobookshelf/action"
-	if code, b := postHTMX(path, "audiobookshelf-panel", params); code != 200 || !strings.Contains(b, "Use an offset between") || absFake.adjustment.Action != "" {
-		t.Fatalf("invalid offset: %d %v", code, absFake.adjustment)
-	}
-	params.Set("offset", "2.25")
-	if code, b := postHTMX(path, "audiobookshelf-panel", params); code != 200 || !strings.Contains(b, "Audio offset saved") ||
-		absFake.adjustment != (audiobookshelf.AdjustmentRequest{Book: bookID, Item: "abs-1", Generation: "g1", Action: "offset", Points: 2.25}) {
-		t.Fatalf("save offset: %d %v", code, absFake.adjustment)
 	}
 
 	// 4. HTMX search returns matching recordings inline.
@@ -382,7 +366,7 @@ func TestBookPageFailedRecordingReplacementKeepsTheExistingLink(t *testing.T) {
 			BookID:     bookID,
 			ItemID:     "abs-1",
 			Generation: "g1",
-			State:      store.AudiobookLinkActive,
+			State:      store.AudiobookLinkNeedsMapping,
 		},
 	}
 
@@ -432,19 +416,6 @@ func TestBookPageFailedRecordingReplacementKeepsTheExistingLink(t *testing.T) {
 	}
 	if !strings.Contains(string(panel), "Vincent Schmitt · French · 16h 42m") {
 		t.Fatalf("the panel no longer shows the linked recording: %s", panel)
-	}
-}
-
-func TestOffsetPreview(t *testing.T) {
-	for seconds, want := range map[float64]string{
-		0:     "No shift",
-		-2.5:  "−2.5s earlier",
-		59.99: "+1m 00.0s later (60.0 s)",
-		542.5: "+9m 02.5s later (542.5 s)",
-	} {
-		if got := offsetPreview(seconds); got != want {
-			t.Errorf("offsetPreview(%v) = %q, want %q", seconds, got, want)
-		}
 	}
 }
 

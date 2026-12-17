@@ -18,7 +18,7 @@ func (m *mcpService) audioTools() []mcp.Tool {
 			Description: "Search the configured reader's Audiobookshelf account for up to 25 unlinked recordings by title, author or narrator.",
 			InputSchema: objectSchema(map[string]any{"query": strProp("Title or credits.", 200)}, "query"), Call: m.searchAudiobooks},
 		{Name: "link_audiobook", Title: "Link an Audiobookshelf recording", Scope: oauth.ScopeAudio, Requires: oauth.ScopeLibrary, External: true, Write: true,
-			Description: "Preview a new link between an existing EPUB and an unlinked Audiobookshelf recording. Confirm only after the reader approves progress sync. Some recordings need manual chapter mapping. Existing links cannot be replaced here.",
+			Description: "Preview a new link between an existing EPUB and an unlinked Audiobookshelf recording. Confirm only after the reader approves progress sync. Generate or upload a transcript on the book page to start syncing. Existing links cannot be replaced here.",
 			InputSchema: objectSchema(map[string]any{"book_id": strProp("Library EPUB.", maxIDLen), "item_id": strProp("Recording from search_audiobooks.", maxIDLen), "confirm": strProp("Confirmation digest from the preview.", 64)}, "book_id", "item_id"), Call: m.linkAudiobook},
 	}
 }
@@ -101,7 +101,8 @@ func (m *mcpService) linkAudiobook(ctx context.Context, raw json.RawMessage) (an
 		before := map[string]any{"book_id": book.ID, "title": book.Title, "edition": book.ContentSHA256, "linked": false}
 		after := audioDetails(item)
 		after["book_id"] = book.ID
-		after["progress_sync"] = true
+		after["progress_sync"] = false
+		after["needs_transcript"] = true
 		preview, err = editPreview(ctx, "audio:"+peer+":"+workID+":"+audiobookshelf.ChaptersKey(book.ContentSHA256, item.Chapters, item.Duration, false), before, after, in.Confirm)
 		return preview == nil && err == nil, err
 	})

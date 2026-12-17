@@ -118,8 +118,7 @@ func (f *fakeAudiobookshelf) View(context.Context, string) ([]audiobookshelf.Ite
 				Authors:  []string{"Virginia Woolf"},
 				Duration: 19800,
 			},
-			Link:          &store.AudiobookLink{BookID: essaysID, WorkID: essaysID, Generation: "g2", State: store.AudiobookLinkNeedsMapping},
-			LinearAllowed: true,
+			Link: &store.AudiobookLink{BookID: essaysID, WorkID: essaysID, Generation: "g2", State: store.AudiobookLinkNeedsMapping},
 		},
 	}, nil
 }
@@ -185,10 +184,6 @@ func (f *fakeAudiobookshelf) ReplaceLink(context.Context, string, string, string
 	f.calls++
 	return store.ErrConflict
 }
-func (f *fakeAudiobookshelf) Adjust(context.Context, string, audiobookshelf.AdjustmentRequest) error {
-	return store.ErrInvalidInput
-}
-
 func (f *fakeAudiobookshelf) Mutate(context.Context, string, string, string, string) error {
 	f.calls++
 	return store.ErrConflict
@@ -202,7 +197,7 @@ func TestAudiobookshelfPageAndMutationsRequireAccountAndCSRF(t *testing.T) {
 	if code != 200 || !strings.Contains(body, "A Book") || !strings.Contains(body, `href="audiobookshelf" class="on" aria-current="page"`) {
 		t.Fatalf("page: %d %s", code, body)
 	}
-	if !strings.Contains(body, "Needs review") || !strings.Contains(body, "Linked") || !strings.Contains(body, "Unmatched") || !strings.Contains(body, "The Dispossessed") {
+	if !strings.Contains(body, "Needs transcript") || !strings.Contains(body, "Linked") || !strings.Contains(body, "Unmatched") || !strings.Contains(body, "The Dispossessed") {
 		t.Fatalf("missing filters or suggestion: %s", body)
 	}
 	csrf := extractCSRF(t, body)
@@ -242,7 +237,7 @@ func TestAudiobookshelfPageAndMutationsRequireAccountAndCSRF(t *testing.T) {
 	}
 }
 
-func TestAudiobookshelfPickerSearchAndAlignment(t *testing.T) {
+func TestAudiobookshelfPickerSearchAndTranscriptGuidance(t *testing.T) {
 	ts, st := testServerCfg(t, func(c *config.Config) {
 		c.Audiobookshelf.Enabled, c.Audiobookshelf.Account = true, "alice"
 	}, func(s *Server) {
@@ -304,8 +299,11 @@ func TestAudiobookshelfPickerSearchAndAlignment(t *testing.T) {
 		t.Fatal("picker offered an unmapped edition of a reserved work")
 	}
 	check("state=unmatched&audio=le+guin&item_id=partial", "Outside this filter",
-		"50.0%–70.0%", "Chapitre 37", "partial recording", `value="confirm"`, `value="g"`)
-	check("item_id=linear", "entire ebook", `value="linear"`)
+		"Generate or upload a transcript", "?tab=audiobookshelf", `value="g"`)
+	body = check("item_id=linear", "Needs transcript")
+	if strings.Contains(body, `name="action" value="linear"`) || strings.Contains(body, `name="action" value="confirm"`) {
+		t.Fatal("obsolete mapping actions offered")
+	}
 	check("state=paused", "Ebook unavailable", `hx-confirm="Unlink this ebook?`, `name="generation" value="g3"`, `name="action" value="unlink"`)
 	check("state=paused&item_id=paused", "Restore access", "Your reading history stays intact", `name="generation" value="g3"`, `name="action" value="unlink"`, "Unlink ebook")
 	body = check("state=active&item_id=following", "Ebook unavailable", "Unlink ebook")

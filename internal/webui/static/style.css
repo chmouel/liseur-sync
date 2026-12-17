@@ -1765,12 +1765,6 @@ details.danger-zone > summary::before { color: var(--danger); }
 	display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr) auto;
 	gap: .85rem; border-top: 1px solid var(--line-soft); padding: .8rem 0;
 }
-.abs-chapters { max-height: min(38vh, 20rem); overflow: auto; }
-.abs-chapters table { margin: 0; font-variant-numeric: tabular-nums; table-layout: fixed; }
-.abs-chapters th:first-child { width: 48%; }
-.abs-chapters th:nth-child(2) { width: 30%; }
-.abs-chapters th { position: sticky; top: 0; background: var(--surface-2); }
-.abs-chapters :is(th, td) { font-size: .83rem; padding: .5rem; }
 .abs-unlink { border-top: 1px solid var(--line-soft); margin-top: 1rem; }
 .abs-discard, .abs-unlink summary, .abs-unlink button { color: var(--danger); }
 @media (max-width: 52em) {
@@ -1788,7 +1782,6 @@ details.danger-zone > summary::before { color: var(--danger); }
 	.abs-item :is(.btn, button, summary) { min-height: 2.75rem; }
 	.abs-choice { grid-template-columns: auto minmax(0, 1fr); }
 	.abs-choice form { grid-column: 2; }
-	.abs-chapters :is(th, td) { padding: .45rem .2rem; font-size: .8rem; }
 }
 
 @media (max-width: 25em) {
@@ -3273,7 +3266,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .audiobook-check-icon { flex: none; }
 .audiobook-tabpanel[hidden] { display: none; }
 .audiobook-provider-body > :first-child { margin-top: 0; }
-.audiobook-recording-head, .transcript-row, .abs-offset, .audiobook-status-row {
+.audiobook-recording-head, .transcript-row, .audiobook-status-row {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -3314,7 +3307,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	font-size: 1.25rem;
 }
 .book-audiobook .btn { min-height: 2.5rem; border-radius: var(--radius); }
-.audio-transcript, .abs-offset {
+.audio-transcript {
 	border-top: 1px solid var(--line-soft);
 	padding-top: 1.1rem;
 	margin-top: 1.1rem;
@@ -3328,10 +3321,9 @@ details[open] > .audiobook-status-row { margin-bottom: 1rem; }
 .audiobook-status-row:hover .audiobook-change-btn { text-decoration: underline; }
 .transcript-count { white-space: nowrap; font-weight: 400; }
 .transcript-count::before { content: "· "; }
-.audio-setting { display: flex; gap: .75rem; }
-.audio-setting, .abs-offset-info { flex: 1 1 18rem; overflow-wrap: anywhere; }
-.audio-setting label, .abs-offset-info strong { margin: 0; color: var(--ink); font-size: .96rem; font-weight: 600; }
-.card .audio-setting p, .card .abs-offset-info p {
+.audio-setting { display: flex; gap: .75rem; flex: 1 1 18rem; overflow-wrap: anywhere; }
+.audio-setting label { margin: 0; color: var(--ink); font-size: .96rem; font-weight: 600; }
+.card .audio-setting p {
 	display: block;
 	margin: .25rem 0 0;
 	max-width: 49ch;
@@ -3402,65 +3394,8 @@ details[open] > .audiobook-status-row { margin-bottom: 1rem; }
 	.audio-generation .recording-path { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
 	.audio-generation > button { width: 100%; }
 }
-.abs-offset-preview output {
-	color: var(--primary);
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-}
-.abs-offset-options { display: grid; gap: .55rem; }
-.abs-offset-actions {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: .65rem;
-}
-.abs-offset-options .abs-offset-actions:last-child { justify-content: space-between; }
-.abs-offset-actions .linkish { font-size: .85rem; color: var(--ink-dim); }
-.abs-offset-actions .linkish:is(:hover, :focus-visible) { color: var(--primary); }
-.abs-offset-step { margin: 0; display: inline-flex; align-items: center; gap: .45rem; color: var(--muted); }
-.abs-offset-step select { padding: .4rem; height: 2.5rem; border-radius: var(--radius); }
-.abs-offset-stepper {
-	display: inline-flex;
-	align-items: center;
-	border: 1px solid var(--line);
-	border-radius: var(--radius);
-	overflow: hidden;
-	background: var(--surface);
-	font-variant-numeric: tabular-nums;
-}
-.abs-offset-stepper button {
-	background: transparent;
-	border: 0;
-	border-radius: 0;
-	color: var(--primary);
-	font-size: 1.2rem;
-	padding: 0;
-	width: 2.4rem;
-	height: calc(2.5rem - 2px);
-}
-.abs-offset-stepper button:hover { background: var(--surface-2); }
-.abs-offset-stepper button:focus-visible,
-.abs-offset-stepper input[type="number"]:focus-visible { outline-offset: -2px; }
-.abs-offset-stepper input[type="number"] {
-	appearance: textfield;
-	font-size: 1rem;
-	font-weight: 600;
-	padding: .35rem .125rem;
-	text-align: right;
-	border: 0;
-	width: 3.6rem;
-	min-width: 0;
-	background: transparent;
-}
-.abs-offset-stepper input::-webkit-inner-spin-button,
-.abs-offset-stepper input::-webkit-outer-spin-button { appearance: none; }
-.abs-offset-stepper span { padding: 0 .45rem 0 .125rem; }
 @container (max-width: 47rem) {
 	.transcript-row .audiobook-upload { flex-basis: 100%; max-width: none; }
-}
-@container (max-width: 43rem) {
-	.abs-offset-options { flex-basis: 100%; max-width: 27rem; }
-	.abs-offset-actions .btn { flex: 1; }
 }
 @container (max-width: 32rem) {
 	.audiobook-tab { font-size: .8rem; padding-inline: .5rem; gap: .2rem; }
@@ -3471,24 +3406,6 @@ details[open] > .audiobook-status-row { margin-bottom: 1rem; }
 	.transcript-count::before { content: none; }
 	.transcript-row .audiobook-upload { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
 	.transcript-formats { grid-row: 2; }
-	.abs-offset-options { width: 100%; }
-	.abs-offset-step { width: 100%; }
-	.abs-offset-step select { height: 2.25rem; }
-	.abs-offset-actions .muted { font-size: .8rem; }
-}
-.audiobook-confirm-bar {
-	margin-top: 1rem;
-	padding-top: 1rem;
-	border-top: 1px solid var(--line-soft);
-}
-.audiobook-confirm-bar p {
-	margin: 0 0 .5rem;
-	font-size: .875rem;
-}
-.audiobook-inline-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: .5rem;
 }
 .audiobook-change-panel {
 	margin-top: 1rem;
@@ -3526,12 +3443,7 @@ details[open] > .audiobook-status-row { margin-bottom: 1rem; }
 @media (pointer: coarse) {
 	.audiobook-tab,
 	.book-audiobook .btn,
-	.audiobook-status-actions .bookmenu summary,
-	.abs-offset-step select {
-		min-height: 44px;
-	}
-	.abs-offset-stepper button {
-		min-width: 44px;
+	.audiobook-status-actions .bookmenu summary {
 		min-height: 44px;
 	}
 }

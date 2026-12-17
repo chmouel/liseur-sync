@@ -22,7 +22,6 @@ type Audiobookshelf interface {
 	SearchItems(context.Context, string, string, string) ([]audiobookshelf.Item, error)
 	Link(context.Context, string, string, string) error
 	ReplaceLink(context.Context, string, string, string, string, string) error
-	Adjust(context.Context, string, audiobookshelf.AdjustmentRequest) error
 	Mutate(context.Context, string, string, string, string) error
 }
 
@@ -223,7 +222,7 @@ func (s *Server) searchAudioEbooks(ctx context.Context, userID string, v *audiob
 }
 
 var audiobookStates = []struct{ key, label string }{
-	{"needs_mapping", "Needs review"},
+	{"needs_mapping", "Needs transcript"},
 	{"suggested", "Suggested"},
 	{"paused", "Paused"},
 	{"active", "Linked"},
@@ -330,8 +329,8 @@ func (s *Server) handleAudiobookMutation(w http.ResponseWriter, r *http.Request,
 	case err == nil:
 		action := r.FormValue("action")
 		notice := map[string]string{
-			"link": "Ebook linked.", "confirm": "Chapter sync confirmed.",
-			"linear": "Percentage sync enabled.", "unlink": "Ebook unlinked.",
+			"link":   "Ebook linked.",
+			"unlink": "Ebook unlinked.",
 		}[action]
 		if isHTMX(r) {
 			v.Notice = notice
@@ -348,7 +347,7 @@ func (s *Server) handleAudiobookMutation(w http.ResponseWriter, r *http.Request,
 	case errors.Is(err, store.ErrConflict):
 		status, v.Problem = http.StatusConflict, "The link changed or that ebook is already linked. Check the current link before trying again."
 	case errors.Is(err, store.ErrInvalidInput), errors.Is(err, audiobookshelf.ErrNoAlignment):
-		status, v.Problem = http.StatusBadRequest, "These chapters cannot be confirmed. Choose another ebook."
+		status, v.Problem = http.StatusBadRequest, "Could not link this recording. Check the ebook and recording."
 	default:
 		status, v.Problem = http.StatusServiceUnavailable, "Audiobookshelf is unavailable. Try again later."
 	}
@@ -386,15 +385,6 @@ func audioDuration(seconds float64) string {
 		return fmt.Sprintf("%dm", m)
 	}
 	return fmt.Sprintf("%ds", total)
-}
-
-func audioCoverage(m audiobookshelf.Mapping) string {
-	_, _, start, end := m.Coverage()
-	return fmt.Sprintf("%.1f%%–%.1f%% of the ebook", 100*start, 100*end)
-}
-
-func audioSegmentBookSpan(seg audiobookshelf.Segment) string {
-	return fmt.Sprintf("%.0f%%–%.0f%%", 100*seg.BookStart, 100*seg.BookEnd)
 }
 
 func audioSearchable(value string) bool {

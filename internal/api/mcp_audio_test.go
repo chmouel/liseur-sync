@@ -88,7 +88,7 @@ func TestMCPLinkAudiobook(t *testing.T) {
 	delete(args, "confirm")
 	f.applyPreview(t, token, "link_audiobook", args)
 	links, err := f.st.AudiobookLinks(t.Context(), f.user.ID, audiobookshelf.PeerIdentity(server.URL, "listener"))
-	if err != nil || len(links) != 1 || links[0].BookID != id || links[0].ItemID != "audio" {
+	if err != nil || len(links) != 1 || links[0].BookID != id || links[0].ItemID != "audio" || links[0].State != store.AudiobookLinkNeedsMapping {
 		t.Fatal(links, err)
 	}
 	if _, msg := f.call(t, token, "link_audiobook", args); !strings.Contains(msg, "already linked") {

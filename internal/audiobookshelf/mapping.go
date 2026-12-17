@@ -53,7 +53,6 @@ type Segment struct {
 type Mapping struct {
 	Transcribed   bool       `json:"transcribed,omitempty"`
 	Offset        float64    `json:"offset,omitempty"`
-	HoldUntil     int64      `json:"hold_until,omitempty"`
 	Duration      float64    `json:"duration"`
 	Segments      []Segment  `json:"segments"`
 	Resources     []Resource `json:"resources"`

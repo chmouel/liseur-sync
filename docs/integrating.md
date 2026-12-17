@@ -2148,8 +2148,8 @@ new preview. The assistant client is responsible for obtaining approval.
 With Audiobookshelf enabled, use `search_audiobooks` with a `query`
 to find up to 25 unlinked recordings. Pass an `item_id` and the library
 EPUB’s `book_id` to `link_audiobook`. Check the recording and edition
-before approving progress sync. A link may still need chapter mapping
-on the book page. An existing link must be managed there.
+before approving progress sync. Generate or upload a transcript on the
+book page to start syncing. An existing link must be managed there.
 
 `edit_vocabulary` uses the pair `language`, `normalized` from
 `list_vocabulary`. Choose `add` with a display `word`, `edit` to change

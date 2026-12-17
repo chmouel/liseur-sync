@@ -662,9 +662,11 @@ derived from the capability credential and one in the payload is ignored.
 
 ### 7.4 Audiobookshelf
 
-A link joins an Audiobookshelf item to a work. Sync converts positions
-within matched chapters or passages. A single percentage across the
-recording requires a confirmed whole-book link. Position sync never
+A link joins an Audiobookshelf item to a work. Position exchange
+and session import require a transcript. New links and existing links
+without one stay in `needs_mapping` until the reader generates or uploads
+a transcript. Sync converts positions within verified passages.
+Position sync never
 fetches audio. Imported sessions have origin `audiobookshelf` and count
 toward statistics but not reading pace
 ([ADR-0055](adr/0055-following-an-audiobook-on-audiobookshelf.md)).

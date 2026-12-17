@@ -16,7 +16,7 @@ templ audiobookBody(prefix string, csrf string, v audiobookPageView) {
 		<header class="abs-head">
 			<div>
 				<h1>Audiobookshelf</h1>
-				<p>Link audiobooks to ebooks to sync your place as you read and listen.</p>
+				<p>Link a recording to an ebook, then generate or upload a transcript to sync your place.</p>
 			</div>
 			if v.Total > 0 {
 				<form class="abs-search" method="get" action={ prefix + "audiobookshelf" } role="search" aria-label="Audiobooks">
@@ -131,17 +131,12 @@ templ audiobookItem(prefix, csrf string, v audiobookPageView, row audiobookRow) 
 						if !row.BookPresent {
 							<strong>Ebook unavailable</strong>
 						} else if row.State == "needs_mapping" {
-							<div class="tag abs-warning">Sync needs confirmation</div>
+							<div class="tag abs-warning">Needs transcript</div>
+							<p><a href={ prefix + "books/" + row.Link.BookID + "?tab=audiobookshelf" }>Generate or upload a transcript</a> to sync your place.</p>
 						} else if row.State == "paused" {
 							<div class="tag abs-warning">Sync paused</div>
 						} else if row.Mapping.Transcribed {
 							<div class="tag">Sync by passage</div>
-						} else if row.Mapping.Linear {
-							<div class="tag">Sync by percentage</div>
-						} else if !row.Mapping.FullNarrative {
-							<div class="tag">Partial recording</div>
-						} else {
-							<div class="tag">Sync by chapter</div>
 						}
 						if row.LocalProgression != nil {
 							<div class="abs-position">
@@ -176,8 +171,6 @@ templ audiobookItem(prefix, csrf string, v audiobookPageView, row audiobookRow) 
 					<input type="hidden" name="action" value="unlink"/>
 					<button class="btn danger abs-discard" type="submit" aria-label={ "Unlink unavailable ebook from " + row.Title }>Unlink</button>
 				</form>
-			} else if row.State == "needs_mapping" {
-				<a class="btn primary abs-action" href={ prefix + v.url(row.Item.ID, "") } aria-label={ "Review sync for " + row.Title }>Review sync</a>
 			} else if row.State == "suggested" {
 				<a class="btn primary abs-action" href={ prefix + v.url(row.Item.ID, "") } aria-label={ "View match for " + row.Title }>View match</a>
 			} else if row.Link == nil {
@@ -276,7 +269,7 @@ templ audiobookSearch(prefix string, v audiobookPageView, row audiobookRow) {
 }
 
 templ audiobookChoices(prefix, csrf string, v audiobookPageView, row audiobookRow, books []audiobookshelf.Suggestion) {
-	<p>Linking lets the latest position update both copies. Some editions need a chapter review first.</p>
+	<p>Linking lets the latest position update both copies. Generate or upload a transcript on the book page to start syncing.</p>
 	for _, book := range books {
 		<div class="abs-choice">
 			@absCover(prefix, book.ID)
@@ -304,74 +297,17 @@ templ audiobookChoices(prefix, csrf string, v audiobookPageView, row audiobookRo
 }
 
 templ audiobookLinkDetails(prefix, csrf string, v audiobookPageView, row audiobookRow) {
-	<form
-		method="post"
-		action={ prefix + "audiobookshelf" }
-		hx-post={ prefix + "audiobookshelf" }
-		hx-target="#abs-body"
-		hx-swap="outerHTML"
-	>
-		@audiobookFields(v, row)
-		<input type="hidden" name="csrf" value={ csrf }/>
-		<input type="hidden" name="generation" value={ row.Link.Generation }/>
-		if !row.BookPresent {
-			<p>Restore access to keep this link. Unlinking stops sync and prevents automatic rematching. Your reading history stays intact.</p>
-		} else if row.State == "paused" {
-			if row.AudioMissing {
-				<p>This recording is missing from Audiobookshelf. Check that the listening account still has access.</p>
-			} else {
-				<p>The server couldn’t align these editions. It will retry on the next sync.</p>
-			}
-		} else if row.Mapping.Transcribed {
-			<p>{ plural(len(row.Mapping.Segments), "synced passage") }</p>
-		} else if row.Mapping.Linear || row.LinearAllowed {
-			if row.State == "needs_mapping" {
-				<h4>Does this recording cover the entire ebook?</h4>
-				<p>Chapters couldn’t be paired. Syncing by percentage puts you halfway through the ebook when you’re halfway through the audio. Only use this for a complete recording.</p>
-				<button class="primary" type="submit" name="action" value="linear">Yes, sync by percentage</button>
-			} else {
-				<p>This link uses the same percentage in both editions. Chapter boundaries may differ.</p>
-			}
-		} else if len(row.Mapping.Segments) > 0 {
-			<h4>{ plural(len(row.Mapping.Segments), "paired chapter") }</h4>
-			<p>
-				Sync covers { audioCoverage(row.Mapping) }.
-				if !row.Mapping.FullNarrative {
-					<strong class="abs-warning">This is a partial recording. Finishing it won’t mark the ebook as finished.</strong>
-				}
-			</p>
-			if row.State == "needs_mapping" {
-				<p>Check the chapter pairs before syncing. The most recent position can update both copies.</p>
-				<button class="primary" type="submit" name="action" value="confirm">Confirm chapter sync</button>
-			}
-			<details open?={ row.State == "needs_mapping" }>
-				<summary>Chapter alignment</summary>
-				<div class="abs-chapters" tabindex="0" role="region" aria-label="Chapter alignment">
-					<table>
-						<thead>
-							<tr><th scope="col">Chapter</th><th scope="col">Audio time</th><th scope="col">Ebook</th></tr>
-						</thead>
-						<tbody>
-							for _, segment := range row.Mapping.Segments {
-								<tr>
-									<td>{ segment.Label }</td>
-									<td>{ audioClock(segment.AudioStart) + "–" + audioClock(segment.AudioEnd) }</td>
-									<td>
-										{ audioSegmentBookSpan(segment) }
-										if segment.Approx {
-											<span>(approx.)</span>
-										}
-									</td>
-								</tr>
-							}
-						</tbody>
-					</table>
-				</div>
-			</details>
+	if !row.BookPresent {
+		<p>Restore access to keep this link. Unlinking stops sync and prevents automatic rematching. Your reading history stays intact.</p>
+	} else if row.State == "paused" {
+		if row.AudioMissing {
+			<p>This recording is missing from Audiobookshelf. Check that the listening account still has access.</p>
 		} else {
-			<p>Chapter alignment unavailable. Check that both editions are accessible, then try again.</p>
+			<p>The server couldn’t align these editions. It will retry on the next sync.</p>
 		}
-	</form>
+	} else if row.Mapping.Transcribed {
+		<p>{ plural(len(row.Mapping.Segments), "synced passage") }</p>
+	}
 	<form
 		class="abs-unlink"
 		method="post"
