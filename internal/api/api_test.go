@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +15,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/oauth"
 	"github.com/chmouel/liseur-sync/internal/store"
-	"github.com/chmouel/liseur-sync/internal/store/sqlite"
+	"github.com/chmouel/liseur-sync/internal/store/sqlitetest"
 )
 
 func testServer(t *testing.T) (*httptest.Server, store.Store) {
@@ -28,13 +27,7 @@ func testServer(t *testing.T) (*httptest.Server, store.Store) {
 // configuration before the server is wired up.
 func testServerWithConfig(t *testing.T, tweak func(*config.Config)) (*httptest.Server, store.Store) {
 	t.Helper()
-	st, err := sqlite.Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	st := sqlitetest.New(t)
 	cfg := config.Default()
 	cfg.InsecureHTTP = true // httptest is plain HTTP
 	if tweak != nil {
