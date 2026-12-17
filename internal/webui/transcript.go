@@ -165,7 +165,7 @@ func (s *Server) transcriptTarget(ctx context.Context, u *store.User, admin bool
 		}
 		link := row.Link
 		if link.BookID != id || link.ItemID != row.Item.ID || link.Generation != generation || link.EditionSHA != book.ContentSHA256 || link.MappingKey != audiobookshelf.ChaptersKey(book.ContentSHA256, row.Item.Chapters, row.Item.Duration, link.ConfirmedLinear) {
-			return t, errors.New("the Audiobookshelf link changed, reload the page")
+			return t, errors.New("the Audiobookshelf link changed, reload the page after the next sync")
 		}
 		t.remote, t.item = link, row.Item
 	default:
