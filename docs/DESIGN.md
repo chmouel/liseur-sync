@@ -734,6 +734,8 @@ Designed as the direct negation of the KoInsight findings.
   registration, health, and adapter-pairing routes. There is no
   anonymous catalog read; CORS is deny-by-default with an explicit
   origin allowlist.
+- Integration settings require an admin session and CSRF token
+  ([ADR-0077](adr/0077-integration-settings.md)).
 - Registration is invite-only. An administrator can also create an account
   directly, and both account and invite creation in the panel re-verify the
   acting administrator's password before minting durable access.

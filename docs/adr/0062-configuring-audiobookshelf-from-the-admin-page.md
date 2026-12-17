@@ -102,8 +102,8 @@ the same rules as the mirror's, and startup keeps reading the file.**
   the page, a redirect or an error.
 - A file with a mirror, a list entry, STT settings and unrelated keys
   keeps all of them, keeps its symlink through a save and ends up `0600`.
-- A forged CSRF token, a reader and a rate-limited reauth all write
-  nothing; an accepted save redirects relatively to the page.
+- A forged CSRF token or a reader writes nothing (ADR-0077).
+  An accepted save redirects relatively to the page.
 - The page shows the credential's source and the running status beside
   the saved setting, and says a restart is required when the effective
   saved configuration — the file with the environment overlaid — differs

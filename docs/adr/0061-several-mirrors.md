@@ -175,7 +175,7 @@ The details that are load-bearing:
 4. **One worker per entry.** `mirrorRunners` in `cmd/liseur-sync`, each
    waited for on shutdown. Done.
 5. **The admin page.** A list, an add form, an edit form per entry, a
-   remove form, admin password re-verification, one audit line per
+   remove form, session and CSRF checks (ADR-0077), one audit line per
    mutation. Done.
 
 ## Acceptance criteria
@@ -194,5 +194,5 @@ The details that are load-bearing:
 - A save rewrites only the section it changed, leaves the file
   owner-only, and keeps its symlink, and refuses rather than corrupts a
   file whose text contains a table header inside a string.
-- A wrong password, a forged CSRF token, or a non-administrator writes
+- A forged CSRF token or a non-administrator writes
   nothing and leaves one audit line.

@@ -100,6 +100,7 @@ loose ends that must come before any of it, are in
 | [0074](0074-split-audiobooks.md) | Play a directory of tracks as one audiobook | Now | Accepted | One recording timeline across separate audio files |
 | [0075](0075-drop-live-speech-to-text.md) | Drop live speech-to-text | Now | Accepted; implemented | The `[speech_to_text]` section, its admin page and the stateless refinement are removed; the settings still load and are ignored with a warning, and a transcript is what syncs text to audio |
 | [0076](0076-audiobookshelf-transcripts.md) | Audiobookshelf transcript requirement | Now | Accepted | Supersedes the mapping rules in ADR-0055 |
+| [0077](0077-integration-settings.md) | Integration settings authorization | Now | Accepted | An admin session and CSRF token authorize integration settings |
 
 ## Convention
 
