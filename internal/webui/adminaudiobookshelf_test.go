@@ -106,6 +106,10 @@ func TestAudiobookshelfAdminPageShowsTheSavedSection(t *testing.T) {
 }
 
 func TestSavingEnabledAudiobookshelfTestsAndWrites(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
 	peer := audiobookshelfPeer(t, "hunter3")
 	ts, cookie, path, csrf := audiobookshelfAdminWithFile(t, audiobookshelfAdminFile, nil)
 	form := audiobookshelfForm(csrf)
@@ -114,6 +118,9 @@ func TestSavingEnabledAudiobookshelfTestsAndWrites(t *testing.T) {
 	form["account"] = []string{"alice"}
 	form["api_key"] = []string{"hunter3"}
 	code, body := postForm(t, ts, cookie, "/ui/admin/audiobookshelf", form)
+	if got := logs.String(); strings.Count(got, `"action":"audiobookshelf.save"`) != 1 || !strings.Contains(got, `"outcome":"ok"`) || strings.Contains(got, "hunter3") {
+		t.Fatal("expected one successful audit entry without the credential")
+	}
 	if code != http.StatusOK {
 		t.Fatalf("the save answered %d", code)
 	}
