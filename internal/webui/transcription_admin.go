@@ -62,6 +62,7 @@ func (s *Server) transcribeView(r *http.Request) transcribeAdminView {
 
 func (s *Server) handleSaveTranscribe(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User) {
 	if !s.checkCSRF(r, a) {
+		logAdminAction(r, u, "transcribe.save", "transcribe", errForgedCSRF)
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

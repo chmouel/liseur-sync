@@ -1,10 +1,12 @@
 package webui
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -19,6 +21,19 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 	"github.com/chmouel/liseur-sync/internal/transcribe"
 )
+
+func TestForgedTranscribeSaveIsAudited(t *testing.T) {
+	ts, cookie, path, _ := transcribeAdminWithFile(t, transcribeAdminFile)
+	var logs bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	code, _ := postForm(t, ts, cookie, "/ui/admin/transcribe", transcribeForm("forged-token", nil))
+	if code != http.StatusForbidden || !strings.Contains(logs.String(), `"action":"transcribe.save"`) || !strings.Contains(logs.String(), errForgedCSRF.Error()) || strings.Contains(logs.String(), "forged-token") {
+		t.Fatal("expected audited CSRF refusal")
+	}
+	fileUnchanged(t, path, transcribeAdminFile)
+}
 
 func TestTranscribeAdminSettings(t *testing.T) {
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
