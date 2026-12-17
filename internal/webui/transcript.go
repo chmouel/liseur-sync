@@ -223,6 +223,8 @@ func (s *Server) importTranscript(ctx context.Context, t transcriptTarget, file 
 				err = s.St.AdjustAudiobookMapping(ctx, t.userID, link)
 			} else {
 				link.State = store.AudiobookLinkActive
+				link.ConfirmedLinear = false
+				link.MappingKey = audiobookshelf.ChaptersKey(link.EditionSHA, t.item.Chapters, t.item.Duration, false)
 				err = s.St.UpdateAudiobookLink(ctx, t.userID, link)
 			}
 		}

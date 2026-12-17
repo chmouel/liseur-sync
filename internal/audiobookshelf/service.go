@@ -619,6 +619,11 @@ func (s *Service) revalidate(ctx context.Context, userID string, l store.Audiobo
 		l = links[l.ItemID]
 		m = transcriptMapping(&l)
 	}
+	if l.State == store.AudiobookLinkNeedsMapping && l.ConfirmedLinear {
+		l.ConfirmedLinear = false
+		l.MappingKey = ChaptersKey(l.EditionSHA, item.Chapters, item.Duration, false)
+		changed = true
+	}
 	return l, m, nil
 }
 

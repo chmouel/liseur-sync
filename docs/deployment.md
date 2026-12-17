@@ -928,7 +928,8 @@ Transcribe or upload an existing one. Sync follows the passages that
 match the EPUB. Gaps in the transcript do not move your position.
 
 **Upgrading from chapter or percentage sync:** Existing links and reading
-history stay in place. Position exchange and listening session imports
+history stay in place. The first successful check discards the old
+chapter or percentage mapping and any offset. Position exchange and listening session imports
 pause for each link until it has a transcript. Links with a current
 transcript continue syncing. If the EPUB or recording changes, generate
 a new transcript for that edition.

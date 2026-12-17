@@ -628,6 +628,9 @@ func TestPushUsesIntraChapterLocatorAndClosesOpenSessions(t *testing.T) {
 		ClientTS:    time.Now(),
 		Progression: 0.45,
 		LocatorJSON: locJSON,
+		if got := f.linked(t); got.ConfirmedLinear || got.MappingKey != ChaptersKey(l.EditionSHA, f.audio, 300, false) || len(got.Mapping) != 0 {
+			t.Fatal("obsolete alignment survived demotion")
+		}
 		Origin:      store.OriginNative,
 	}
 	if _, err := f.st.AppendOps(t.Context(), f.user.ID, "phone", []store.Op{op}); err != nil {
