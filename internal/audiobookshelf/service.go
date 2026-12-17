@@ -81,8 +81,8 @@ func (s *Service) chapters(ctx context.Context, book store.CatalogBook) ([]BookC
 }
 
 func (s *Service) validatePair(ctx context.Context, book store.CatalogBook, item Item) error {
-	if err := validateAudio(item.Chapters, item.Duration); err != nil {
-		return err
+	if !finite(item.Duration) || item.Duration <= 0 {
+		return store.ErrInvalidInput
 	}
 	_, _, err := s.chapters(ctx, book)
 	return err

@@ -702,9 +702,12 @@ func TestTranscriptExchange(t *testing.T) {
 func TestTranscriptNearEndDoesNotFinishBook(t *testing.T) {
 	titles := []string{"Chapter 1", "Chapter 2", "Chapter 3"}
 	f := newABSFixture(t, titles, titles)
-	l := f.link(t)
+	// Overlapping chapter timestamps do not affect verified passages.
+	f.audio[1].Start = f.audio[0].End - 1
+	l := f.pending(t)
+	l.State = store.AudiobookLinkActive
 	l.Mapping = []byte(`{"duration":300,"transcribed":true,"resources":[{"href":"first","start":0,"end":0.999},{"href":"last","start":0.999,"end":1}],"segments":[{"href":"last","quote":"The end.","a0":290,"a1":300,"b0":0.999,"b1":1}]}`)
-	if err := f.st.AdjustAudiobookMapping(t.Context(), f.user.ID, l); err != nil {
+	if err := f.st.UpdateAudiobookLink(t.Context(), f.user.ID, l); err != nil {
 		t.Fatal(err)
 	}
 	f.remote(time.Now().Add(-time.Minute), 295.0/300, false)
