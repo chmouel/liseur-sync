@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -115,10 +116,7 @@ func (s *Server) StartTranscription(ctx context.Context, cache string) error {
 }
 
 func (s *Server) transcribeEndpoint(base string) bool {
-	if s.Cfg.Transcribe.URL != "" {
-		return base == strings.TrimRight(s.Cfg.Transcribe.URL, "/")
-	}
-	return base == "http://127.0.0.1:8765" || base == "http://liseur-transcribe:8765"
+	return slices.Contains(s.Cfg.Transcribe.Endpoints(), base)
 }
 
 func (jobs *transcriptionJobs) save(p pendingTranscript) error {

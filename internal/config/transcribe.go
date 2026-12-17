@@ -24,11 +24,23 @@ type AudioPath struct {
 	To   string `toml:"to"`
 }
 
+// Endpoints lists the servers in discovery order, including the defaults.
+func (c TranscribeConfig) Endpoints() []string {
+	if c.URL == "" {
+		return []string{"http://127.0.0.1:8765", "http://liseur-transcribe:8765"}
+	}
+	bases := strings.Split(c.URL, ",")
+	for i, base := range bases {
+		bases[i] = strings.TrimRight(strings.TrimSpace(base), "/")
+	}
+	return bases
+}
+
 func (c TranscribeConfig) Validate() error {
-	if c.URL != "" {
-		u, err := url.Parse(c.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return errors.New("transcribe.url must be an HTTP or HTTPS base URL without credentials, query or fragment")
+	for _, base := range c.Endpoints() {
+		u, err := url.Parse(base)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.ContainsAny(base, "?#") {
+			return errors.New("each transcribe.url entry must be an HTTP or HTTPS base URL without credentials, query or fragment")
 		}
 	}
 	if c.Socket != "" && !filepath.IsAbs(c.Socket) {

@@ -28,14 +28,21 @@ func TestTranscribeAdminSettings(t *testing.T) {
 		fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"instance_id":"test","transfers":["upload"],"status":"ok","queued":3}`)
 	}))
 	defer peer.Close()
+	var calls atomic.Int32
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer down.Close()
+	urls := down.URL + "/, " + peer.URL + "/"
 	ts, cookie, path, csrf := transcribeAdminWithFile(t, transcribeAdminFile)
 	_, body := page(t, ts, cookie, "/ui/settings?section=admin&view=transcribe")
 	if !strings.Contains(body, "Test connection") {
 		t.Fatal("missing connection test")
 	}
-	form := transcribeForm(csrf, map[string]string{"enabled": "on", "url": peer.URL, "paths": "/media => /books", "action": "test"})
+	form := transcribeForm(csrf, map[string]string{"enabled": "on", "url": urls, "paths": "/media => /books", "action": "test"})
 	code, body := postForm(t, ts, cookie, "/ui/admin/transcribe", form)
-	if code != 200 || !strings.Contains(body, "3 queued") {
+	if code != 200 || calls.Load() != 1 || !strings.Contains(body, "3 queued") {
 		t.Fatalf("connection test %d: %.500s", code, body)
 	}
 	fileUnchanged(t, path, transcribeAdminFile)
@@ -45,8 +52,12 @@ func TestTranscribeAdminSettings(t *testing.T) {
 		t.Fatalf("save %d: %.500s", code, body)
 	}
 	c, err := config.Load(path)
-	if err != nil || c.Transcribe.URL != peer.URL || c.Transcribe.MappingText() != "/media => /books" {
+	if err != nil || c.Transcribe.URL != urls || c.Transcribe.MappingText() != "/media => /books" {
 		t.Fatal("wrong settings", err)
+	}
+	srv := Server{Cfg: c}
+	if !srv.transcribeEndpoint(peer.URL) || !srv.transcribeEndpoint(down.URL) || srv.transcribeEndpoint("http://unlisted") {
+		t.Fatal("restart must resume jobs only on configured servers")
 	}
 }
 

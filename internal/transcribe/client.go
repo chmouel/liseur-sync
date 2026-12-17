@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/config"
@@ -80,11 +79,7 @@ func health(ctx context.Context, base, socket string) (Health, bool) {
 }
 
 func Discover(ctx context.Context, c config.TranscribeConfig) (Server, error) {
-	bases := []string{strings.TrimRight(c.URL, "/")}
-	if c.URL == "" {
-		bases = []string{"http://127.0.0.1:8765", "http://liseur-transcribe:8765"}
-	}
-	for _, base := range bases {
+	for _, base := range c.Endpoints() {
 		h, ok := health(ctx, base, "")
 		if !ok {
 			continue

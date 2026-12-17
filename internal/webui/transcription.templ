@@ -140,10 +140,10 @@ templ adminTranscribe(prefix, csrf string, v transcribeAdminView, flash Flash) {
 					<input type="checkbox" name="enabled" checked?={ v.Config.Enabled }/>
 					Enable full-book transcription
 				</label>
-				<label>Server URL
-					<input type="url" name="url" value={ v.Config.URL } placeholder="http://192.168.1.20:8765"/>
+				<label>Server URLs
+					<input type="text" name="url" value={ v.Config.URL } placeholder="http://192.168.1.20:8765"/>
 				</label>
-				<p class="muted">Leave blank to discover localhost or the Compose service on port 8765. Use a trusted network.</p>
+				<p class="muted">Separate servers with commas. New jobs use the first available server. Leave blank to discover localhost or the Compose service on port 8765. Use a trusted network.</p>
 				<label>Unix socket
 					<input type="text" name="socket" value={ v.Config.Socket } placeholder="Automatic"/>
 				</label>

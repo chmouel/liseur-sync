@@ -1042,7 +1042,13 @@ use into the `transcribe-models` volume. In `.env`, set
 read-only. `LISEUR_TRANSCRIBE_THREADS` defaults to 2.
 
 To use another server, open **Transcription** in the admin settings.
-Save the server URL and restart Sync. Add `--scale liseur-transcribe=0` to
+Enter one URL or a comma-separated list in priority order, such as
+`http://gpu:8765, http://cpu:8765`. Save and restart Sync. Each new job
+uses the first server that passes the health check. Existing jobs stay
+on the server that accepted them, even after a restart. Keep that URL in
+the list until its jobs finish.
+
+Add `--scale liseur-transcribe=0` to
 `docker compose up` to skip the bundled service. Keep the server on a
 trusted network. It has no authentication or TLS.
 

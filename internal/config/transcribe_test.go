@@ -51,3 +51,11 @@ func TestATranscribeSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
 		}
 	}
 }
+
+func TestTranscribeRejectsInvalidFallback(t *testing.T) {
+	for _, raw := range []string{"http://first,", "http://first, ,http://last", "http://first, ftp://second", "http://first, https://user@second"} {
+		if (TranscribeConfig{URL: raw}).Validate() == nil {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+}
