@@ -159,6 +159,77 @@ func grid(page string) string {
 	return page[i:]
 }
 
+func TestLibraryTranscribedFilter(t *testing.T) {
+	f := newBooksFixture(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	local := observeStandaloneBook(t, f, "local.epub", "Local transcript", now)
+	observeStandaloneBook(t, f, "plain.epub", "Plain ebook", now)
+	seedAudiobook(t, f, local, true)
+	link, _, err := f.st.BookAudiobookByBookID(ctx, "u1", local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetBookAudiobookTranscript(ctx, "u1", true, link, []byte(`{"transcribed":true}`), now); err != nil {
+		t.Fatal(err)
+	}
+
+	// The second match is an Audiobookshelf link in another folder.
+	const folder = "folder-audio"
+	if _, err := f.st.ReconcileFolder(ctx, folder, []store.ObservedBook{{
+		RelativePath: "remote.epub", Title: "Remote transcript", SizeBytes: 10,
+		ContentSHA256: "remote-edition", MediaType: "application/epub+zip", MTime: now,
+	}}, false, now); err != nil {
+		t.Fatal(err)
+	}
+	books, err := f.st.ListCatalogBooks(ctx, "u1", folder, nil, 1)
+	if err != nil || len(books) != 1 {
+		t.Fatal(books, err)
+	}
+	remote := books[0]
+	w, err := f.st.ResolveCatalogBookWork(ctx, "u1", remote.ID,
+		store.Work{ID: "remote-work", UserID: "u1", Title: remote.Title, CreatedAt: now}, nil, nil, true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shelf := store.AudiobookLink{
+		PeerIdentity: "peer", ItemID: "remote-item", WorkID: w.WorkID, BookID: remote.ID,
+		EditionSHA: remote.ContentSHA256, State: store.AudiobookLinkActive, Mapping: []byte(`{"transcribed":true}`),
+	}
+	if err := f.st.CreateAudiobookLink(ctx, "u1", shelf); err != nil {
+		t.Fatal(err)
+	}
+	f.ui.Cfg.Audiobookshelf.Enabled = true
+	f.ui.Cfg.Audiobookshelf.Account = "alice"
+	f.ui.Audiobookshelf = transcriptShelf{link: shelf}
+
+	for _, sort := range []string{"", "&sort=read"} {
+		_, page := f.get(t, "/ui/library?filter=transcribed"+sort, f.cookie)
+		if !strings.Contains(page, ">All folders<") || !strings.Contains(page, ">Transcribed<") {
+			t.Fatal("filter and folder controls are missing")
+		}
+		for _, title := range []string{"Local transcript", "Remote transcript"} {
+			if !strings.Contains(grid(page), ">"+title+"<") {
+				t.Fatalf("sort %q: missing %s", sort, title)
+			}
+		}
+		if strings.Contains(grid(page), ">Plain ebook<") {
+			t.Fatal("plain ebook matched the filter")
+		}
+	}
+	_, page := f.get(t, "/ui/library?filter=transcribed&folder="+f.folder, f.cookie)
+	if strings.Contains(grid(page), ">Remote transcript<") || !strings.Contains(grid(page), ">Local transcript<") {
+		t.Fatal("folder did not narrow the transcript shelf")
+	}
+	if err := f.st.AssignUserFolder(ctx, "u2", folder); err != nil {
+		t.Fatal(err)
+	}
+	_, page = f.get(t, "/ui/library?filter=transcribed", f.login(t, "bob"))
+	if strings.Contains(grid(page), ">Remote transcript<") || !strings.Contains(grid(page), ">Local transcript<") {
+		t.Fatal("shared local and account-scoped transcripts were not distinguished")
+	}
+}
+
 // TestTheLandingViewIsWhatIsOnThisServer pins which chip an address
 // with no filter means. Orphan works — a reader's position for a book
 // this server holds no file for — are worth keeping and poor to open

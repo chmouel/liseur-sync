@@ -1017,10 +1017,55 @@ a.chip:hover { background: var(--primary); border-color: var(--primary); color: 
 }
 .tabs a:hover { color: var(--ink); }
 .tabs a.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--primary); }
-.shelfextras { display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; padding: .35rem 0; font-size: .82rem; }
 .browselinks { display: flex; gap: .7rem; align-items: baseline; }
 .browselinks a { color: var(--ink-dim); text-decoration: none; }
 .browselinks a:hover { color: var(--primary); text-decoration: underline; }
+.shelftabs:has(> [popover]) {
+	align-items: center; flex-direction: row; justify-content: flex-start;
+	gap: .5rem; padding-bottom: .65rem;
+}
+.shelftabs:has(> [popover]) > .shelf-trigger:not([popovertarget="shelf-browse"]),
+.shelftabs:has(> #shelf-browse[popover]) > [popovertarget="shelf-browse"] {
+	display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem;
+	padding: .35rem .7rem; font-size: .875rem;
+}
+.shelf-trigger[popovertarget="shelf-filters"] { color: var(--primary); }
+.shelf-trigger .ui-icon { width: 1.05rem; height: 1.05rem; }
+.shelfpanel[popover], #shelf-filters[popover], #shelf-browse[popover] {
+	width: min(20rem, 92vw); max-height: 80dvh; overflow-y: auto; overscroll-behavior: contain;
+	background: var(--surface); color: var(--ink); padding: .5rem;
+	border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+}
+#shelf-filters[popover]:not(:popover-open), #shelf-browse[popover]:not(:popover-open) { display: none; }
+#shelf-filters:popover-open, #shelf-browse:popover-open { display: flex; flex-flow: column nowrap; gap: .15rem; }
+#shelf-filters[popover] a, #shelf-browse[popover] a {
+	display: flex; align-items: center; padding: .45rem .7rem; min-height: 2.75rem;
+	color: var(--ink); border: 0; margin: 0; border-radius: var(--radius-sm);
+}
+#shelf-filters[popover] a:hover, #shelf-browse[popover] a:hover { background: var(--surface-2); text-decoration: none; }
+#shelf-filters[popover] a.on { color: var(--primary); background: var(--surface-2); }
+#shelf-options:popover-open {
+	display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: .75rem; padding: 1rem;
+}
+#shelf-options[popover] .sortpick { margin: 0; }
+#shelf-options[popover] select, #shelf-options[popover] .sortdir { width: 100%; min-height: 44px; }
+#shelf-options[popover] .sortdir { border: 1px solid var(--line); font-size: 1.2rem; }
+#shelf-options[popover] .viewtoggle, #shelf-options[popover] .groupseries { grid-column: 1 / -1; }
+#shelf-options[popover] button, #shelf-options[popover] .check { flex: 1; min-height: 44px; }
+#shelf-options[popover] .check { display: flex; align-items: center; }
+@media (width > 38em) {
+	#shelf-filters[popover], #shelf-browse[popover] { width: 13rem; }
+	@media not (any-pointer: coarse) {
+		#shelf-filters[popover] a, #shelf-browse[popover] a { min-height: 2rem; padding-block: .3rem; }
+	}
+	@supports (position-area: bottom span-right) {
+		:is(#shelf-filters, #shelf-options, #shelf-browse)[popover] {
+			inset: auto; margin: .35rem 0; position-area: bottom span-right;
+			max-height: min(80dvh, calc(100% - .7rem));
+			position-try-fallbacks: flip-inline, flip-block;
+		}
+	}
+}
 .groupseries { margin: 0; }
 .groupseries label.check { margin: 0; white-space: nowrap; font-size: .82rem; color: var(--ink-dim); gap: .35rem; }
 .libraryshelf { margin: 0 0 var(--gap); }
@@ -1435,14 +1480,13 @@ button.linkish:hover, button.linkish:focus-visible {
 @media (max-width: 38em) {
 	.libraryhead { margin-bottom: .65rem; gap: .5rem; }
 	.librarycontrols { flex: none; gap: 0; margin-right: -.55rem; }
-	.librarycontrols:has(#shelf-options) { flex-basis: 100%; justify-content: flex-start; gap: .4rem; margin-right: 0; }
+	.librarycontrols:has(.searchform) { flex-basis: 100%; justify-content: flex-start; gap: .4rem; margin-right: 0; }
 	.librarycontrols .searchform { flex: 1 1 100%; margin: 0 0 .2rem; }
 	.card .searchform input[type="search"] { width: 100%; }
 	.librarycontrols .upload-btn { margin-left: 0; }
 	.tabs { gap: 0 .5rem; }
 	.tabs a { white-space: nowrap; padding: .6rem 0; }
 	.shelftabs { flex-direction: column; align-items: stretch; min-width: 0; }
-	.shelfextras { gap: 0 1rem; justify-content: space-between; }
 	.browselinks { flex-wrap: wrap; }
 	.rail .browselinks, .rail .logout {
 		border-top: 1px solid var(--line); padding-top: .35rem; margin-top: .35rem;
@@ -1457,7 +1501,7 @@ button.linkish:hover, button.linkish:focus-visible {
 		padding-left: max(1rem, env(safe-area-inset-left, 0px));
 		padding-right: max(1rem, env(safe-area-inset-right, 0px));
 	}
-	.libraryhead:not(:has(#shelf-options)) { flex-wrap: nowrap; }
+	.libraryhead:not(:has(.searchform)) { flex-wrap: nowrap; }
 	.libraryhead-row { min-width: 0; align-items: center; gap: .6rem; flex-wrap: nowrap; }
 	.libraryhead h1 { flex: none; font-size: 1.6rem; }
 	.folderpick, .folderselect-wrap, .folderselect-wrap select { min-width: 0; }
@@ -1477,34 +1521,18 @@ button.linkish:hover, button.linkish:focus-visible {
 	.shelfbar > .searchform + .ui-icon {
 		display: block; position: absolute; left: .7rem; top: 13px; color: var(--muted); pointer-events: none;
 	}
-	.shelftabs:has([popover]) { flex-direction: row; align-items: center; gap: .25rem; padding: .25rem 0; }
-	.shelfextras:empty { display: none; }
-	:is(.shelftabs, .heroactions):has(> [popover]) > .shelf-trigger {
+	.heroactions:has(> [popover]) > .shelf-trigger {
 		display: inline-flex; min-width: 44px; min-height: 44px; padding: 0; background: none; border: 0;
 	}
-	.shelf-trigger[popovertarget="shelf-filters"] { color: var(--primary); }
-	.shelf-trigger .ui-icon { width: 1.1rem; height: 1.1rem; }
-	.shelfpanel[popover], .tabs[popover] {
-		width: min(20rem, 92vw); max-height: 80dvh; overflow-y: auto; overscroll-behavior: contain;
-		background: var(--surface); color: var(--ink); padding: .5rem;
-		border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
-	}
-	.shelfpanel::backdrop, .tabs::backdrop { background: rgb(0 0 0 / .25); }
-	.tabs[popover]:not(:popover-open) { display: none; }
-	.tabs:popover-open, #resume-links:popover-open { display: flex; flex-flow: column nowrap; gap: 0; }
-	.tabs[popover] a, .resume #resume-links[popover] a {
+	.shelftabs:has(> [popover]) { gap: .25rem; padding: .25rem 0; }
+	.shelftabs .shelf-trigger { padding-inline: .5rem; }
+	.shelfpanel::backdrop, #shelf-filters::backdrop { background: rgb(0 0 0 / .25); }
+	#resume-links:popover-open { display: flex; flex-flow: column nowrap; gap: 0; }
+	.resume #resume-links[popover] a {
 		display: flex; align-items: center; padding: .5rem .75rem; min-height: 44px;
-		color: var(--ink); border: 0; margin: 0; border-radius: var(--radius-sm);
+		color: var(--ink); margin: 0; border-radius: var(--radius-sm);
+		justify-content: flex-start; font-weight: 400; background: none;
 	}
-	.resume #resume-links[popover] a { justify-content: flex-start; font-weight: 400; background: none; }
-	.tabs[popover] a.on { color: var(--primary); background: var(--surface-2); }
-	#shelf-options:popover-open {
-		display: grid; grid-template-columns: 1fr 44px; gap: .75rem; padding: 1rem;
-	}
-	#shelf-options[popover] select, #shelf-options[popover] .sortdir { width: 100%; min-height: 44px; }
-	#shelf-options[popover] .sortdir { border: 1px solid var(--line); font-size: 1.2rem; }
-	#shelf-options[popover] .viewtoggle, #shelf-options[popover] .groupseries { grid-column: 1 / -1; }
-	#shelf-options[popover] button, #shelf-options[popover] .check { flex: 1; min-height: 44px; }
 	.libraryshelf .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 1rem; }
 	.hero { display: block; padding: 1rem; }
 	.hero .art { width: min(9rem, 100%); margin: 0 auto 1.25rem; }

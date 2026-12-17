@@ -23,35 +23,27 @@ import { armPull, pullIndicator } from "./pull-refresh-dom.js";
 const indicator = pullIndicator(document.getElementById("pull-indicator"));
 const account = document.body?.dataset.offlineAccount || "";
 
-// Move the forms with their controls so keyboard order follows the shelf.
-// Without popovers the server's inline controls stay usable at every width.
+// Browsers without popovers keep the inline controls. On phones the
+// search moves above the shelf and Browse joins the main navigation.
 const phone = window.matchMedia("(max-width: 38em)");
 function layoutLibrary() {
   const bar = document.querySelector(".shelfbar");
   if (!bar || !("popover" in bar)) return;
-  const options = document.getElementById("shelf-options");
-  if (options.hasAttribute("popover") === phone.matches) return;
-  const controls = document.querySelector(".librarycontrols");
   const search = document.querySelector(".searchform");
-  const extras = bar.querySelector(".shelfextras");
-  const group = document.querySelector(".groupseries");
-  const sections = document.getElementById("sections");
-  const browse = document.querySelector(".browselinks");
-
+  const browse = document.getElementById("shelf-browse");
   if (phone.matches) {
     if (search) bar.prepend(search);
-    bar.querySelector(".shelftabs").append(options);
-    if (group) options.append(group);
-    sections.querySelector("nav").after(browse);
+    browse.removeAttribute("popover");
+    document.querySelector("#sections nav").after(browse);
   } else {
-    controls.prepend(options);
-    if (search) controls.prepend(search);
-    extras.prepend(browse);
-    if (group) extras.append(group);
+    if (search) document.querySelector(".librarycontrols").prepend(search);
+    bar.querySelector(".shelftabs").append(browse);
+    browse.setAttribute("popover", "");
   }
-  document.querySelectorAll(".shelfpanel, #shelf-filters").forEach(panel => {
-    panel.toggleAttribute("popover", phone.matches);
-  });
+  for (const id of ["shelf-filters", "shelf-options"]) {
+    document.getElementById(id).setAttribute("popover", "");
+  }
+  document.getElementById("resume-links")?.toggleAttribute("popover", phone.matches);
 }
 layoutLibrary();
 phone.addEventListener("change", layoutLibrary);
@@ -171,7 +163,7 @@ async function redraw() {
     throw new Error("The shelf could not be refreshed.");
   }
   // The phone menu lives outside the region we replace.
-  document.querySelector("#sections .browselinks")?.remove();
+  document.querySelector("#sections #shelf-browse")?.remove();
   target.replaceWith(document.adoptNode(fresh));
   layoutLibrary();
   // The new markup carries the reveal sentinel and the rest of the

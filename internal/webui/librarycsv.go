@@ -60,6 +60,7 @@ func (s *Server) handleLibraryCSV(
 func (s *Server) exportShelfRows(
 	w http.ResponseWriter, r *http.Request, u *store.User,
 ) ([]LibraryRow, bool) {
+	filter := normalizeFilter(r.URL.Query().Get("filter"))
 	var folders []string
 	if folder := r.URL.Query().Get("folder"); folder != "" {
 		// FolderByID is the grant check: a folder this reader holds
@@ -70,7 +71,7 @@ func (s *Server) exportShelfRows(
 			return nil, false
 		}
 		folders = []string{folder}
-	} else {
+	} else if filter != filterTranscribed {
 		// An export with no folder in its address comes from Settings,
 		// where there is no folder picker: it means every folder this
 		// account holds, walked through ListFolders's own cursor.
@@ -90,9 +91,10 @@ func (s *Server) exportShelfRows(
 		}
 	}
 	v := LibraryView{
-		Filter: normalizeFilter(r.URL.Query().Get("filter")),
-		Sort:   normalizeSort(r.URL.Query().Get("sort")),
-		Dir:    normalizeDir(r.URL.Query().Get("dir")),
+		Filter:       filter,
+		includeShelf: s.audiobookAccess(u),
+		Sort:         normalizeSort(r.URL.Query().Get("sort")),
+		Dir:          normalizeDir(r.URL.Query().Get("dir")),
 	}
 	rows, err := s.exportRows(r, u, v, folders)
 	if err != nil {

@@ -598,12 +598,15 @@ func (s *Store) DeleteBookAudiobook(ctx context.Context, bookID string) error {
 // viewer, a grant on the audiobook's folder as well as the book's. It
 // leaves the mapping-key check to the audio routes, which a badge does
 // not need to repeat: a changed key re-aligns on the next pass.
-func playableAudiobookClause(viewerID string, singleFileOnly bool) (string, []any) {
+func playableAudiobookClause(viewerID string, singleFileOnly, transcribedOnly bool) (string, []any) {
 	clause := `EXISTS (SELECT 1 FROM book_audiobooks ba
 		JOIN catalog_audiobooks ca ON ca.id = ba.audiobook_id
 		WHERE ba.book_id = b.id AND ba.state = 'active' AND ca.status = 'active'
 		  AND ba.edition_sha = b.content_sha256
 		  AND ba.audiobook_sha = ca.content_sha256`
+	if transcribedOnly {
+		clause += ` AND (NULLIF(ba.mapping_json, '')::json -> 'transcribed')::text = 'true'`
+	}
 	if singleFileOnly {
 		clause += " AND ca.tracks_json = '[]'"
 	}
@@ -625,7 +628,7 @@ func (s *Store) PlayableAudiobookBookIDs(
 		return out, nil
 	}
 	placeholders, args := inArgs(bookIDs)
-	clause, clauseArgs := playableAudiobookClause(viewerID, singleFileOnly)
+	clause, clauseArgs := playableAudiobookClause(viewerID, singleFileOnly, false)
 	query := `SELECT b.id FROM books b
 		WHERE b.id IN (` + placeholders + `) AND b.status = 'active' AND ` + clause
 	args = append(args, clauseArgs...)

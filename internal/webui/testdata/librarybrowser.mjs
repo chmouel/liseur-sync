@@ -161,6 +161,25 @@ if (consoleErrors.length) {
 
 console.log('library refresh ok: ' + page.cards + ' card(s) redrawn');
 
+// Desktop uses the same filter and settings controls as the phone.
+check(await evalIn(`document.querySelector('[popovertarget="shelf-filters"]').offsetHeight > 0 &&
+  !document.querySelector('#shelf-filters').offsetHeight &&
+  !document.querySelector('#shelf-options').offsetHeight`),
+  'desktop should show compact controls after refresh');
+await evalIn(`document.querySelector('[popovertarget="shelf-filters"]').click()`);
+check(await evalIn(`!!document.querySelector('#shelf-filters:popover-open a[href$="filter=transcribed"]') &&
+  !!document.querySelector('#shelf-filters:popover-open [aria-current]')`),
+  'desktop filter should show Transcribed and mark the active choice');
+check(await evalIn(`document.querySelector('#shelf-filters').getBoundingClientRect().bottom <= innerHeight`),
+  'the desktop filter menu should fit or scroll within the viewport');
+await evalIn(`document.querySelector('[popovertarget="shelf-options"]').click()`);
+check(await evalIn(`!!document.querySelector('#shelf-options:popover-open #group-series-toggle')`),
+  'desktop Sort & view should contain the series preference');
+await evalIn(`document.querySelector('[popovertarget="shelf-browse"]').click()`);
+check(await evalIn(`document.querySelectorAll('#shelf-browse:popover-open a').length === 3`),
+  'desktop Browse should show all three destinations');
+await evalIn(`document.querySelector('#shelf-browse').hidePopover()`);
+
 // Wide tables can scroll within the shelf or the expanded file section.
 // If they widen the document, mobile browsers zoom out the entire page.
 await S('Emulation.setTouchEmulationEnabled', { enabled: true });

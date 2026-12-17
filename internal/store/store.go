@@ -2978,6 +2978,10 @@ type Store interface {
 	// ListCatalogBooks (ascending) or ListRecentCatalogBooks, keeping
 	// only those PlayableAudiobookBookIDs would answer for.
 	ListAudiobookCatalogBooks(ctx context.Context, viewerID, folderID string, cursor *CatalogBookCursor, limit int, ascending bool) ([]CatalogBook, error)
+	// ListTranscribedCatalogBooks pages books with saved transcripts. An
+	// empty folder means every granted folder. Audiobookshelf mappings
+	// belong to viewerID and are included only when includeShelf is true.
+	ListTranscribedCatalogBooks(ctx context.Context, viewerID, folderID string, cursor *CatalogBookCursor, limit int, ascending, includeShelf bool) ([]CatalogBook, error)
 }
 
 // AudiobookTrack is a private file snapshot in playback order. Only

@@ -55,9 +55,9 @@ func isHTMXRequest(r *http.Request) bool {
 // listBooksPage returns one page of a folder's books and the cursor for
 // the next, or "" when this is the last one. dir picks the direction:
 // sortDirAsc pages oldest first, anything else (the default) newest
-// first. audioOnly keeps the books with an audiobook to play.
+// first. The filter can restrict the catalog to audiobooks or transcripts.
 func (s *Server) listBooksPage(
-	r *http.Request, userID, folderID, dir string, audioOnly bool,
+	r *http.Request, userID, folderID, dir, filter string, includeShelf bool,
 ) ([]store.CatalogBook, string, error) {
 	after, err := decodeBooksCursor(r.URL.Query().Get("cursor"))
 	if err != nil {
@@ -70,7 +70,14 @@ func (s *Server) listBooksPage(
 	if dir == sortDirAsc {
 		list = s.St.ListCatalogBooks
 	}
-	if audioOnly {
+	switch filter {
+	case filterTranscribed:
+		list = func(
+			ctx context.Context, viewerID, folderID string, cursor *store.CatalogBookCursor, limit int,
+		) ([]store.CatalogBook, error) {
+			return s.St.ListTranscribedCatalogBooks(ctx, viewerID, folderID, cursor, limit, dir == sortDirAsc, includeShelf)
+		}
+	case filterAudio:
 		list = func(
 			ctx context.Context, viewerID, folderID string, cursor *store.CatalogBookCursor, limit int,
 		) ([]store.CatalogBook, error) {

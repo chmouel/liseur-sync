@@ -22,12 +22,15 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 	<header class="libraryhead">
 		<div class="libraryhead-row">
 			<h1>Library</h1>
-			if v.HasGrant() && len(v.Folders) > 1 {
+			if v.HasGrant() && (len(v.Folders) > 1 || v.Filter == filterTranscribed) {
 				<form class="folderpick" method="get" action={ prefix + "library" }>
 					<label class="visually-hidden" for="folder-pick">Folder</label>
 					<div class="folderselect-wrap">
 						<span class="folder-glyph" aria-hidden="true">@uiIcon("Folders")</span>
 						<select id="folder-pick" name="folder">
+							if v.Filter == filterTranscribed {
+								<option value="" selected?={ v.Selected == "" }>All folders</option>
+							}
 							for _, f := range v.Folders {
 								if f.Selected {
 									<option value={ f.ID } selected>{ f.Name }</option>
@@ -52,10 +55,6 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 			if v.Selected != "" {
 				@searchForm(prefix, SearchView{FolderID: v.Selected}, false)
 			}
-			<div id="shelf-options" class="shelfpanel">
-				@sortPicker(prefix, v)
-				@viewToggle(prefix, csrf, v.Back, v.View)
-			</div>
 			if v.CanUpload {
 				<button
 					type="button"
@@ -136,14 +135,10 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 				@uiIcon("Settings")
 				Sort &amp; view
 			</button>
-			<div class="shelfextras">
-				<nav class="browselinks" aria-label="Browse the library">
-					<span class="muted">Browse</span>
-					<a href={ prefix + "entities/series" }>Series</a>
-					<a href={ prefix + "entities/contributors" }>Contributors</a>
-					<a href={ prefix + "entities/tags" }>Tags</a>
-				</nav>
-				if v.View == viewGrid {
+			<div id="shelf-options" class="shelfpanel">
+				@sortPicker(prefix, v)
+				@viewToggle(prefix, csrf, v.Back, v.View)
+				if v.View == viewGrid && v.Filter != filterTranscribed {
 					<form class="groupseries" method="post" action={ prefix + "preferences" }>
 						<input type="hidden" name="csrf" value={ csrf }/>
 						<input type="hidden" name="back" value={ v.Back }/>
@@ -162,6 +157,15 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 					</form>
 				}
 			</div>
+			<button class="shelf-trigger" type="button" popovertarget="shelf-browse">
+				Browse
+				@uiIcon("ChevronDown")
+			</button>
+			<nav class="browselinks" id="shelf-browse" aria-label="Browse the library">
+				<a href={ prefix + "entities/series" }>Series</a>
+				<a href={ prefix + "entities/contributors" }>Contributors</a>
+				<a href={ prefix + "entities/tags" }>Tags</a>
+			</nav>
 		</div>
 	</div>
 	<section class="libraryshelf" aria-label="Books">
@@ -232,6 +236,8 @@ templ libraryEmpty(v LibraryView) {
 			@emptyState("Nothing unread", "Every book here has been opened at least once.", "", "")
 		case filterAudio:
 			@emptyState("No audiobooks yet", "Books with an audiobook appear here. Add an .m4b from a book's page, or put one beside the book in its folder.", "", "")
+		case filterTranscribed:
+			@emptyState("No transcribed audiobooks", "Books with a completed transcript appear here.", "", "")
 		case filterHere:
 			if v.CatalogUnavailable() {
 				if v.ServerHasFolders {

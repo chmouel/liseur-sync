@@ -47,7 +47,8 @@ const (
 	filterHere         = "here"
 	// filterAudio is books with an audiobook that plays against them
 	// (ADR-0057): a catalog question, answered from the catalog half.
-	filterAudio = "audio"
+	filterAudio       = "audio"
+	filterTranscribed = "transcribed"
 )
 
 // The sorts. Alphabetical is missing on purpose: the catalog is paged
@@ -208,6 +209,7 @@ type LibraryView struct {
 	// folder that the server watched none, which is issue #13. It never
 	// carries a name, a path, an id or a count.
 	ServerHasFolders bool
+	includeShelf     bool
 }
 
 // HasGrant is whether any folder is this reader's to browse. It is
@@ -239,6 +241,7 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request, a store.A
 		View:             p.View,
 		GroupSeries:      p.GroupSeries,
 		ServerHasFolders: hasFolders,
+		includeShelf:     s.audiobookAccess(u),
 		Filter:           normalizeFilter(r.URL.Query().Get("filter")),
 		Sort:             normalizeSort(r.URL.Query().Get("sort")),
 		Dir:              normalizeDir(r.URL.Query().Get("dir")),
@@ -264,7 +267,7 @@ func (s *Server) handleLibrary(w http.ResponseWriter, r *http.Request, a store.A
 			folders = append(folders, folder)
 		}
 	}
-	if selected == "" && len(folders) > 0 {
+	if selected == "" && len(folders) > 0 && v.Filter != filterTranscribed {
 		selected = folders[0].ID
 	}
 	for _, f := range folders {
@@ -444,7 +447,7 @@ func (s *Server) libraryRows(
 	byBook map[string]store.WorkSummary, loc *time.Location,
 ) ([]LibraryRow, []LibraryEntry, string, error) {
 	if v.Filter == filterReading || v.Filter == filterFinished || v.Filter == filterWantToRead ||
-		v.Filter == filterPaused || v.Filter == filterDidNotFinish || v.Sort == sortLastRead {
+		v.Filter == filterPaused || v.Filter == filterDidNotFinish || (v.Sort == sortLastRead && v.Filter != filterTranscribed) {
 		rows := s.readingRows(r, userID, v, works, links, readings, loc)
 		if !v.groupedGrid() {
 			return rows, nil, "", nil
@@ -454,9 +457,23 @@ func (s *Server) libraryRows(
 		return rows, entries, "", err
 	}
 
-	books, next, err := s.listBooksPage(r, userID, v.Selected, v.Dir, v.Filter == filterAudio)
+	byLastRead := v.Filter == filterTranscribed && v.Sort == sortLastRead
+	if byLastRead {
+		r = withCursor(r, "")
+	}
+	books, next, err := s.listBooksPage(r, userID, v.Selected, v.Dir, v.Filter, v.includeShelf)
 	if err != nil {
 		return nil, nil, "", err
+	}
+	// The catalog cursor orders by date added. For last read, collect the
+	// matching transcripts before sorting so unread books also appear.
+	for byLastRead && next != "" {
+		more, cursor, err := s.listBooksPage(withCursor(r, next), userID, v.Selected, v.Dir, v.Filter, v.includeShelf)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		books = append(books, more...)
+		next = cursor
 	}
 	bookIDs := make([]string, 0, len(books))
 	for _, b := range books {
@@ -500,6 +517,9 @@ func (s *Server) libraryRows(
 			rows = append(rows, row)
 		}
 	}
+	if byLastRead {
+		sortLibraryRowsByLastRead(rows, v.Dir)
+	}
 	var entries []LibraryEntry
 	if v.groupedGrid() {
 		entries, err = s.groupedCatalogEntries(
@@ -526,7 +546,7 @@ func (s *Server) libraryRows(
 }
 
 func (v LibraryView) groupedGrid() bool {
-	return v.View == viewGrid && v.GroupSeries
+	return v.View == viewGrid && v.GroupSeries && v.Filter != filterTranscribed
 }
 
 // readingRows answers the reading-state filters from the reading half of
@@ -560,13 +580,17 @@ func (s *Server) readingRows(
 		}
 		rows = kept
 	}
+	sortLibraryRowsByLastRead(rows, v.Dir)
+	return rows
+}
+
+func sortLibraryRowsByLastRead(rows []LibraryRow, dir string) {
 	sort.SliceStable(rows, func(i, j int) bool {
-		if v.Dir == sortDirAsc {
+		if dir == sortDirAsc {
 			return rows[i].lastActiveAt < rows[j].lastActiveAt
 		}
 		return rows[i].lastActiveAt > rows[j].lastActiveAt
 	})
-	return rows
 }
 
 // orphanRows is the works this server holds no file for. They render as
@@ -754,6 +778,8 @@ func normalizeFilter(raw string) string {
 		return filterHere
 	case filterAudio:
 		return filterAudio
+	case filterTranscribed:
+		return filterTranscribed
 	default:
 		return filterAll
 	}
@@ -837,13 +863,18 @@ func libraryChips(folder, filter, sortBy, dir string) []FilterChip {
 		{filterFinished, "Finished"},
 		{filterHere, "On this server"},
 		{filterAudio, "Audiobooks"},
+		{filterTranscribed, "Transcribed"},
 	}
 	chips := make([]FilterChip, 0, len(defs))
 	for _, d := range defs {
+		target := folder
+		if d.key == filterTranscribed && d.key != filter {
+			target = ""
+		}
 		chips = append(chips, FilterChip{
 			Key:    d.key,
 			Label:  d.label,
-			URL:    libraryURL(folder, d.key, sortBy, dir, ""),
+			URL:    libraryURL(target, d.key, sortBy, dir, ""),
 			Active: d.key == filter,
 		})
 	}

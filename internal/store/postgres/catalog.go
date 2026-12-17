@@ -207,16 +207,49 @@ func (s *Store) listCatalogBooks(
 	if _, err := s.FolderByID(ctx, viewerID, folderID); err != nil {
 		return nil, err
 	}
-	if limit <= 0 {
-		limit = 50
-	}
 	query := `SELECT ` + bookColumns + ` FROM books b
 		 WHERE b.folder_id = ? AND b.status = 'active'`
 	args := []any{folderID}
 	if playableOnly {
-		clause, clauseArgs := playableAudiobookClause(viewerID, false)
+		clause, clauseArgs := playableAudiobookClause(viewerID, false, false)
 		query += ` AND ` + clause
 		args = append(args, clauseArgs...)
+	}
+	return s.pageCatalogBooks(ctx, query, args, cursor, limit, ascending)
+}
+
+func (s *Store) ListTranscribedCatalogBooks(
+	ctx context.Context, viewerID, folderID string, cursor *store.CatalogBookCursor, limit int, ascending, includeShelf bool,
+) ([]store.CatalogBook, error) {
+	if viewerID == "" {
+		return nil, store.ErrNotFound
+	}
+	query := `SELECT ` + bookColumns + ` FROM books b
+		WHERE b.status = 'active' AND b.content_sha256 <> ''
+		  AND EXISTS (SELECT 1 FROM user_folders uf WHERE uf.folder_id = b.folder_id AND uf.user_id = ?)`
+	args := []any{viewerID}
+	if folderID != "" {
+		query += ` AND b.folder_id = ?`
+		args = append(args, folderID)
+	}
+	local, localArgs := playableAudiobookClause(viewerID, false, true)
+	query += ` AND (` + local
+	args = append(args, localArgs...)
+	if includeShelf {
+		query += ` OR EXISTS (SELECT 1 FROM audiobook_links al
+			WHERE al.book_id = b.id AND al.user_id = ? AND al.state = 'active'
+			  AND al.edition_sha = b.content_sha256
+			  AND (NULLIF(al.mapping, '')::json -> 'transcribed')::text = 'true')`
+		args = append(args, viewerID)
+	}
+	return s.pageCatalogBooks(ctx, query+`)`, args, cursor, limit, ascending)
+}
+
+func (s *Store) pageCatalogBooks(
+	ctx context.Context, query string, args []any, cursor *store.CatalogBookCursor, limit int, ascending bool,
+) ([]store.CatalogBook, error) {
+	if limit <= 0 {
+		limit = 50
 	}
 	if cursor != nil {
 		if ascending {

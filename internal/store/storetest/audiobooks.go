@@ -717,6 +717,54 @@ func testPlayableAudiobookQueries(t *testing.T, open OpenFunc) {
 			}
 		}
 	}
+	t.Run("Transcribed", func(t *testing.T) {
+		link, _, err := s.BookAudiobookByBookID(ctx, both.ID, playable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		transcript := []byte(`{"transcribed":true,"segments":[{"quote":"A passage"}]}`)
+		if err := s.SetBookAudiobookTranscript(ctx, both.ID, true, link, transcript, now); err != nil {
+			t.Fatal(err)
+		}
+		remote := books["silent.epub"].ID
+		w, err := s.ResolveCatalogBookWork(ctx, both.ID, remote, store.Work{
+			ID: "remote-work", UserID: both.ID, Title: "Remote", CreatedAt: now,
+		}, nil, nil, true, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := mkLink(w.WorkID, "remote", store.AudiobookLinkActive)
+		l.BookID, l.EditionSHA, l.Mapping = remote, "epub-silent", transcript
+		if err := s.CreateAudiobookLink(ctx, both.ID, l); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			viewer string
+			shelf  bool
+			count  int
+		}{{both.ID, true, 2}, {both.ID, false, 1}, {booksOnly.ID, true, 0}} {
+			// A one-book page must pick a match even with newer books
+			// that have no transcript.
+			var got = make(map[string]bool)
+			var cursor *store.CatalogBookCursor
+			for range 3 {
+				page, err := s.ListTranscribedCatalogBooks(ctx, tc.viewer, "", cursor, 1, false, tc.shelf)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(page) == 0 {
+					break
+				}
+				b := page[0]
+				got[b.ID] = true
+				cursor = &store.CatalogBookCursor{CreatedAt: b.CreatedAt, ID: b.ID}
+			}
+			if len(got) != tc.count || (tc.count > 0 && !got[playable]) || (tc.count == 2 && !got[remote]) {
+				t.Errorf("viewer %s, shelf %t: got %v, want %d", tc.viewer, tc.shelf, got, tc.count)
+			}
+		}
+	})
+
 	// The cursor pages past the one match.
 	listed, err := s.ListAudiobookCatalogBooks(ctx, both.ID, "f-play-books",
 		&store.CatalogBookCursor{CreatedAt: now.Add(time.Hour), ID: "zzz"}, 10, true)
