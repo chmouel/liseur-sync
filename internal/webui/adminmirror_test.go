@@ -41,7 +41,6 @@ func mirrorAdminWithFile(t *testing.T, body string) (*httptest.Server, *http.Coo
 		}
 	}
 	ts, st := testServerCfg(t, nil, func(s *Server) {
-		generousReauth(s)
 		s.ConfigPath = path
 	})
 	if err := st.SetUserAdmin(t.Context(), "u1", true); err != nil {
@@ -52,10 +51,8 @@ func mirrorAdminWithFile(t *testing.T, body string) (*httptest.Server, *http.Coo
 	return ts, cookie, path, extractCSRF(t, page)
 }
 
-// mirrorForm is a save from the page: the token, the administrator's
-// password, and whatever the form in question adds.
 func mirrorForm(csrf string) url.Values {
-	return url.Values{"csrf": {csrf}, "admin_password": {"hunter2hunter"}}
+	return url.Values{"csrf": {csrf}}
 }
 
 // addForm opens the new-entry form and returns its token, because the
@@ -312,68 +309,6 @@ func TestAPeerThatRejectsTheCredentialIsNotSaved(t *testing.T) {
 	}
 }
 
-func TestAWrongAdminPasswordWritesNothing(t *testing.T) {
-	ts, cookie, path, _ := mirrorAdminWithFile(t, singleEntryFile)
-	peer := mirrorTestServer(t, http.StatusOK)
-	csrf := addForm(t, ts, cookie)
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	form := mirrorForm(csrf)
-	form.Set("admin_password", "not-my-password")
-	form.Set("enabled", "on")
-	form.Set("name", "kobo")
-	form.Set("base_url", peer.URL)
-	form.Set("account", "alice")
-	form.Set("remote_user", "reader2")
-	form.Set("remote_password", "hunter2")
-	_, body := postForm(t, ts, cookie, "/ui/admin/mirror", form)
-	if !strings.Contains(body, "your password is wrong") {
-		t.Fatalf("a wrong password was not reported:\n%s", body)
-	}
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(before) != string(after) {
-		t.Fatalf("a wrong password still wrote the file:\n%s", after)
-	}
-}
-
-func TestAWrongAdminPasswordOnDeleteWritesNothing(t *testing.T) {
-	body := singleEntryFile + `
-[[mirrors]]
-enabled = true
-name = "kobo"
-base_url = "https://kobo.example.com/sync"
-account = "alice"
-remote_user = "reader2"
-remote_key = "0123456789abcdef0123456789abcdef"
-`
-	ts, cookie, path, _ := mirrorAdminWithFile(t, body)
-	_, page := page(t, ts, cookie, "/ui/settings?section=admin&view=mirror&mirror=kobo")
-	csrf := extractCSRF(t, page)
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	form := mirrorForm(csrf)
-	form.Set("name", "kobo")
-	form.Set("admin_password", "not-my-password")
-	_, page = postForm(t, ts, cookie, "/ui/admin/mirror/delete", form)
-	if !strings.Contains(page, "your password is wrong") {
-		t.Fatalf("a wrong password was not reported:\n%s", page)
-	}
-	after, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(before) != string(after) {
-		t.Fatalf("a wrong password still wrote the file:\n%s", after)
-	}
-}
-
 func TestAForgedMirrorSaveIsRefused(t *testing.T) {
 	ts, cookie, path, _ := mirrorAdminWithFile(t, singleEntryFile)
 	before, err := os.ReadFile(path)
@@ -426,11 +361,11 @@ remote_key = "0123456789abcdef0123456789abcdef"
 }
 
 func TestOnlyAnAdministratorSavesTheMirror(t *testing.T) {
-	ts, _ := testServerCfg(t, nil, generousReauth)
+	ts, _ := testServerCfg(t, nil, nil)
 	cookie := loginCookie(t, ts)
 	for _, path := range []string{"/ui/admin/mirror", "/ui/admin/mirror/delete"} {
 		code, _ := postForm(t, ts, cookie, path, url.Values{
-			"name": {"kobo"}, "admin_password": {"hunter2hunter"},
+			"name": {"kobo"},
 		})
 		if code != http.StatusForbidden && code != http.StatusNotFound {
 			t.Fatalf("a reader posting to %s got %d", path, code)
@@ -657,7 +592,6 @@ remote_key = "unterminated
 		t.Fatal(err)
 	}
 	ts, st := testServerCfg(t, nil, func(s *Server) {
-		generousReauth(s)
 		s.ConfigPath = path
 		s.Cfg.InsecureHTTP = true
 		s.Cfg.Mirror = config.Default().Mirror
@@ -754,7 +688,6 @@ remote_key = "unterminated
 		t.Fatal(err)
 	}
 	ts, st := testServerCfg(t, nil, func(s *Server) {
-		generousReauth(s)
 		s.ConfigPath = path
 		s.Cfg.InsecureHTTP = true
 		s.Cfg.Mirror = config.Default().Mirror

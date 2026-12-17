@@ -663,9 +663,8 @@ section to the config file. Restart the server after saving. The shell
 configuration below remains available for unattended deployments.
 
 Changing the protocol on that page clears the saved credential, because
-the two are not interchangeable. Saving or removing a mirror asks for
-your own password again, the same re-verification as any other
-administrator action, and says so in the audit log.
+the two are not interchangeable. Saving or removing a mirror uses
+the signed-in administrator’s session and records the action in the audit log.
 
 It is off unless configured, and when it is on each mirror covers
 exactly one account.

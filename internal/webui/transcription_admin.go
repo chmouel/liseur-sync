@@ -65,19 +65,13 @@ func (s *Server) handleSaveTranscribe(w http.ResponseWriter, r *http.Request, a 
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	var flash Flash
-	err := s.reauth(r, u)
-	if err == nil {
-		flash.Notice, err = s.saveTranscribe(r)
-	}
+	notice, err := s.saveTranscribe(r)
+	flash := Flash{Notice: notice}
 	logAdminAction(r, u, "transcribe.save", "transcribe", err)
 	if err != nil {
 		flash.Error = err.Error()
 	}
-	if errors.Is(err, errRateLimited) {
-		w.Header().Set("Retry-After", "60")
-		w.WriteHeader(http.StatusTooManyRequests)
-	} else if settingsRedirect(w, r, settingsAdmin, settingsAdminTranscribe, "", flash) {
+	if settingsRedirect(w, r, settingsAdmin, settingsAdminTranscribe, "", flash) {
 		return
 	}
 	s.renderSettings(w, r, a, u, settingsAdmin, settingsAdminTranscribe, "", flash, false, "", false)

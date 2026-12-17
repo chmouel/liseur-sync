@@ -445,11 +445,7 @@ var errForgedCSRF = errors.New("the form's CSRF token was refused")
 
 // handleSaveMirror creates or updates one mirror entry.
 //
-// It is the same gate as every other cross-user mutation: the per-session
-// CSRF token, the acting administrator's own password against both reauth
-// budgets, one audit line, and a connection test before anything is
-// written. What it never does is write a credential the environment owns,
-// or render one.
+// Test the connection before writing and keep environment credentials out of the file.
 func (s *Server) handleSaveMirror(
 	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
 ) {
@@ -466,11 +462,6 @@ func (s *Server) handleSaveMirror(
 			"change the LISEUR_MIRROR_* variables and restart")
 		logAdminAction(r, u, "mirror.save", original, err)
 		s.renderMirror(w, r, a, u, Flash{Error: err.Error()})
-		return
-	}
-	if err := s.reauth(r, u); err != nil {
-		logAdminAction(r, u, "mirror.save", mirrorTarget(original, r.FormValue("name")), err)
-		s.mirrorRefusal(w, r, a, u, err)
 		return
 	}
 	notice, err := s.saveMirror(r, original, legacy)
@@ -501,11 +492,6 @@ func (s *Server) handleDeleteMirror(
 		s.renderMirror(w, r, a, u, Flash{Error: err.Error()})
 		return
 	}
-	if err := s.reauth(r, u); err != nil {
-		logAdminAction(r, u, "mirror.delete", name, err)
-		s.mirrorRefusal(w, r, a, u, err)
-		return
-	}
 	err := s.removeMirror(name, legacy)
 	logAdminAction(r, u, "mirror.delete", name, err)
 	if err != nil {
@@ -523,22 +509,6 @@ func mirrorTarget(original, submitted string) string {
 		return original
 	}
 	return strings.TrimSpace(submitted)
-}
-
-// mirrorRefusal answers a failed reauth, in place rather than by
-// redirect: a redirect would erase the status the browser has to see,
-// which is the 429 the reauth budget answers with.
-func (s *Server) mirrorRefusal(
-	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User, err error,
-) {
-	if errors.Is(err, errRateLimited) {
-		w.Header().Set("Retry-After", "60")
-		w.WriteHeader(http.StatusTooManyRequests)
-		s.renderSettings(w, r, a, u, settingsAdmin, settingsAdminMirror, "",
-			Flash{Error: err.Error()}, false, "", false)
-		return
-	}
-	s.renderMirror(w, r, a, u, Flash{Error: err.Error()})
 }
 
 // renderMirror lands the browser back on the mirror page, carrying the

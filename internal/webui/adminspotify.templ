@@ -62,9 +62,6 @@ templ adminSpotifyForm(prefix string, csrf string, v spotifyAdminView) {
 			<div class="muted spotify-form-note">
 				Leave blank to use <code>{ v.DefaultCallback }</code>. Spotify requires HTTPS or a loopback IP (<code>127.0.0.1</code> / <code>[::1]</code>).
 			</div>
-			<label>Your password
-				<input name="admin_password" type="password" required autocomplete="current-password"/>
-			</label>
 			<div class="muted spotify-form-note">
 				Changes take effect immediately — no restart required.
 			</div>

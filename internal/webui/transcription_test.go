@@ -37,6 +37,9 @@ func TestTranscribeAdminSettings(t *testing.T) {
 	urls := down.URL + "/, " + peer.URL + "/"
 	ts, cookie, path, csrf := transcribeAdminWithFile(t, transcribeAdminFile)
 	_, body := page(t, ts, cookie, "/ui/settings?section=admin&view=transcribe")
+	if strings.Contains(body, `name="admin_password"`) {
+		t.Fatal("transcription settings require a second password")
+	}
 	if !strings.Contains(body, "Test connection") {
 		t.Fatal("missing connection test")
 	}
@@ -430,7 +433,6 @@ func transcribeAdminWithFile(t *testing.T, body string) (*httptest.Server, *http
 		}
 	}
 	ts, st := testServerCfg(t, nil, func(s *Server) {
-		generousReauth(s)
 		s.ConfigPath = path
 	})
 	if err := st.SetUserAdmin(t.Context(), "u1", true); err != nil {
@@ -442,7 +444,7 @@ func transcribeAdminWithFile(t *testing.T, body string) (*httptest.Server, *http
 }
 
 func transcribeForm(csrf string, fields map[string]string) map[string][]string {
-	form := map[string][]string{"csrf": {csrf}, "admin_password": {"hunter2hunter"}}
+	form := map[string][]string{"csrf": {csrf}}
 	for k, v := range fields {
 		form[k] = []string{v}
 	}

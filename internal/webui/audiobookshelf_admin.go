@@ -237,11 +237,7 @@ func audiobookshelfConnectionError(err error, key string) error {
 	return fmt.Errorf("Audiobookshelf refused the connection: %s", msg)
 }
 
-// handleSaveAudiobookshelf saves the one section. The gate is the same
-// as every other cross-user mutation: per-session CSRF token, the acting
-// administrator's own password against both reauth budgets, and one
-// audit line. It never writes a credential the environment owns, and
-// never renders one.
+// handleSaveAudiobookshelf never writes or renders a credential the environment owns.
 func (s *Server) handleSaveAudiobookshelf(
 	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
 ) {
@@ -257,11 +253,6 @@ func (s *Server) handleSaveAudiobookshelf(
 		s.renderAudiobookshelf(w, r, a, u, Flash{Error: err.Error()})
 		return
 	}
-	if err := s.reauth(r, u); err != nil {
-		logAdminAction(r, u, "audiobookshelf.save", "audiobookshelf", err)
-		s.audiobookshelfRefusal(w, r, a, u, err)
-		return
-	}
 	notice, err := s.saveAudiobookshelf(r)
 	logAdminAction(r, u, "audiobookshelf.save", "audiobookshelf", err)
 	if err != nil {
@@ -269,22 +260,6 @@ func (s *Server) handleSaveAudiobookshelf(
 		return
 	}
 	s.renderAudiobookshelf(w, r, a, u, Flash{Notice: notice})
-}
-
-// audiobookshelfRefusal answers a failed reauth in place rather than by
-// redirect: a redirect would erase the status the browser has to see,
-// which is the 429 the reauth budget answers with.
-func (s *Server) audiobookshelfRefusal(
-	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User, err error,
-) {
-	if errors.Is(err, errRateLimited) {
-		w.Header().Set("Retry-After", "60")
-		w.WriteHeader(http.StatusTooManyRequests)
-		s.renderSettings(w, r, a, u, settingsAdmin, settingsAdminAudiobookshelf, "",
-			Flash{Error: err.Error()}, false, "", false)
-		return
-	}
-	s.renderAudiobookshelf(w, r, a, u, Flash{Error: err.Error()})
 }
 
 // renderAudiobookshelf lands the browser back on the page, carrying the

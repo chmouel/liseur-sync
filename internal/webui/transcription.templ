@@ -151,9 +151,6 @@ templ adminTranscribe(prefix, csrf string, v transcribeAdminView, flash Flash) {
 					<textarea name="paths" rows="3" placeholder="/books => /audiobooks">{ v.Config.MappingText() }</textarea>
 				</label>
 				<p class="muted">Enter one Audiobookshelf folder and its location on Sync per line, separated by =&gt;. Unmapped recordings stream from Audiobookshelf.</p>
-				<label>Your password
-					<input name="admin_password" type="password" required autocomplete="current-password"/>
-				</label>
 				<div class="form-actions">
 					<button type="submit" name="action" value="test">Test connection</button>
 					<button type="submit" class="primary">Save</button>

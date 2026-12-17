@@ -199,12 +199,6 @@ templ adminMirrorEditForm(prefix string, csrf string, users []store.User, v mirr
 					<input name="local_path_prefix" value={ v.Config.LocalPathPrefix } placeholder="/srv/library"/>
 				</label>
 			}
-			<label>Your password
-				<input name="admin_password" type="password" required autocomplete="current-password"/>
-			</label>
-			<p class="muted">
-				Re-entered to save a setting that reaches another server.
-			</p>
 			<p>
 				Positions cross as percentages on KOReader sync; BookOrbit's
 				API carries the exact location in the book instead.
@@ -233,9 +227,6 @@ templ adminMirrorRemoveForm(prefix string, csrf string, v mirrorEditView) {
 			if v.Legacy {
 				<input type="hidden" name="legacy" value="1"/>
 			}
-			<label>Your password
-				<input name="admin_password" type="password" required autocomplete="current-password"/>
-			</label>
 			<button type="submit">Remove</button>
 		</form>
 	</details>

@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -113,18 +112,6 @@ func (s *Server) handleSaveSpotifyAdmin(
 		err := fmt.Errorf("%s comes from the environment; change the variable and restart",
 			strings.Join(managed, ", "))
 		logAdminAction(r, u, action, "spotify", err)
-		s.renderSpotifyAdmin(w, r, a, u, Flash{Error: err.Error()})
-		return
-	}
-	if err := s.reauth(r, u); err != nil {
-		logAdminAction(r, u, action, "spotify", err)
-		if errors.Is(err, errRateLimited) {
-			w.Header().Set("Retry-After", "60")
-			w.WriteHeader(http.StatusTooManyRequests)
-			s.renderSettings(w, r, a, u, settingsAdmin, settingsAdminSpotify, "",
-				Flash{Error: err.Error()}, false, "", false)
-			return
-		}
 		s.renderSpotifyAdmin(w, r, a, u, Flash{Error: err.Error()})
 		return
 	}

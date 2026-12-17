@@ -25,7 +25,6 @@ func TestAdminSpotifyConfigureAndLiveReload(t *testing.T) {
 	}
 
 	ts, st := testServerCfg(t, nil, func(s *Server) {
-		generousReauth(s)
 		s.ConfigPath = cfgPath
 	})
 	if err := st.SetUserAdmin(t.Context(), "u1", true); err != nil {
@@ -63,28 +62,25 @@ func TestAdminSpotifyConfigureAndLiveReload(t *testing.T) {
 	_, bobSettings := page(t, ts, bobCookie, "/ui/settings")
 	bobCSRF := extractCSRF(t, bobSettings)
 	if status, _ := postForm(t, ts, bobCookie, "/ui/admin/spotify", url.Values{
-		"csrf":           {bobCSRF},
-		"client_id":      {"cid-123"},
-		"admin_password": {"bob-secret-pw"},
+		"csrf":      {bobCSRF},
+		"client_id": {"cid-123"},
 	}); status != http.StatusForbidden {
 		t.Fatalf("non-admin save = %d, want 403", status)
 	}
 
 	// Forged CSRF refused.
 	if status, _ := postForm(t, ts, adminCookie, "/ui/admin/spotify", url.Values{
-		"csrf":           {"forged"},
-		"client_id":      {"cid-123"},
-		"admin_password": {"hunter2hunter"},
+		"csrf":      {"forged"},
+		"client_id": {"cid-123"},
 	}); status != http.StatusForbidden {
 		t.Fatalf("forged CSRF save = %d, want 403", status)
 	}
 
 	// Save Client ID with blank token_key -> auto-generates key, writes config, activates live.
 	code, body = postForm(t, ts, adminCookie, "/ui/admin/spotify", url.Values{
-		"csrf":           {csrf},
-		"client_id":      {"cid-123"},
-		"redirect_url":   {"https://books.example.com/ui/spotify/callback"},
-		"admin_password": {"hunter2hunter"},
+		"csrf":         {csrf},
+		"client_id":    {"cid-123"},
+		"redirect_url": {"https://books.example.com/ui/spotify/callback"},
 	})
 	if code != 200 || !strings.Contains(body, "encryption key generated automatically") {
 		t.Fatalf("save = %d, body missing notice", code)
@@ -108,9 +104,8 @@ func TestAdminSpotifyConfigureAndLiveReload(t *testing.T) {
 
 	// Clearing Client ID disables Spotify live.
 	code, body = postForm(t, ts, adminCookie, "/ui/admin/spotify", url.Values{
-		"csrf":           {csrf},
-		"client_id":      {""},
-		"admin_password": {"hunter2hunter"},
+		"csrf":      {csrf},
+		"client_id": {""},
 	})
 	if code != 200 || !strings.Contains(body, "Spotify disabled.") {
 		t.Fatalf("disable = %d, body missing notice", code)
