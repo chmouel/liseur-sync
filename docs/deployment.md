@@ -1043,7 +1043,8 @@ read-only. `LISEUR_TRANSCRIBE_THREADS` defaults to 2.
 To use another server, open **Transcription** in the admin settings.
 Enter one URL or a comma-separated list in priority order, such as
 `http://gpu:8765, http://cpu:8765`. Save and restart Sync. Each new job
-uses the first server that passes the health check. Existing jobs stay
+uses the first server that passes the health check. Each unreachable
+server can add up to 1.5 seconds to discovery. Existing jobs stay
 on the server that accepted them, even after a restart. Keep that URL in
 the list until its jobs finish.
 

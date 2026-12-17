@@ -58,6 +58,16 @@ func TestTranscribeAdminSettings(t *testing.T) {
 	if err != nil || c.Transcribe.URL != urls || c.Transcribe.MappingText() != "/media => /books" {
 		t.Fatal("wrong settings", err)
 	}
+	_, body = page(t, ts, cookie, "/ui/settings?section=admin&view=transcribe")
+	if !strings.Contains(body, `type="text" name="url" value="`+urls+`"`) {
+		t.Fatal("the admin form must accept and redisplay comma-separated URLs")
+	}
+	calls.Store(0)
+	c.Transcribe.URL = peer.URL + ", " + down.URL
+	selected, err := transcribe.Discover(t.Context(), c.Transcribe)
+	if err != nil || selected.URL != peer.URL || calls.Load() != 0 {
+		t.Fatalf("discovery should stop at the first healthy server: %v, %v", selected.URL, err)
+	}
 	srv := Server{Cfg: c}
 	if !srv.transcribeEndpoint(peer.URL) || !srv.transcribeEndpoint(down.URL) || srv.transcribeEndpoint("http://unlisted") {
 		t.Fatal("restart must resume jobs only on configured servers")
