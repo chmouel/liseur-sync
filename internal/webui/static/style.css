@@ -1020,51 +1020,58 @@ a.chip:hover { background: var(--primary); border-color: var(--primary); color: 
 .browselinks { display: flex; gap: .7rem; align-items: baseline; }
 .browselinks a { color: var(--ink-dim); text-decoration: none; }
 .browselinks a:hover { color: var(--primary); text-decoration: underline; }
-.shelftabs:has(> [popover]) {
-	align-items: center; flex-direction: row; justify-content: flex-start;
-	gap: .5rem; padding-bottom: .65rem;
-}
-.shelftabs:has(> [popover]) > .shelf-trigger:not([popovertarget="shelf-browse"]),
-.shelftabs:has(> #shelf-browse[popover]) > [popovertarget="shelf-browse"] {
-	display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem;
-	padding: .35rem .7rem; font-size: .875rem;
-}
-.shelf-trigger[popovertarget="shelf-filters"] { color: var(--primary); }
-.shelf-trigger .ui-icon { width: 1.05rem; height: 1.05rem; }
-.shelfpanel[popover], #shelf-filters[popover], #shelf-browse[popover] {
-	width: min(20rem, 92vw); max-height: 80dvh; overflow-y: auto; overscroll-behavior: contain;
-	background: var(--surface); color: var(--ink); padding: .5rem;
-	border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
-}
-#shelf-filters[popover]:not(:popover-open), #shelf-browse[popover]:not(:popover-open) { display: none; }
-#shelf-filters:popover-open, #shelf-browse:popover-open { display: flex; flex-flow: column nowrap; gap: .15rem; }
-#shelf-filters[popover] a, #shelf-browse[popover] a {
-	display: flex; align-items: center; padding: .45rem .7rem; min-height: 2.75rem;
-	color: var(--ink); border: 0; margin: 0; border-radius: var(--radius-sm);
-}
-#shelf-filters[popover] a:hover, #shelf-browse[popover] a:hover { background: var(--surface-2); text-decoration: none; }
-#shelf-filters[popover] a.on { color: var(--primary); background: var(--surface-2); }
-#shelf-options:popover-open {
-	display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: .75rem; padding: 1rem;
-}
-#shelf-options[popover] .sortpick { margin: 0; }
-#shelf-options[popover] select, #shelf-options[popover] .sortdir { width: 100%; min-height: 44px; }
-#shelf-options[popover] .sortdir { border: 1px solid var(--line); font-size: 1.2rem; }
-#shelf-options[popover] .viewtoggle, #shelf-options[popover] .groupseries { grid-column: 1 / -1; }
-#shelf-options[popover] button, #shelf-options[popover] .check { flex: 1; min-height: 44px; }
-#shelf-options[popover] .check { display: flex; align-items: center; }
-@media (width > 38em) {
-	#shelf-filters[popover], #shelf-browse[popover] { width: 13rem; }
-	@media not (any-pointer: coarse) {
-		#shelf-filters[popover] a, #shelf-browse[popover] a { min-height: 2rem; padding-block: .3rem; }
+@supports selector(:popover-open) {
+	.shelftabs:has(> [popover]) {
+		align-items: center; flex-direction: row; justify-content: flex-start;
+		gap: .5rem; padding-bottom: .65rem;
 	}
-	@supports (position-area: bottom span-right) {
-		:is(#shelf-filters, #shelf-options, #shelf-browse)[popover] {
-			inset: auto; margin: .35rem 0; position-area: bottom span-right;
-			max-height: min(80dvh, calc(100% - .7rem));
-			position-try-fallbacks: flip-inline, flip-block;
+	.shelftabs:has(> [popover]) > .shelf-trigger {
+		display: inline-flex; align-items: center; gap: .4rem; min-height: 2.75rem;
+		padding: .35rem .7rem; font-size: .875rem;
+	}
+	@media (max-width: 38em) {
+		.shelftabs:has(> [popover]) > .shelf-trigger[popovertarget="shelf-browse"] { display: none; }
+	}
+	.shelf-trigger[popovertarget="shelf-filters"] { color: var(--primary); }
+	.shelf-trigger .ui-icon { width: 1.05rem; height: 1.05rem; }
+	.shelfpanel[popover], #shelf-filters[popover], #shelf-browse[popover] {
+		width: min(20rem, 92vw); max-height: 80dvh; overflow-y: auto; overscroll-behavior: contain;
+		background: var(--surface); color: var(--ink); padding: .5rem;
+		border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+	}
+	#shelf-filters[popover]:not(:popover-open), #shelf-options[popover]:not(:popover-open), #shelf-browse[popover]:not(:popover-open) { display: none; }
+	#shelf-filters:popover-open, #shelf-browse:popover-open { display: flex; flex-flow: column nowrap; gap: .15rem; }
+	#shelf-filters[popover] a, #shelf-browse[popover] a {
+		display: flex; align-items: center; padding: .45rem .7rem; min-height: 2.75rem;
+		color: var(--ink); border: 0; margin: 0; border-radius: var(--radius-sm);
+	}
+	#shelf-filters[popover] a:hover, #shelf-browse[popover] a:hover { background: var(--surface-2); text-decoration: none; }
+	#shelf-filters[popover] a.on { color: var(--primary); background: var(--surface-2); }
+	#shelf-options:popover-open {
+		display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: .75rem; padding: 1rem;
+	}
+	#shelf-options[popover] .sortpick { margin: 0; }
+	#shelf-options[popover] select, #shelf-options[popover] .sortdir { width: 100%; min-height: 44px; }
+	#shelf-options[popover] .sortdir { border: 1px solid var(--line); font-size: 1.2rem; }
+	#shelf-options[popover] .viewtoggle, #shelf-options[popover] .groupseries { grid-column: 1 / -1; }
+	#shelf-options[popover] button, #shelf-options[popover] .check { flex: 1; min-height: 44px; }
+	#shelf-options[popover] .check { display: flex; align-items: center; }
+	@media (width > 38em) {
+		#shelf-filters[popover], #shelf-browse[popover] { width: 13rem; }
+		@media not (any-pointer: coarse) {
+			#shelf-filters[popover] a, #shelf-browse[popover] a { min-height: 2rem; padding-block: .3rem; }
+		}
+		@supports (position-area: bottom span-right) {
+			:is(#shelf-filters, #shelf-options, #shelf-browse)[popover] {
+				inset: auto; margin: .35rem 0; position-area: bottom span-right;
+				max-height: min(80dvh, calc(100% - .7rem));
+				position-try-fallbacks: flip-inline, flip-block;
+			}
 		}
 	}
+}
+@supports not selector(:popover-open) {
+	.shelfpanel { display: contents; }
 }
 .groupseries { margin: 0; }
 .groupseries label.check { margin: 0; white-space: nowrap; font-size: .82rem; color: var(--ink-dim); gap: .35rem; }

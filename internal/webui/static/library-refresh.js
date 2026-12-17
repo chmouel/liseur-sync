@@ -23,8 +23,9 @@ import { armPull, pullIndicator } from "./pull-refresh-dom.js";
 const indicator = pullIndicator(document.getElementById("pull-indicator"));
 const account = document.body?.dataset.offlineAccount || "";
 
-// Browsers without popovers keep the inline controls. On phones the
-// search moves above the shelf and Browse joins the main navigation.
+// On phones the search moves above the shelf and Browse joins the main
+// navigation. The shelf panels ship with popover in the markup so desktop
+// renders in its final shape without waiting for this module.
 const phone = window.matchMedia("(max-width: 38em)");
 function layoutLibrary() {
   const bar = document.querySelector(".shelfbar");
@@ -32,16 +33,15 @@ function layoutLibrary() {
   const search = document.querySelector(".searchform");
   const browse = document.getElementById("shelf-browse");
   if (phone.matches) {
-    if (search) bar.prepend(search);
+    if (search && search.parentElement !== bar) bar.prepend(search);
     browse.removeAttribute("popover");
     document.querySelector("#sections nav").after(browse);
   } else {
-    if (search) document.querySelector(".librarycontrols").prepend(search);
-    bar.querySelector(".shelftabs").append(browse);
-    browse.setAttribute("popover", "");
-  }
-  for (const id of ["shelf-filters", "shelf-options"]) {
-    document.getElementById(id).setAttribute("popover", "");
+    const controls = document.querySelector(".librarycontrols");
+    if (search && search.parentElement !== controls) controls.prepend(search);
+    const tabs = bar.querySelector(".shelftabs");
+    if (browse.parentElement !== tabs) tabs.append(browse);
+    if (!browse.hasAttribute("popover")) browse.setAttribute("popover", "");
   }
   document.getElementById("resume-links")?.toggleAttribute("popover", phone.matches);
 }

@@ -122,7 +122,7 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 				}
 				@uiIcon("ChevronDown")
 			</button>
-			<nav class="tabs" id="shelf-filters" aria-label="Filter">
+			<nav class="tabs" id="shelf-filters" aria-label="Filter" popover="">
 				for _, c := range v.Chips {
 					if c.Active {
 						<a class="on" href={ prefix + c.URL } aria-current="true">{ c.Label }</a>
@@ -135,7 +135,7 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 				@uiIcon("Settings")
 				Sort &amp; view
 			</button>
-			<div id="shelf-options" class="shelfpanel">
+			<div id="shelf-options" class="shelfpanel" popover="">
 				@sortPicker(prefix, v)
 				@viewToggle(prefix, csrf, v.Back, v.View)
 				if v.View == viewGrid && v.Filter != filterTranscribed {
@@ -161,7 +161,7 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 				Browse
 				@uiIcon("ChevronDown")
 			</button>
-			<nav class="browselinks" id="shelf-browse" aria-label="Browse the library">
+			<nav class="browselinks" id="shelf-browse" aria-label="Browse the library" popover="">
 				<a href={ prefix + "entities/series" }>Series</a>
 				<a href={ prefix + "entities/contributors" }>Contributors</a>
 				<a href={ prefix + "entities/tags" }>Tags</a>
