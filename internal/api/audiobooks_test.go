@@ -25,7 +25,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/content"
 	"github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/store"
-	"github.com/chmouel/liseur-sync/internal/store/sqlite"
+	"github.com/chmouel/liseur-sync/internal/store/sqlitetest"
 )
 
 func buildTestAudioEPUB(t *testing.T, title, author, ch1XHTML, ch2XHTML string) []byte {
@@ -177,14 +177,7 @@ func buildSliceableTestM4B(title, author string) []byte {
 
 func TestAudiobookEndpointsGrantsStreamingSTTAndSessions(t *testing.T) {
 	ctx := t.Context()
-	st, err := sqlite.Open(filepath.Join(t.TempDir(), "test.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	if err := st.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
+	st := sqlitetest.New(t)
 
 	// Set up mock Whisper STT server.
 	var sttTranscript string

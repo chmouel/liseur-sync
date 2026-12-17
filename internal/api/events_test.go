@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +17,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/live"
 	"github.com/chmouel/liseur-sync/internal/store"
-	"github.com/chmouel/liseur-sync/internal/store/sqlite"
+	"github.com/chmouel/liseur-sync/internal/store/sqlitetest"
 )
 
 // eventsFixture is a server with live notifications on. It is served
@@ -33,14 +32,7 @@ type eventsFixture struct {
 
 func newEventsFixture(t *testing.T, maxStreams int, policy EventsPolicy) *eventsFixture {
 	t.Helper()
-	st, err := sqlite.Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	if err := st.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	st := sqlitetest.New(t)
 	cfg := config.Default()
 	cfg.InsecureHTTP = true
 	hub := live.NewHub(maxStreams)

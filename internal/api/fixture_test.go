@@ -23,7 +23,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/content"
 	"github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/store"
-	"github.com/chmouel/liseur-sync/internal/store/sqlite"
+	"github.com/chmouel/liseur-sync/internal/store/sqlitetest"
 )
 
 // folderFixture is the replacement for the deleted uploadFixture. Books
@@ -54,14 +54,7 @@ type folderFixture struct {
 
 func newFolderFixture(t *testing.T) *folderFixture {
 	t.Helper()
-	st, err := sqlite.Open(filepath.Join(t.TempDir(), "t.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = st.Close() })
-	if err := st.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	st := sqlitetest.New(t)
 	cacheRoot := t.TempDir()
 	// t.TempDir creates its directory 0777&^umask (testing.go's
 	// makeTempDir), which is usually 0755 — world-readable. The cache
