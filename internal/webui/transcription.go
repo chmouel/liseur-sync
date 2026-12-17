@@ -1,7 +1,6 @@
 package webui
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -14,7 +13,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -270,19 +268,6 @@ func (s *Server) handleGenerationStatus(w http.ResponseWriter, r *http.Request, 
 	_ = generationStatus(bookPagePrefix(id), csrfFor(a), id, provider, view).Render(r.Context(), w)
 }
 
-func playbackFiles(item audiobookshelf.Item) []audiobookshelf.AudioFile {
-	var files []audiobookshelf.AudioFile
-	for _, f := range item.AudioFiles {
-		if !f.Exclude {
-			files = append(files, f)
-		}
-	}
-	slices.SortStableFunc(files, func(a, b audiobookshelf.AudioFile) int {
-		return cmp.Compare(a.Index, b.Index)
-	})
-	return files
-}
-
 func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path string) ([]transcribe.Track, error) {
 	if t.remote == nil {
 		files, err := content.RecordingFiles(t.audio)
@@ -314,7 +299,7 @@ func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path
 		}
 		return tracks, nil
 	}
-	files := playbackFiles(t.item)
+	files := t.item.PlaybackFiles()
 	m4b := len(files) == 1 && strings.EqualFold(filepath.Ext(files[0].Metadata.Path), ".m4b")
 	var paths []string
 	if !m4b {

@@ -697,7 +697,10 @@ item, duration and chapter revision. It has no remote file digest.
 Positions interpolate within a verified passage in either direction.
 Gaps carry no position. A transcript alone cannot establish completion.
 The reader highlights the mapped quote while the local recording plays
-continuously. Audiobookshelf clients keep playing the remote audio.
+continuously. Native readers can stream either recording through Sync.
+The recordings API binds every range and timing map to the current
+edition, link and recording. It retains normalized UTF-16 passage offsets
+and optional aligned word intervals. See [native playback](integrating.md#native-audiobook-playback).
 
 ## 8. Security and auth
 

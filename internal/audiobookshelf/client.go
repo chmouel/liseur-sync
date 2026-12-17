@@ -9,6 +9,7 @@ package audiobookshelf
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -512,9 +514,10 @@ func firstLine(s string) string {
 }
 
 type AudioFile struct {
-	Index    int    `json:"index,omitempty"`
-	Exclude  bool   `json:"exclude,omitempty"`
-	Ino      string `json:"ino"`
+	Duration float64 `json:"duration,omitempty"`
+	Index    int     `json:"index,omitempty"`
+	Exclude  bool    `json:"exclude,omitempty"`
+	Ino      string  `json:"ino"`
 	Metadata struct {
 		Path  string  `json:"path"`
 		Size  int64   `json:"size"`
@@ -522,8 +525,40 @@ type AudioFile struct {
 	} `json:"metadata"`
 }
 
+func (item Item) PlaybackFiles() []AudioFile {
+	var files []AudioFile
+	for _, f := range item.AudioFiles {
+		if !f.Exclude {
+			files = append(files, f)
+		}
+	}
+	slices.SortStableFunc(files, func(a, b AudioFile) int {
+		return cmp.Compare(a.Index, b.Index)
+	})
+	return files
+}
+
+// RecordingRevision binds a transcript to the ordered playable files, including their sizes and mtimes.
+func (item Item) RecordingRevision() string {
+	raw, _ := json.Marshal(item.PlaybackFiles())
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
 // StreamAudio uses the caller's transfer deadline instead of the short metadata timeout.
 func (c *Client) StreamAudio(ctx context.Context, itemID, ino string) (io.ReadCloser, error) {
+	resp, err := c.OpenAudio(ctx, itemID, ino, "")
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, fmt.Errorf("download from Audiobookshelf returned HTTP %d", resp.StatusCode)
+	}
+	return resp.Body, nil
+}
+
+// OpenAudio accepts only a file selected from the current linked item.
+func (c *Client) OpenAudio(ctx context.Context, itemID, ino, byteRange string) (*http.Response, error) {
 	if ino == "" || itemID == "" {
 		return nil, ErrNotFound
 	}
@@ -533,15 +568,14 @@ func (c *Client) StreamAudio(ctx context.Context, itemID, ino string) (io.ReadCl
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.key)
+	if byteRange != "" {
+		req.Header.Set("Range", byteRange)
+	}
 	client := *c.http
 	client.Timeout = 0
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, errors.New("audio transfer from Audiobookshelf failed")
 	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("download from Audiobookshelf returned HTTP %d", resp.StatusCode)
-	}
-	return resp.Body, nil
+	return resp, nil
 }

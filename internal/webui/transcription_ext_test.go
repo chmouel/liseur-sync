@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
+	"github.com/chmouel/liseur-sync/internal/audiomap"
 	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
@@ -36,6 +37,7 @@ func (s streamingShelf) BookView(ctx context.Context, user, book string) (*audio
 	track.Metadata.Size = 10
 	row.Item.AudioFiles = []audiobookshelf.AudioFile{track}
 	if s.tracks {
+		track.Duration = 30
 		track.Index, track.Metadata.Path = 2, "/abs/Parts/A.ogg"
 		first := track
 		first.Index, first.Ino, first.Metadata.Path = 1, "41", "/abs/Parts/Z.MP3"
@@ -194,8 +196,8 @@ func TestGenerateTranscript(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"id":%q,"state":"done"}`, jobID)
 				case "GET /jobs/" + jobID + "/result":
-					fmt.Fprintf(w, `{"format":"liseur-transcribe","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":60000,"alignment":{"passages":1}}
-{"start_ms":0,"end_ms":60000,"passages":[{"href":"OEBPS/pagetitre.xhtml","start_offset":0,"end_offset":12,"text":"A title page","start_ms":10000,"end_ms":20000,"match":1}]}
+					fmt.Fprintf(w, `{"format":"liseur-transcribe","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":60000,"chapters":[{"start_ms":0},{"start_ms":30000}],"alignment":{"passages":1}}
+{"start_ms":0,"end_ms":60000,"passages":[{"href":"OEBPS/pagetitre.xhtml","start_offset":0,"end_offset":12,"text":"A title page","words":[[2,7,11000,13000]],"start_ms":10000,"end_ms":20000,"match":1}]}
 `, link.EditionSHA, link.AudiobookSHA)
 				case "DELETE /jobs/" + jobID:
 					if source == "retry" && retry.saves.Load() != 2 {
@@ -283,7 +285,7 @@ func TestGenerateTranscript(t *testing.T) {
 				}
 				return
 			}
-			var mapping audiobookshelf.Mapping
+			var mapping audiomap.Mapping
 			if source == "local" || source == "retry" {
 				got, _, err := f.st.BookAudiobookByBookID(ctx, "u1", id)
 				if err != nil || json.Unmarshal(got.MappingJSON, &mapping) != nil {
@@ -295,7 +297,10 @@ func TestGenerateTranscript(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if !mapping.Transcribed {
+			if tracks && (len(mapping.TrackStarts) != 2 || mapping.TrackStarts[1] != 30000 || mapping.RecordingRevision == "") {
+				t.Fatal("missing split recording metadata")
+			}
+			if !mapping.Transcribed || mapping.Normalization != 1 || mapping.Segments[0].EndOffset != 12 || len(mapping.Segments[0].Words) != 1 {
 				t.Fatal("transcript not imported")
 			}
 		})

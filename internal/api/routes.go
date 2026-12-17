@@ -498,6 +498,10 @@ func (s *Server) Routes() *http.ServeMux {
 	// Linked audiobook metadata, bi-directional locator translation, and
 	// revocable path-ticket minting (ADR-0057).
 	mux.Handle("GET /v1/books/{id}/audio/info", readH(s.HandleBookAudioInfo))
+	mux.Handle("GET /v1/books/{id}/audio/recordings", readH(s.HandleRecordings))
+	mux.Handle("GET /v1/books/{id}/audio/recordings/{source}/{snapshot}/map", readH(s.HandleRecordings))
+	mux.Handle("GET /v1/books/{id}/audio/recordings/{source}/{snapshot}/tracks/{track}", readH(s.HandleRecordings))
+	mux.Handle("HEAD /v1/books/{id}/audio/recordings/{source}/{snapshot}/tracks/{track}", readH(s.HandleRecordings))
 	mux.Handle("POST /v1/books/{id}/audio/ticket", readH(s.HandleCreateBookAudioTicket))
 	mux.Handle("POST /v1/books/{id}/audio/locate", readH(s.HandleBookAudioLocate))
 	mux.Handle("GET /v1/books/{id}/audio/stream/{ticket}",

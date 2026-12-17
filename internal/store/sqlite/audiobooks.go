@@ -19,10 +19,19 @@ const audiobookLinkColumns = `peer_identity, abs_item_id, work_id, book_id, edit
        remote_updated_ms, sessions_watermark_ms, last_error, created_at, updated_at`
 
 func (s *Store) AudiobookLinks(ctx context.Context, userID, peer string) ([]store.AudiobookLink, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT `+audiobookLinkColumns+`
-		   FROM audiobook_links WHERE user_id = ? AND peer_identity = ?
-		  ORDER BY created_at, abs_item_id`, userID, peer)
+	return s.AudiobookLinksForBook(ctx, userID, peer, "")
+}
+
+func (s *Store) AudiobookLinksForBook(ctx context.Context, userID, peer, bookID string) ([]store.AudiobookLink, error) {
+	query := `SELECT ` + audiobookLinkColumns + `
+		   FROM audiobook_links WHERE user_id = ? AND peer_identity = ?`
+	args := []any{userID, peer}
+	if bookID != "" {
+		query += " AND book_id = ?"
+		args = append(args, bookID)
+	}
+	query += " ORDER BY created_at, abs_item_id"
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

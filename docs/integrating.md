@@ -1472,6 +1472,36 @@ timings disable live STT refinement.
 Changed EPUB bytes, audio bytes or chapter marks invalidate an alignment
 until a folder pass rebuilds it.
 
+### Native audiobook playback
+
+Use a `library-read` bearer token on every request under
+`/v1/books/{id}/audio/recordings`. Discovery returns `edition_sha256` and
+the recordings visible to that reader, local first. Each has a `source`,
+a recording `revision` and a `snapshot` covering the edition, timing map and
+track boundaries. Under `/{source}/{snapshot}`, request `/tracks/{track}`
+with a zero-based track index and HTTP Range, or `/map` for the cues.
+A stale snapshot returns 404. Rediscover before resuming. No URL needs a
+ticket. Audiobookshelf files are read through the configured account.
+Their revision uses file metadata rather than a digest of remote bytes.
+
+`normalization: 0` means audio only. For version 1, check the exact EPUB
+digest and resolve each quote at its UTF-16 offsets in NFC block text
+(whitespace collapsed, blocks separated by LF, hidden content and EPUB
+notes excluded). Resource hrefs are URL encoded. Word tuples give start
+and end offsets in that same resource followed by start and end times.
+All times are absolute milliseconds, end exclusive. Subtract the track
+start to seek within a track. Leave gaps unmarked. Use the passage alone
+when no verified word is present.
+
+Allow in-progress Audiobookshelf transcription jobs to finish before upgrading
+Sync. Job validation now includes track durations, so an older job can report
+that its pairing changed. For split recordings, Sync checks durations per
+file and uses the transcript's track boundaries and final end for playback.
+
+Older stored maps lack these offsets. Reimport a saved transcript for
+passage following or generate a new one for word timings. The EPUB and
+audio files do not change.
+
 ### Finding a book
 
 `GET /v1/folders/{folder}/search?q=left+hand` matches against everything

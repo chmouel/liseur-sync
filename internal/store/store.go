@@ -2915,6 +2915,9 @@ type Store interface {
 	//
 	// AudiobookLinks lists one peer's links for the account.
 	AudiobookLinks(ctx context.Context, userID, peer string) ([]AudiobookLink, error)
+	// AudiobookLinksForBook restricts the peer query to a single book so
+	// a range read never loads unrelated transcripts.
+	AudiobookLinksForBook(ctx context.Context, userID, peer, bookID string) ([]AudiobookLink, error)
 	// CreateAudiobookLink inserts a link and clears any rejection of
 	// that exact pair. ErrConflict when either the work or the item is
 	// already linked for this peer; ErrNotFound when the work is gone.

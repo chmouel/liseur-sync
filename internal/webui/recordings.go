@@ -142,7 +142,7 @@ func (s *Server) handleRecordingBrowser(w http.ResponseWriter, r *http.Request, 
 		if err != nil {
 			v.Problem = "Cannot read this folder."
 		}
-		files := playbackFiles(target.item)
+		files := target.item.PlaybackFiles()
 		m4b := len(files) == 1 && strings.EqualFold(filepath.Ext(files[0].Metadata.Path), ".m4b")
 		for _, entry := range entries {
 			name := entry.Name()

@@ -1,0 +1,209 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
+	"github.com/chmouel/liseur-sync/internal/audiomap"
+	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/epub"
+	"github.com/chmouel/liseur-sync/internal/store"
+)
+
+func recordingRequest(t *testing.T, url, token string, status int) []byte {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if strings.Contains(url, "/tracks/") {
+		req.Header.Set("Range", "bytes=1-3")
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil || res.StatusCode != status {
+		t.Fatalf("status %d, want %d: %.200s %v", res.StatusCode, status, body, err)
+	}
+	return body
+}
+
+func TestRecordingSnapshot(t *testing.T) {
+	f := newFolderFixture(t)
+	ctx := t.Context()
+	audio := buildSliceableTestM4B("Story", "Writer")
+	if err := os.WriteFile(filepath.Join(f.root, "Story.m4b"), audio, 0600); err != nil {
+		t.Fatal(err)
+	}
+	data := buildTestAudioEPUB(t, "Story", "Writer", "<html><body><p>Go.</p><p>Go.</p></body></html>", "<html><body>End.</body></html>")
+	id, sha := f.writeBook(t, "Story.epub", data)
+	link, ab, err := f.st.BookAudiobookByBookID(ctx, f.user.ID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := epub.OpenPublication(ctx, bytes.NewReader(data), int64(len(data)), epub.DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pub.Close()
+	transcript := fmt.Sprintf(`{"format":"liseur-transcribe","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":120000,"alignment":{"passages":1}}
+{"start_ms":0,"end_ms":120000,"passages":[{"href":"OEBPS/ch1.xhtml","start_offset":4,"end_offset":7,"text":"Go.","start_ms":21000,"end_ms":22000,"match":1,"words":[[4,7,21000,21700]]}]}`, sha, ab.ContentSHA256)
+	read := func(data string) (audiomap.Mapping, error) {
+		return audiomap.ReadTranscript(ctx, strings.NewReader(data), pub, sha, ab.ContentSHA256, 120)
+	}
+	if _, err := read(strings.ReplaceAll(transcript, "21700", "24000")); err == nil {
+		t.Fatal("word outside passage")
+	}
+	mapping, err := read(transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A 49 ms difference per file exceeds one second over a long recording.
+	var chapters []string
+	var durations []float64
+	for i := range 60 {
+		chapters = append(chapters, fmt.Sprintf(`{"start_ms":%d}`, i*2000))
+		durations = append(durations, 2.049)
+	}
+	split := strings.Replace(transcript, `"alignment":`, `"chapters":[`+strings.Join(chapters, ",")+`],"alignment":`, 1)
+	aligned, err := audiomap.ReadTranscript(ctx, strings.NewReader(split), pub, sha, ab.ContentSHA256, 122.94, durations...)
+	if err != nil || aligned.Duration != 120 || len(aligned.TrackStarts) != 60 || aligned.TrackStarts[59] != 118000 {
+		t.Fatal(aligned.Duration, err)
+	}
+	durations[59] += 2
+	if _, err := audiomap.ReadTranscript(ctx, strings.NewReader(split), pub, sha, ab.ContentSHA256, 124.94, durations...); err == nil {
+		t.Fatal("wrong last track accepted")
+	}
+	raw, _ := json.Marshal(mapping)
+	base := f.ts.URL + "/v1/books/" + id + "/audio/recordings"
+	snapshot := func() string {
+		_, out := get(t, base, f.token)
+		if out["edition_sha256"] != sha {
+			t.Fatal(out)
+		}
+		return base + "/local/" + out["recordings"].([]any)[0].(map[string]any)["snapshot"].(string)
+	}
+	old := snapshot()
+	recordingRequest(t, old+"/map", f.token, 404)
+	if err := f.st.SetBookAudiobookTranscript(ctx, f.user.ID, true, link, raw, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	recordingRequest(t, old+"/tracks/0", f.token, 404)
+	current := snapshot()
+	var cues []recordingCue
+	if err := json.Unmarshal(recordingRequest(t, current+"/map", f.token, 200), &cues); err != nil || len(cues) != 1 || cues[0].Start != 4 || cues[0].Words[0][3] != 21700 {
+		t.Fatal(cues, err)
+	}
+	if got := recordingRequest(t, current+"/tracks/0", f.token, 206); !bytes.Equal(got, audio[1:4]) {
+		t.Fatal(got)
+	}
+	if err := f.st.UnassignUserFolder(ctx, f.user.ID, f.folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	recordingRequest(t, current+"/map", f.token, 404)
+	recordingRequest(t, current+"/tracks/0", f.token, 404)
+}
+
+func TestRecordingMillisecondBounds(t *testing.T) {
+	m := audiomap.Mapping{
+		Resources: []audiomap.Resource{{Href: "a", End: 1}},
+		Segments:  []audiomap.Segment{{Href: "a", Quote: "a", EndOffset: 1, AudioStart: 100, AudioEnd: 100.0004}},
+	}
+	if verifiedCues(m, 100000) != nil {
+		t.Fatal("empty interval after rounding")
+	}
+	m.Segments[0].AudioEnd = 100.001
+	if verifiedCues(m, 100000) != nil || len(verifiedCues(m, 100001)) != 1 {
+		t.Fatal("recording duration is the last allowed boundary")
+	}
+}
+
+func TestShelfRecordingRangesAndIsolation(t *testing.T) {
+	f := newFolderFixture(t)
+	id, _ := f.writeBook(t, "book.epub", chapterEPUB(t))
+	var changed atomic.Bool
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Error("wrong credentials")
+		}
+		switch r.URL.Path {
+		case "/api/me":
+			fmt.Fprint(w, `{"id":"listener"}`)
+		case "/api/items/audio":
+			ino := "42"
+			if changed.Load() {
+				ino = "43"
+			}
+			fmt.Fprintf(w, `{"id":"audio","mediaType":"book","media":{"duration":60,"chapters":[{"start":0,"end":30},{"start":30,"end":60}],"metadata":{"title":"Story"},"audioFiles":[{"index":2,"ino":"2","duration":40},{"exclude":true},{"index":1,"ino":%q,"duration":20,"metadata":{"path":"/private/story.mp3"}}]}}`, ino)
+		case "/api/items/audio/file/42/download":
+			if r.Header.Get("Range") != "bytes=1-3" {
+				t.Error("lost range")
+			}
+			w.Header().Set("Content-Range", "bytes 1-3/10")
+			w.Header().Set("Content-Disposition", "attachment; filename=hidden")
+			w.WriteHeader(206)
+			fmt.Fprint(w, "abc")
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer peer.Close()
+	service := audiobookshelf.NewService(f.st, config.AudiobookshelfConfig{Enabled: true, BaseURL: peer.URL, APIKey: "fixture", Account: f.user.Name})
+	f.srv.Audiobookshelf = service
+	ctx := t.Context()
+	if err := service.Link(ctx, f.user.ID, "audio", id); err != nil {
+		t.Fatal(err)
+	}
+	row, err := service.BookView(ctx, f.user.ID, id)
+	if err != nil || row == nil {
+		t.Fatal(err)
+	}
+	link := *row.Link
+	link.State = store.AudiobookLinkActive
+	link.Mapping, err = json.Marshal(audiomap.Mapping{
+		Duration: 60, TrackStarts: []int64{0, 19970}, Normalization: 1, Transcribed: true,
+		RecordingRevision: row.Item.RecordingRevision(),
+		Resources:         []audiomap.Resource{{Href: "a.xhtml", End: 1}},
+		Segments:          []audiomap.Segment{{Href: "a.xhtml", Quote: "Go.", EndOffset: 3, AudioEnd: 1, BookEnd: 0.1}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.UpdateAudiobookLink(ctx, f.user.ID, link); err != nil {
+		t.Fatal(err)
+	}
+	base := f.ts.URL + "/v1/books/" + id + "/audio/recordings"
+	body := recordingRequest(t, base, f.token, 200)
+	var list struct{ Recordings []recording }
+	if err := json.Unmarshal(body, &list); err != nil || len(list.Recordings) != 1 || strings.Contains(string(body), "private") {
+		t.Fatalf("%s %v", body, err)
+	}
+	rec := list.Recordings[0]
+	if len(rec.Starts) != 2 || rec.Starts[1] != 19970 || len(rec.Chapters) != 2 || rec.Chapters[1] != 30000 {
+		t.Fatal(rec.Starts)
+	}
+	recordingRequest(t, base+"/audiobookshelf/"+rec.Snapshot+"/map", f.token, 200)
+	stream := base + "/audiobookshelf/" + rec.Snapshot + "/tracks/0"
+	other := f.mintToken(t, f.other.ID, store.ScopeLibraryRead)
+	recordingRequest(t, stream, other, 404)
+	if string(recordingRequest(t, stream, f.token, 206)) != "abc" {
+		t.Fatal("wrong bytes")
+	}
+	changed.Store(true)
+	recordingRequest(t, stream, f.token, 404)
+}

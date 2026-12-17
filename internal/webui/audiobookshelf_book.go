@@ -117,7 +117,7 @@ func (s *Server) bookAudiobookshelfView(ctx context.Context, u *store.User, book
 	}
 	v.Item = item
 	if item != nil && v.Generation.Enabled {
-		v.Generation.Tracks = len(playbackFiles(item.Item))
+		v.Generation.Tracks = len(item.Item.PlaybackFiles())
 	}
 	return v
 }

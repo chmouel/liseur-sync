@@ -177,8 +177,20 @@ func (s *Server) transcriptTarget(ctx context.Context, u *store.User, admin bool
 func (s *Server) importTranscript(ctx context.Context, t transcriptTarget, file io.Reader) (int, error) {
 	book, local, remote := t.book, t.local, t.remote
 	duration, digest := t.audio.DurationSeconds, t.audio.ContentSHA256
+	var tracks []float64
 	if remote != nil {
 		duration = t.item.Duration
+		for _, file := range t.item.PlaybackFiles() {
+			tracks = append(tracks, file.Duration)
+		}
+	} else if t.audio.Split() {
+		var files []store.AudiobookTrack
+		if err := json.Unmarshal(t.audio.TracksJSON, &files); err != nil {
+			return 0, err
+		}
+		for _, file := range files {
+			tracks = append(tracks, file.Duration)
+		}
 	}
 	f, size, err := content.NewFiles(s.St).OpenBook(ctx, book)
 	if err != nil {
@@ -193,9 +205,12 @@ func (s *Server) importTranscript(ctx context.Context, t transcriptTarget, file 
 		return 0, errors.New("cannot read the EPUB")
 	}
 	defer pub.Close()
-	m, err := audiomap.ReadTranscript(ctx, file, pub, book.ContentSHA256, digest, duration)
+	m, err := audiomap.ReadTranscript(ctx, file, pub, book.ContentSHA256, digest, duration, tracks...)
 	if err != nil {
 		return 0, err
+	}
+	if remote != nil {
+		m.RecordingRevision = t.item.RecordingRevision()
 	}
 	data, err := json.Marshal(m)
 	if err == nil {

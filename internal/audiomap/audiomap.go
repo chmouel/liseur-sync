@@ -46,8 +46,11 @@ type Resource struct {
 
 // Segment pairs one stretch of audio with one stretch of the book.
 type Segment struct {
-	Quote string `json:"quote,omitempty"`
-	Label string `json:"label"`
+	StartOffset int        `json:"start_offset,omitempty"`
+	EndOffset   int        `json:"end_offset,omitempty"`
+	Words       [][4]int64 `json:"words,omitempty"`
+	Quote       string     `json:"quote,omitempty"`
+	Label       string     `json:"label"`
 	// Title is the book's own name for the chapter this stretch was
 	// paired with, from its table of contents. A linear mapping pairs no
 	// chapters and has none.
@@ -63,14 +66,17 @@ type Segment struct {
 
 // Mapping is an audiobook-to-book chapter alignment.
 type Mapping struct {
-	Transcribed   bool       `json:"transcribed,omitempty"`
-	Duration      float64    `json:"duration"`
-	Segments      []Segment  `json:"segments"`
-	Resources     []Resource `json:"resources"`
-	CoversFirst   bool       `json:"covers_first,omitempty"`
-	CoversLast    bool       `json:"covers_last,omitempty"`
-	FullNarrative bool       `json:"full_narrative,omitempty"`
-	Linear        bool       `json:"linear,omitempty"`
+	Normalization     int        `json:"normalization,omitempty"`
+	RecordingRevision string     `json:"recording_revision,omitempty"`
+	TrackStarts       []int64    `json:"track_starts,omitempty"`
+	Transcribed       bool       `json:"transcribed,omitempty"`
+	Duration          float64    `json:"duration"`
+	Segments          []Segment  `json:"segments"`
+	Resources         []Resource `json:"resources"`
+	CoversFirst       bool       `json:"covers_first,omitempty"`
+	CoversLast        bool       `json:"covers_last,omitempty"`
+	FullNarrative     bool       `json:"full_narrative,omitempty"`
+	Linear            bool       `json:"linear,omitempty"`
 }
 
 // ErrNoAlignment is a book and an audiobook whose chapters could not be

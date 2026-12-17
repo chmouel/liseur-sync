@@ -3620,6 +3620,100 @@ paths:
         '409': { description: Stale positions }
         '429': { description: Spotify rate limit }
         '502': { description: Spotify unavailable }
+  /v1/books/{id}/audio/recordings:
+    get:
+      tags: [library]
+      operationId: listBookAudioRecordings
+      summary: List accessible audiobook recordings and timing snapshots
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Recordings with whole-recording millisecond boundaries
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [edition_sha256, recordings]
+                properties:
+                  edition_sha256: { type: string }
+                  recordings:
+                    type: array
+                    items:
+                      type: object
+                      required: [source, title, revision, snapshot, duration_ms, track_starts, chapter_starts, normalization]
+                      properties:
+                        source: { type: string, enum: [local, audiobookshelf] }
+                        title: { type: string }
+                        revision: { type: string }
+                        snapshot: { type: string }
+                        duration_ms: { type: integer, format: int64 }
+                        track_starts: { type: array, items: { type: integer, format: int64 } }
+                        chapter_starts: { type: array, items: { type: integer, format: int64 } }
+                        normalization: { type: integer, enum: [0, 1], description: Zero means no precise map. }
+        "404": { description: Book unavailable }
+  /v1/books/{id}/audio/recordings/{source}/{snapshot}/map:
+    get:
+      tags: [library]
+      operationId: getBookAudioMap
+      summary: Read verified EPUB passages and optional aligned words
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: source, in: path, required: true, schema: { type: string, enum: [local, audiobookshelf] } }
+        - { name: snapshot, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Ordered half-open passage intervals
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [href, quote, start_offset, end_offset, start_ms, end_ms, progression]
+                  properties:
+                    href: { type: string }
+                    quote: { type: string }
+                    start_offset: { type: integer }
+                    end_offset: { type: integer }
+                    start_ms: { type: integer, format: int64 }
+                    end_ms: { type: integer, format: int64 }
+                    progression: { type: number, description: Resource-relative fraction at passage start. }
+                    words:
+                      type: array
+                      description: Each tuple holds UTF-16 start and end offsets followed by absolute start and end milliseconds.
+                      items: { type: array, minItems: 4, maxItems: 4, items: { type: integer, format: int64 } }
+        "404": { description: Snapshot unavailable or no precise map }
+  /v1/books/{id}/audio/recordings/{source}/{snapshot}/tracks/{track}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: source, in: path, required: true, schema: { type: string, enum: [local, audiobookshelf] } }
+      - { name: snapshot, in: path, required: true, schema: { type: string } }
+      - { name: track, in: path, required: true, schema: { type: integer, minimum: 0 } }
+      - { name: Range, in: header, schema: { type: string } }
+    get:
+      tags: [library]
+      operationId: getBookAudioTrack
+      summary: Stream one authorized recording track
+      security: [{ deviceToken: [] }]
+      responses:
+        "200": { description: Complete audio file }
+        "206": { description: Requested bytes }
+        "400": { description: Invalid track }
+        "404": { description: Snapshot unavailable }
+        "416": { description: Invalid range }
+        "502": { description: Upstream audio unavailable }
+    head:
+      tags: [library]
+      operationId: headBookAudioTrack
+      summary: Inspect an authorized audio track
+      security: [{ deviceToken: [] }]
+      responses:
+        "200": { description: Audio metadata }
+        "206": { description: Range metadata }
+        "404": { description: Snapshot unavailable }
   /v1/books/{id}/audio/info:
     get:
       tags: [library]

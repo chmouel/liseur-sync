@@ -163,6 +163,16 @@ func (s *Service) MatchView(ctx context.Context, userID, itemID string, suggesti
 // or nil when no recording is linked. It fetches only the linked item instead
 // of enumerating the entire remote library.
 func (s *Service) BookView(ctx context.Context, userID, bookID string) (*ItemView, error) {
+	return s.bookView(ctx, userID, bookID, false)
+}
+
+// PlaybackItem revalidates the account and files without computing a progress
+// adjustment or decoding the transcript for each range request.
+func (s *Service) PlaybackItem(ctx context.Context, userID, bookID string) (*ItemView, error) {
+	return s.bookView(ctx, userID, bookID, true)
+}
+
+func (s *Service) bookView(ctx context.Context, userID, bookID string, playback bool) (*ItemView, error) {
 	if _, err := s.account(ctx, userID); err != nil {
 		return nil, err
 	}
@@ -171,22 +181,19 @@ func (s *Service) BookView(ctx context.Context, userID, bookID string) (*ItemVie
 		return nil, err
 	}
 	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
-	links, err := s.Store.AudiobookLinks(ctx, userID, peer)
-	if err != nil {
+	links, err := s.Store.AudiobookLinksForBook(ctx, userID, peer, bookID)
+	if err != nil || len(links) == 0 || links[0].BookID != bookID {
 		return nil, err
 	}
-	var found *store.AudiobookLink
-	for i := range links {
-		if links[i].BookID == bookID {
-			l := links[i]
-			found = &l
-			break
-		}
-	}
-	if found == nil {
-		return nil, nil
-	}
+	found := &links[0]
 	row := ItemView{Link: found}
+	if playback {
+		if found.State == store.AudiobookLinkSuspended {
+			return nil, nil
+		}
+		row.Item, err = s.Client.Item(ctx, found.ItemID)
+		return &row, err
+	}
 	if len(found.Mapping) > 0 {
 		_ = json.Unmarshal(found.Mapping, &row.Mapping)
 	}
