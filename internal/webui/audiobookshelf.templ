@@ -303,7 +303,7 @@ templ audiobookLinkDetails(prefix, csrf string, v audiobookPageView, row audiobo
 		if row.AudioMissing {
 			<p>This recording is missing from Audiobookshelf. Check that the listening account still has access.</p>
 		} else {
-			<p>The server couldn’t align these editions. It will retry on the next sync.</p>
+			<p>Sync couldn’t read the ebook or verify the recording. It will retry on the next sync.</p>
 		}
 	} else if row.Mapping.Transcribed {
 		<p>{ plural(len(row.Mapping.Segments), "synced passage") }</p>
