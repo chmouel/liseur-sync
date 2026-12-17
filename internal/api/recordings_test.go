@@ -96,7 +96,11 @@ func TestRecordingSnapshot(t *testing.T) {
 		if out["edition_sha256"] != sha {
 			t.Fatal(out)
 		}
-		return base + "/local/" + out["recordings"].([]any)[0].(map[string]any)["snapshot"].(string)
+		rec := out["recordings"].([]any)[0].(map[string]any)
+		if rec["size_bytes"] != float64(len(audio)) {
+			t.Fatal(rec)
+		}
+		return base + "/local/" + rec["snapshot"].(string)
 	}
 	old := snapshot()
 	recordingRequest(t, old+"/map", f.token, 404)
@@ -149,7 +153,7 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 			if changed.Load() {
 				ino = "43"
 			}
-			fmt.Fprintf(w, `{"id":"audio","mediaType":"book","media":{"duration":60,"chapters":[{"start":0,"end":30},{"start":30,"end":60}],"metadata":{"title":"Story"},"audioFiles":[{"index":2,"ino":"2","duration":40},{"exclude":true},{"index":1,"ino":%q,"duration":20,"metadata":{"path":"/private/story.mp3"}}]}}`, ino)
+			fmt.Fprintf(w, `{"id":"audio","mediaType":"book","media":{"duration":60,"chapters":[{"start":0,"end":30},{"start":30,"end":60}],"metadata":{"title":"Story"},"audioFiles":[{"index":2,"ino":"2","duration":40,"metadata":{"size":20}},{"exclude":true,"metadata":{"size":50}},{"index":1,"ino":%q,"duration":20,"metadata":{"path":"/private/story.mp3","size":10}}]}}`, ino)
 		case "/api/items/audio/file/42/download":
 			if r.Header.Get("Range") != "bytes=1-3" {
 				t.Error("lost range")
@@ -189,11 +193,14 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 	}
 	base := f.ts.URL + "/v1/books/" + id + "/audio/recordings"
 	body := recordingRequest(t, base, f.token, 200)
-	var list struct{ Recordings []recording }
+	var list struct{ Recordings []listedRecording }
 	if err := json.Unmarshal(body, &list); err != nil || len(list.Recordings) != 1 || strings.Contains(string(body), "private") {
 		t.Fatalf("%s %v", body, err)
 	}
 	rec := list.Recordings[0]
+	if rec.SizeBytes != 30 {
+		t.Fatal(rec.SizeBytes)
+	}
 	if len(rec.Starts) != 2 || rec.Starts[1] != 19970 || len(rec.Chapters) != 2 || rec.Chapters[1] != 30000 {
 		t.Fatal(rec.Starts)
 	}
@@ -206,4 +213,18 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 	}
 	changed.Store(true)
 	recordingRequest(t, stream, f.token, 404)
+}
+
+func TestRecordingSizeRequiresEveryTrack(t *testing.T) {
+	rec := recording{
+		Starts: []int64{0, 1000},
+		local:  []store.CatalogAudiobook{{SizeBytes: 1 << 32}, {SizeBytes: 123}},
+	}
+	if got := rec.audioSize(); got != 1<<32+123 {
+		t.Fatal(got)
+	}
+	rec.local[1].SizeBytes = 0
+	if got := rec.audioSize(); got != 0 {
+		t.Fatalf("partial total %d", got)
+	}
 }

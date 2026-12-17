@@ -35,6 +35,29 @@ type recording struct {
 	cues          []recordingCue
 }
 
+// Keep download metadata out of the recording snapshot and its cache keys.
+type listedRecording struct {
+	recording
+	SizeBytes int64 `json:"size_bytes,omitempty"`
+}
+
+func (rec *recording) audioSize() int64 {
+	var total int64
+	for i := range rec.Starts {
+		var size int64
+		if rec.remote != nil {
+			size = rec.remote[i].Metadata.Size
+		} else {
+			size = rec.local[i].SizeBytes
+		}
+		if size <= 0 || size > math.MaxInt64-total {
+			return 0
+		}
+		total += size
+	}
+	return total
+}
+
 type recordingCue struct {
 	Href        string     `json:"href"`
 	Quote       string     `json:"quote"`
@@ -183,10 +206,10 @@ func (s *Server) HandleRecordings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	source := r.PathValue("source")
 	if source == "" {
-		recordings := []*recording{}
+		recordings := []listedRecording{}
 		for _, kind := range []string{"local", "audiobookshelf"} {
 			if rec := s.recording(ctx, tok.UserID, book, kind, false); rec != nil {
-				recordings = append(recordings, rec)
+				recordings = append(recordings, listedRecording{*rec, rec.audioSize()})
 			}
 		}
 		writeJSON(w, 200, map[string]any{"edition_sha256": book.ContentSHA256, "recordings": recordings})

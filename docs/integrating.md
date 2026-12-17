@@ -1471,7 +1471,9 @@ Use a `library-read` bearer token on every request under
 `/v1/books/{id}/audio/recordings`. Discovery returns `edition_sha256` and
 the recordings visible to that reader, local first. Each has a `source`,
 a recording `revision` and a `snapshot` covering the edition, timing map and
-track boundaries. Under `/{source}/{snapshot}`, request `/tracks/{track}`
+track boundaries. When all playable track sizes are known, `size_bytes`
+gives their sum, excluding the transcript. Use it for download progress.
+Under `/{source}/{snapshot}`, request `/tracks/{track}`
 with a zero-based track index and HTTP Range, or `/map` for the cues.
 A stale snapshot returns 404. Rediscover before resuming. No URL needs a
 ticket. Audiobookshelf files are read through the configured account.

@@ -3649,6 +3649,11 @@ paths:
                         revision: { type: string }
                         snapshot: { type: string }
                         duration_ms: { type: integer, format: int64 }
+                        size_bytes:
+                          type: integer
+                          format: int64
+                          minimum: 1
+                          description: Total audio bytes excluding the transcript. Omitted if any track size is unknown.
                         track_starts: { type: array, items: { type: integer, format: int64 } }
                         chapter_starts: { type: array, items: { type: integer, format: int64 } }
                         normalization: { type: integer, enum: [0, 1], description: Zero means no precise map. }
