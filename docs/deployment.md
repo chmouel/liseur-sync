@@ -1055,7 +1055,7 @@ trusted network. It has no authentication or TLS.
 | `[transcribe]` setting | Environment variable | Default |
 |---|---|---|
 | `enabled` | `LISEUR_TRANSCRIBE_ENABLED` | `true` |
-| `url` | `LISEUR_TRANSCRIBE_URL` | localhost, then `liseur-transcribe`, on port 8765 |
+| `url` (comma-separated, in priority order) | `LISEUR_TRANSCRIBE_URL` | localhost, then `liseur-transcribe`, on port 8765 |
 | `socket` | `LISEUR_TRANSCRIBE_SOCKET` | `$XDG_RUNTIME_DIR/liseur-transcribe.sock` or `~/.local/share/liseur-transcribe.sock` |
 | `audiobookshelf_paths` | `LISEUR_TRANSCRIBE_AUDIOBOOKSHELF_PATHS` | No mappings |
 

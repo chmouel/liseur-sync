@@ -102,7 +102,16 @@ func TestTranscriptionRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := Server{Cfg: config.Default()}
-	s.Cfg.Transcribe.URL = peer.URL
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			t.Errorf("job on secondary was sent to primary: %s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"instance_id":"primary","transfers":["upload"],"status":"ok"}`)
+	}))
+	defer primary.Close()
+	s.Cfg.Transcribe.URL = primary.URL + ", " + peer.URL
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if err := s.StartTranscription(ctx, cache); err != nil {
