@@ -3,7 +3,6 @@ package audiomap
 import (
 	"encoding/json"
 	"math"
-	"strings"
 	"testing"
 )
 
@@ -96,50 +95,6 @@ func TestGenericTitle(t *testing.T) {
 	}
 }
 
-func TestMatchTranscriptDetailInXHTMLAndAmbiguityMargin(t *testing.T) {
-	doc := []byte(`<?xml version="1.0" encoding="utf-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml">
-<body>
-<p>The old lighthouse stood silent against the crashing winter waves while the keeper trimmed the brass lamp.</p>
-<p>Hours passed in quiet solitude as the storm gathered strength across the northern bay and shook the shutters.</p>
-<p>At midnight the distant foghorn sounded three times through the freezing rain and woke the sleeping harbour.</p>
-</body>
-</html>`)
-
-	_, conf, margin, before, highlight, after, ok := MatchTranscriptDetailInXHTML(doc, "while the keeper trimmed the brass lamp")
-	if !ok {
-		t.Fatalf("expected unambiguous match to succeed")
-	}
-	if conf < 0.8 || margin < 0.25 {
-		t.Fatalf("expected high confidence and margin, got confidence=%v margin=%v", conf, margin)
-	}
-	if !strings.Contains(strings.ToLower(before+highlight), "trimmed") {
-		t.Fatalf("expected context around matched transcript, got before=%q highlight=%q after=%q", before, highlight, after)
-	}
-
-	// Now test an ambiguous repeated refrain appearing identically twice in the chapter.
-	repeatedDoc := []byte(`<?xml version="1.0" encoding="utf-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml">
-<body>
-<p>Nevermore said the raven perched above the chamber door in the bleak December midnight.</p>
-<p>Many other verses follow here with distinct words about sorrow and lost Lenore in the lamplight.</p>
-<p>Nevermore said the raven perched above the chamber door in the bleak December midnight.</p>
-</body>
-</html>`)
-
-	_, ambigConf, ambigMargin, _, _, _, _ := MatchTranscriptDetailInXHTML(repeatedDoc, "nevermore said the raven perched above the chamber door")
-	if ambigMargin >= 0.15 {
-		t.Fatalf("expected repeated passage to have near-zero runner-up margin, got margin=%v (confidence=%v)", ambigMargin, ambigConf)
-	}
-
-	// Adjacent repeated passages within the padded search window must also have zero margin.
-	adjacentDoc := []byte(`<html xmlns="http://www.w3.org/1999/xhtml"><body><p>red blue green yellow red blue green yellow</p></body></html>`)
-	_, adjConf, adjMargin, _, _, _, _ := MatchTranscriptDetailInXHTML(adjacentDoc, "red blue green yellow")
-	if adjMargin >= 0.15 {
-		t.Fatalf("expected adjacent repeated passage to have zero runner-up margin, got margin=%v (confidence=%v)", adjMargin, adjConf)
-	}
-}
-
 func TestToAudioLocatorDoesNotMapUncoveredFrontMatter(t *testing.T) {
 	m := Mapping{
 		Resources: []Resource{
@@ -155,7 +110,7 @@ func TestToAudioLocatorDoesNotMapUncoveredFrontMatter(t *testing.T) {
 	}
 }
 
-func TestExtractTextContextAtFractionAndLocatorRoundTrip(t *testing.T) {
+func TestMatchLocatorTextInXHTML(t *testing.T) {
 	doc := []byte(`<?xml version="1.0" encoding="utf-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml">
 <body>
@@ -165,16 +120,16 @@ func TestExtractTextContextAtFractionAndLocatorRoundTrip(t *testing.T) {
 </body>
 </html>`)
 
-	before, highlight, after := ExtractTextContextAtFraction(doc, 0.55)
-	if highlight == "" {
-		t.Fatalf("expected non-empty highlight at fraction 0.55")
-	}
-	frac, conf, ok := MatchLocatorTextInXHTML(doc, before, highlight, after)
+	frac, conf, ok := MatchLocatorTextInXHTML(doc, "concluding the evening march beside the ",
+		"ancient stone bridge", " in the forest.")
 	if !ok || conf < 0.7 {
 		t.Fatalf("MatchLocatorTextInXHTML failed: frac=%v conf=%v ok=%v", frac, conf, ok)
 	}
-	if math.Abs(frac-0.55) > 0.12 {
-		t.Fatalf("round-trip fraction = %v, want near 0.55", frac)
+	if frac < 0.7 || frac > 1 {
+		t.Fatalf("match fraction = %v, want the end of the last paragraph", frac)
+	}
+	if _, _, ok := MatchLocatorTextInXHTML(doc, "", "nowhere near this book", ""); ok {
+		t.Fatal("expected an absent passage not to match")
 	}
 }
 

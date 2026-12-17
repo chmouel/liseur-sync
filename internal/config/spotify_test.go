@@ -70,3 +70,20 @@ func TestApplySpotifyEnvironment(t *testing.T) {
 		t.Fatalf("Validate: %v", err)
 	}
 }
+
+// TestASpotifySaveAcceptsAnyRetiredSpeechToTextKey: an opaque retired table
+// is no business of a Spotify save, whatever keys it holds (ADR-0075).
+func TestASpotifySaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
+	path := writeMirrorConfig(t, "[speech_to_text]\ntimeout = \"30s\"\nlanes = 4\n\n[content]\ncache_dir = \"covers\"\n")
+	if err := UpdateSpotify(path, func(s *SpotifyConfig) error {
+		s.RedirectURL = "https://books.example.com/ui/spotify/callback"
+		return nil
+	}); err != nil {
+		t.Fatalf("the save was refused: %v", err)
+	}
+	for _, kept := range []string{"[speech_to_text]", `timeout = "30s"`, "lanes = 4"} {
+		if got := readFile(t, path); !strings.Contains(got, kept) {
+			t.Fatalf("the save lost %q:\n%s", kept, got)
+		}
+	}
+}

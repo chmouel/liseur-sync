@@ -36,3 +36,18 @@ func TestTranscribeSettings(t *testing.T) {
 		t.Fatal(string(data), err)
 	}
 }
+
+// TestATranscribeSaveAcceptsAnyRetiredSpeechToTextKey: an opaque retired
+// table is no business of a transcription save, whatever keys it holds
+// (ADR-0075).
+func TestATranscribeSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
+	path := writeMirrorConfig(t, "[speech_to_text]\ntimeout = \"30s\"\nlanes = 4\n\n[content]\ncache_dir = \"covers\"\n")
+	if err := SaveTranscribe(path, TranscribeConfig{Enabled: true, URL: "http://localhost:8765"}); err != nil {
+		t.Fatalf("the save was refused: %v", err)
+	}
+	for _, kept := range []string{"[speech_to_text]", `timeout = "30s"`, "lanes = 4"} {
+		if got := readFile(t, path); !strings.Contains(got, kept) {
+			t.Fatalf("the save lost %q:\n%s", kept, got)
+		}
+	}
+}

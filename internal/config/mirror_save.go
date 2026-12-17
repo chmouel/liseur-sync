@@ -90,7 +90,7 @@ func ReadMirrors(path string) (MirrorFile, error) {
 	if err != nil {
 		return out, safeConfigParseError("the configuration file does not parse", err)
 	}
-	out.HasLegacy = tableDefined(meta, "mirror")
+	out.HasLegacy = keyDefined(meta, "mirror")
 	for i := range out.List {
 		applyMirrorDefaults(&out.List[i])
 	}
@@ -243,7 +243,7 @@ func verifyMirrorRewrite(before, rendered string, want MirrorFile, compareRest b
 	if err != nil {
 		return safeConfigParseError("rewritten config would not parse", err)
 	}
-	got.HasLegacy = tableDefined(meta, "mirror")
+	got.HasLegacy = keyDefined(meta, "mirror")
 	for i := range got.List {
 		applyMirrorDefaults(&got.List[i])
 	}
@@ -262,7 +262,7 @@ func verifyMirrorRewrite(before, rendered string, want MirrorFile, compareRest b
 	if err != nil {
 		return safeConfigParseError("rewritten config would not parse", err)
 	}
-	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
+	if undecoded := undecodedUnknown(meta); len(undecoded) > 0 {
 		keys := make([]string, 0, len(undecoded))
 		for _, key := range undecoded {
 			keys = append(keys, key.String())
@@ -301,7 +301,7 @@ func validateRenderedMirrors(rendered string) error {
 	if err != nil {
 		return safeConfigParseError("rewritten config would not parse", err)
 	}
-	c.mirrorDefined = tableDefined(meta, "mirror")
+	c.mirrorDefined = keyDefined(meta, "mirror")
 	// The whole environment, not just the mirror variables: what an HTTP
 	// peer address is held against (LISEUR_INSECURE_HTTP) is part of it.
 	c.applyEnv()

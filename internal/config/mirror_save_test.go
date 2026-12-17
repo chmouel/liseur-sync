@@ -758,3 +758,17 @@ func TestReadMirrorsDoesNotEchoAParseErrorLiteral(t *testing.T) {
 		})
 	}
 }
+
+// TestAMirrorSaveAcceptsAnyRetiredSpeechToTextKey: an opaque retired table
+// is no business of a mirror save, whatever keys it holds (ADR-0075).
+func TestAMirrorSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
+	path := writeMirrorConfig(t, "[speech_to_text]\ntimeout = \"30s\"\nlanes = 4\n\n[content]\ncache_dir = \"covers\"\n")
+	if err := UpdateMirrors(path, setLegacy(workingEntry("orbit"))); err != nil {
+		t.Fatalf("the save was refused: %v", err)
+	}
+	for _, kept := range []string{"[speech_to_text]", `timeout = "30s"`, "lanes = 4"} {
+		if got := readFile(t, path); !strings.Contains(got, kept) {
+			t.Fatalf("the save lost %q:\n%s", kept, got)
+		}
+	}
+}

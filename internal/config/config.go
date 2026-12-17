@@ -194,10 +194,10 @@ type Config struct {
 	Audiobookshelf AudiobookshelfConfig `toml:"audiobookshelf"`
 
 	Transcribe TranscribeConfig `toml:"transcribe"`
-	// SpeechToText is the transcription service both audiobook paths use
-	// to pin a listening position to a sentence: native folder audiobooks
-	// and Audiobookshelf alike, so it belongs to neither.
-	SpeechToText SpeechToTextConfig `toml:"speech_to_text"`
+	// RetiredSpeechToText only absorbs a [speech_to_text] table a
+	// deployment still carries. Live speech-to-text was removed
+	// (ADR-0075) and nothing reads these values.
+	RetiredSpeechToText RetiredSpeechToTextConfig `toml:"speech_to_text"`
 
 	// MCP is the assistant endpoint (ADR-0069): a read-only Model
 	// Context Protocol server at /mcp behind a built-in OAuth
@@ -281,28 +281,13 @@ type MCPConfig struct {
 // MCPResource is the protected resource identifier tokens are bound to.
 func (c Config) MCPResource() string { return c.MCP.PublicURL + "/mcp" }
 
-// SpeechToTextConfig is an OpenAI-compatible transcription endpoint. A
-// configured one receives short slices of a reader's audiobook.
-type SpeechToTextConfig struct {
-	// Enabled is on by default: Active still needs a usable endpoint.
-	Enabled bool `toml:"enabled"`
-	// URL is the API root, e.g. https://api.groq.com/openai/v1 or
-	// http://127.0.0.1:8000/v1. Left empty it is the Groq default, which
-	// stays off until APIKey is set.
-	URL string `toml:"url"`
-	// APIKey is an optional Bearer token for URL. Prefer LISEUR_STT_API_KEY.
-	APIKey string `toml:"api_key"`
-	Model  string `toml:"model"`
-}
-
-// Active reports whether transcription can be attempted. The default
-// Groq endpoint refuses anonymous calls, so it needs a key to count.
-func (s SpeechToTextConfig) Active() bool {
-	if !s.Enabled || s.URL == "" {
-		return false
-	}
-	return !strings.Contains(s.URL, "api.groq.com") || s.APIKey != ""
-}
+// RetiredSpeechToTextConfig is decoded and ignored. A file carrying the
+// [speech_to_text] table must still start: refusing would stop a working
+// deployment over a section nothing reads (ADR-0075). It is a map so the
+// whole table is absorbed whatever keys it holds — a key this server
+// never knew must not turn a stale section into an unknown-key error at
+// startup or in a save.
+type RetiredSpeechToTextConfig map[string]any
 
 // AudiobookshelfConfig is the one Audiobookshelf server whose listening
 // follows one account's reading, and back. Like the mirror's, the
@@ -320,6 +305,12 @@ type AudiobookshelfConfig struct {
 	// APIKey is an Audiobookshelf API key for the listening account.
 	// Prefer LISEUR_ABS_API_KEY.
 	APIKey string `toml:"api_key"`
+	// RetiredSTTURL, RetiredSTTAPIKey and RetiredSTTModel are the
+	// speech-to-text settings that used to live here. They are decoded
+	// and ignored, and a save writes them back untouched (ADR-0075).
+	RetiredSTTURL    string `toml:"stt_url"`
+	RetiredSTTAPIKey string `toml:"stt_api_key"`
+	RetiredSTTModel  string `toml:"stt_model"`
 	// PollInterval is how often the server is asked; it has no push.
 	PollInterval Duration `toml:"poll_interval"`
 	// Timeout bounds one request.
@@ -695,9 +686,6 @@ func Default() Config {
 	c.Audiobookshelf.SessionOverlap = Duration(10 * time.Minute)
 	c.Audiobookshelf.ActiveDays = 30
 	c.Transcribe.Enabled = true
-	c.SpeechToText.Enabled = true
-	c.SpeechToText.URL = defaultSTTURL
-	c.SpeechToText.Model = defaultSTTModel
 	c.MCP.AccessTokenTTL = Duration(time.Hour)
 	c.MCP.RefreshTokenTTL = Duration(30 * 24 * time.Hour)
 	c.MCP.TextBytesPerCall = 16 << 10
@@ -722,7 +710,6 @@ func Default() Config {
 // LISEUR_ABS_ENABLED, LISEUR_ABS_BASE_URL, LISEUR_ABS_ACCOUNT,
 // LISEUR_ABS_API_KEY, LISEUR_ABS_POLL_INTERVAL, LISEUR_ABS_TIMEOUT,
 // LISEUR_ABS_SESSION_OVERLAP, LISEUR_ABS_ACTIVE_DAYS,
-// LISEUR_STT_ENABLED, LISEUR_STT_URL, LISEUR_STT_API_KEY, LISEUR_STT_MODEL,
 // LISEUR_MCP_ENABLED, LISEUR_MCP_PUBLIC_URL.
 //
 // The mirror's credential is an environment variable on purpose: it
@@ -751,8 +738,6 @@ func (c *Config) applyEnv() {
 	if paths, ok := os.LookupEnv("LISEUR_TRANSCRIBE_AUDIOBOOKSHELF_PATHS"); ok {
 		c.Transcribe.SetMappings(paths)
 	}
-	c.ApplySpeechToTextEnvironment()
-
 	c.ApplySpotifyEnvironment()
 }
 
@@ -955,9 +940,6 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.Transcribe.Validate(); err != nil {
-		return err
-	}
-	if err := c.validateSpeechToText(); err != nil {
 		return err
 	}
 	return c.validateSpotify()
@@ -1268,24 +1250,6 @@ func (c *Config) validateAudiobookshelf() error {
 	}
 	if a.Timeout.Duration() < time.Second {
 		return fmt.Errorf("audiobookshelf.timeout must be at least 1s")
-	}
-	return nil
-}
-
-const (
-	defaultSTTURL   = "https://api.groq.com/openai/v1"
-	defaultSTTModel = "whisper-large-v3-turbo"
-)
-
-func (c *Config) validateSpeechToText() error {
-	s := &c.SpeechToText
-	*s = normalizedSpeechToText(*s)
-	u, err := url.Parse(s.URL)
-	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return fmt.Errorf("speech_to_text.url must be an absolute http or https URL")
-	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("speech_to_text.url must not contain credentials, query string or fragment")
 	}
 	return nil
 }

@@ -86,7 +86,7 @@ func SaveTranscribe(path string, want TranscribeConfig) error {
 	got := Default()
 	meta, err := toml.Decode(body, &got)
 	before.Transcribe = want
-	if err != nil || len(meta.Undecoded()) > 0 || !reflect.DeepEqual(before, got) {
+	if err != nil || len(undecodedUnknown(meta)) > 0 || !reflect.DeepEqual(before, got) {
 		return errors.New("could not safely rewrite transcription settings")
 	}
 	return writeConfigAtomically(target, []byte(body))

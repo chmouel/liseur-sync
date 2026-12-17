@@ -122,7 +122,7 @@ function player({ wakeLock } = {}) {
     "audioToggleBtn", "audioBar", "audioPlayBtn",
     "audioBackBtn", "audioFwdBtn", "audioChapterLabel", "audioCurrentLabel",
     "audioDurationLabel", "audioSeekInput", "audioRateSelect", "audioFollowBtn",
-    "audioFromPageBtn", "audioToAudioBtn", "audioCloseBtn", "audioSTTStatus", "audioHighlightBtn",
+    "audioFromPageBtn", "audioToAudioBtn", "audioCloseBtn", "audioHighlightBtn",
   ]) context[name] = new Element();
   const run = script => runInContext(script, context);
   run(source.slice(source.indexOf("function locatorFor(location)"), source.indexOf("// withAnchor describes")));
@@ -258,40 +258,14 @@ test("listening with followAudio disabled still records mapped playback position
     },
   });
 
-  // Pausing while followAudio is disabled refines and records the audio locator without moving the page.
-  p.context.api = async (url) => {
-    if (url.endsWith("/audio/locate")) {
-      return {
-        ok: true,
-        json: async () => ({
-          progression: 0.355,
-          locator: {
-            href: "chapter.xhtml",
-            type: "application/xhtml+xml",
-            text: { highlight: "spoken words" },
-            locations: { progression: 0.355, totalProgression: 0.355 },
-          },
-        }),
-      };
-    }
-    throw new Error("unexpected url " + url);
-  };
+  // Pausing neither moves the page nor asks the server where it is: the
+  // mapped locator from the timeline is what is flushed, and it is the one
+  // already recorded, so the push it schedules carries the same position.
   p.audio.paused = true;
   await p.audio.emit("pause");
   await flush();
   assert.equal(p.navigations.length, 0);
   assert.equal(p.scheduledPushes, 2);
-  assert.deepEqual(JSON.parse(p.run("JSON.stringify(pendingPositionLocator())")), {
-    href: "chapter.xhtml",
-    type: "application/xhtml+xml",
-    title: "Book",
-    text: { highlight: "spoken words" },
-    locations: {
-      fragments: [],
-      progression: 0.355,
-      totalProgression: 0.355,
-    },
-  });
   assert.equal(p.run("locatorMatchesCurrentPosition(pendingPositionLocator())"), true);
 
   // A subsequent manual page turn clears the audio locator so pushPosition records the rendered page.
@@ -309,6 +283,47 @@ test("listening with followAudio disabled still records mapped playback position
   });
 });
 
+test("a pause below the timeline's save threshold still flushes the mapped position", async () => {
+  const p = player();
+  p.run("setFollowAudio(false)");
+  p.audio.paused = false;
+  await tick(p, 200);
+  // 201s of a 1000s recording is 0.001 of the book, under the 0.003 a
+  // timeupdate needs before it saves anything.
+  await tick(p, 201);
+  assert.equal(p.run("audioLastSyncedProg"), 0.2);
+  p.audio.paused = true;
+  await p.audio.emit("pause");
+  await flush();
+  assert.equal(p.run("audioLastSyncedProg"), 0.201);
+  const locator = JSON.parse(p.run("JSON.stringify(pendingPositionLocator())"));
+  assert.equal(locator.href, "chapter.xhtml");
+  assert.equal(locator.locations.progression, 0.201, "the chapter position is flushed too");
+  assert.equal(locator.locations.totalProgression, 0.201);
+});
+
+test("jumping to the audio while paused navigates with the highlight off", async () => {
+  const p = player();
+  narrated(p);
+  p.run("setAudioHighlight(false)");
+  await p.context.audioToAudioBtn.emit("click");
+  await flush();
+  assert.equal(p.navigations.length, 1);
+  assert.equal(p.navigations[0].href, "chapter.xhtml");
+  assert.equal(p.navigations[0].locations.progression, 0.2);
+});
+
+test("jumping to the audio while paused reaches a chapter that is not on screen", async () => {
+  const p = player();
+  narrated(p);
+  p.context.view.spokenDocument = () => null;
+  await p.context.audioToAudioBtn.emit("click");
+  await flush();
+  assert.equal(p.navigations.length, 1);
+  assert.equal(p.navigations[0].href, "chapter.xhtml");
+  assert.equal(p.navigations[0].locations.progression, 0.2);
+});
+
 test("an expired reading credential cannot install a delayed stream ticket", async () => {
   const p = player();
   const held = deferred();
@@ -318,447 +333,6 @@ test("an expired reading credential cannot install a delayed stream ticket", asy
   held.resolve({ ok: true, json: async () => ({ stream_url: "/audio" }) });
   assert.equal(await mint, false);
   assert.equal(p.audio.src, "");
-});
-
-test("live Whisper refinement runs periodically while following audio and compensates for elapsed playback", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  const locateCalls = [];
-  const held = deferred();
-  p.context.api = async (url, opts) => {
-    if (url.endsWith("/audio/locate")) {
-      locateCalls.push(JSON.parse(opts.body));
-      return held.promise;
-    }
-    throw new Error("unexpected url " + url);
-  };
-
-  p.audio.paused = false;
-  p.audio.currentTime = 200;
-  p.clock.now = 5000;
-  await p.audio.emit("play");
-  await p.audio.emit("playing");
-  await flush();
-  assert.equal(locateCalls.length, 1);
-  assert.deepEqual(locateCalls[0], { audio_time: 200, refine_stt: true });
-
-  // While the first request is in flight, timeupdate must not launch a duplicate request.
-  p.audio.currentTime = 203;
-  p.clock.now = 7000;
-  await p.audio.emit("timeupdate");
-  await flush();
-  assert.equal(locateCalls.length, 1);
-  assert.equal(p.navigations.at(-1).locations.progression, 0.203);
-
-  // Resolve the STT response 3s later; the progression is adjusted by the 3s chapter delta (+0.003).
-  held.resolve({
-    ok: true,
-    json: async () => ({
-      stt_matched: true,
-      progression: 0.25,
-      locator: {
-        href: "chapter.xhtml",
-        type: "application/xhtml+xml",
-        text: { before: 'whispered, "', highlight: "Don't stop, John", after: '," and hurried' },
-        locations: { progression: 0.25, totalProgression: 0.25 },
-      },
-    }),
-  });
-  await flush();
-  const lastNav = p.navigations.at(-1);
-  assert.equal(lastNav.href, "chapter.xhtml");
-  assert.equal(lastNav.text.highlight, "Don't stop, John");
-  assert.ok(Math.abs(lastNav.locations.progression - 0.253) < 1e-9);
-  assert.ok(Math.abs(lastNav.locations.totalProgression - 0.253) < 1e-9);
-
-  for (const time of [204, 205, 210, 218, 229, 230]) {
-    p.audio.currentTime = time;
-    p.clock.now = 7000 + (time - 203) * 1000;
-    await p.audio.emit("timeupdate");
-    await flush();
-    const progression = 0.253 + (time - 203) / 1000;
-    assert.ok(Math.abs(p.navigations.at(-1).locations.progression - progression) < 1e-9);
-    assert.ok(Math.abs(p.run("liveAudioFraction()") - progression) < 1e-9);
-    assert.equal(locateCalls.length, 1);
-  }
-
-  p.context.api = async (url, opts) => {
-    if (url.endsWith("/audio/locate")) {
-      locateCalls.push(JSON.parse(opts.body));
-      return {
-        ok: true,
-        json: async () => ({
-          stt_matched: true,
-          progression: 0.27,
-          locator: {
-            href: "chapter.xhtml",
-            type: "application/xhtml+xml",
-            text: { highlight: "next spoken phrase" },
-            locations: { progression: 0.27, totalProgression: 0.27 },
-          },
-        }),
-      };
-    }
-    throw new Error("unexpected url " + url);
-  };
-  p.audio.currentTime = 231;
-  p.clock.now = 35000;
-  await p.audio.emit("timeupdate");
-  await flush();
-  assert.equal(locateCalls.length, 2);
-  assert.deepEqual(locateCalls[1], { audio_time: 231, refine_stt: true });
-  assert.equal(p.run("audioSTTAnchor.progression"), 0.27);
-  p.audio.currentTime = 232;
-  p.clock.now = 36000;
-  await p.audio.emit("timeupdate");
-  await flush();
-  assert.ok(Math.abs(p.navigations.at(-1).locations.progression - 0.271) < 1e-9);
-});
-
-for (const result of ["HTTP failure", "network failure", "no match"]) {
-  test(`mapped following continues during repeated live STT requests with ${result}`, async () => {
-    const p = player();
-    p.run("audioInfo.stt_enabled = true;");
-    const requests = [];
-    p.context.api = () => {
-      const held = deferred();
-      requests.push(held);
-      return held.promise;
-    };
-    p.audio.paused = false;
-    await p.audio.emit("play");
-    await p.audio.emit("playing");
-    await flush();
-    assert.equal(requests.length, 1);
-
-    for (let round = 0; round < 3; round++) {
-      p.audio.currentTime = 230 + round * 31;
-      p.clock.now = 30000 + round * 31000;
-      await p.audio.emit("timeupdate");
-      await flush();
-      assert.equal(requests.length, round + 1);
-      assert.equal(p.navigations.at(-1).locations.progression, p.audio.currentTime / 1000);
-      requests[round].resolve(result === "HTTP failure" ? { ok: false } : {
-        ok: true,
-        json: async () => {
-          if (result === "network failure") throw Error("connection lost");
-          return { stt_matched: false, progression: 0.9, locator: { href: "chapter.xhtml" } };
-        },
-      });
-      await flush();
-      assert.equal(p.run("sttAbort"), null);
-      p.audio.currentTime++;
-      p.clock.now += 1000;
-      await p.audio.emit("timeupdate");
-      await flush();
-      assert.equal(requests.length, round + 2);
-      assert.equal(p.navigations.at(-1).locations.progression, p.audio.currentTime / 1000);
-    }
-    requests.at(-1).resolve({ ok: false });
-    await flush();
-  });
-}
-
-const sttResponse = progression => ({
-  ok: true,
-  json: async () => ({
-    stt_matched: true,
-    progression,
-    locator: { href: "chapter.xhtml", locations: { progression, totalProgression: progression } },
-  }),
-});
-
-test("speech matching status shows pending, matched and timed dismissal without announcing periodic work", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  p.audio.paused = false;
-  const held = deferred();
-  p.context.api = () => held.promise;
-  const request = p.run("refineAudioSTT(200, { allowPlaying: true })");
-  assert.equal(p.context.audioSTTStatus.textContent, "Matching speech…");
-  assert.equal(p.context.audioSTTStatus.attributes.get("aria-live"), "off");
-  held.resolve(sttResponse(0.25));
-  assert.equal(await request, true);
-  assert.equal(p.context.audioSTTStatus.textContent, "Speech matched");
-  const dismiss = [...p.timers.values()].find(timer => timer.ms === 4000);
-  assert.ok(dismiss);
-  dismiss.fn();
-  assert.equal(p.context.audioSTTStatus.textContent, "");
-});
-
-test("an explicit locate during playback politely reports speech matching", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  p.audio.paused = false;
-  const held = deferred();
-  p.context.api = () => held.promise;
-  await p.context.audioToAudioBtn.emit("click");
-  assert.equal(p.context.audioSTTStatus.textContent, "Matching speech…");
-  assert.equal(p.context.audioSTTStatus.attributes.get("aria-live"), "polite");
-  held.resolve(sttResponse(0.25));
-  await flush();
-  assert.equal(p.context.audioSTTStatus.textContent, "Speech matched");
-});
-
-test("paused speech matching politely reports a genuine match", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  const held = deferred();
-  p.context.api = () => held.promise;
-  const request = p.run("refineAudioPauseSTT(200)");
-  assert.equal(p.context.audioSTTStatus.textContent, "Matching speech…");
-  assert.equal(p.context.audioSTTStatus.attributes.get("aria-live"), "polite");
-  held.resolve(sttResponse(0.25));
-  await request;
-  assert.equal(p.context.audioSTTStatus.textContent, "Speech matched");
-});
-
-for (const failure of ["HTTP", "network", "no match"]) {
-  test(`speech matching status reports estimated position after ${failure}`, async () => {
-    const p = player();
-    p.run("audioInfo.stt_enabled = true;");
-    p.audio.paused = false;
-    p.context.api = async () => {
-      if (failure === "network") throw new Error("offline");
-      if (failure === "HTTP") return { ok: false };
-      return { ok: true, json: async () => ({ stt_matched: false }) };
-    };
-    await p.run("refineAudioSTT(200, { allowPlaying: true })");
-    assert.equal(p.context.audioSTTStatus.textContent, "Using estimated position");
-    assert.equal(p.timers.size, 0);
-  });
-}
-
-test("a paused coarse locate does not claim a speech match", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  p.context.api = async () => ({
-    ok: true,
-    json: async () => ({ stt_matched: false, progression: 0.2,
-      locator: { href: "chapter.xhtml", locations: { progression: 0.2 } } }),
-  });
-  assert.equal(await p.run("refineAudioPauseSTT(200)"), true);
-  assert.equal(p.context.audioSTTStatus.textContent, "Using estimated position");
-});
-
-for (const cancel of ["seek", "close", "follow off", "credential expiry"]) {
-  test(`speech status is cleared on ${cancel} and ignores the late response`, async () => {
-    const p = player();
-    p.run("audioInfo.stt_enabled = true;");
-    p.audio.paused = false;
-    const held = deferred();
-    p.context.api = () => held.promise;
-    const request = p.run("refineAudioSTT(200, { allowPlaying: true })");
-    if (cancel === "seek") await p.audio.emit("seeking");
-    if (cancel === "close") await p.context.audioCloseBtn.emit("click");
-    if (cancel === "follow off") p.run("setFollowAudio(false)");
-    if (cancel === "credential expiry") p.run("ready = false; abortAudioSTT()");
-    assert.equal(p.context.audioSTTStatus.textContent, "");
-    held.resolve(sttResponse(0.25));
-    await request;
-    assert.equal(p.context.audioSTTStatus.textContent, "");
-    assert.equal(p.timers.size, 0);
-  });
-}
-
-test("stale completion and an old dismissal cannot overwrite newer speech matching", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  const held = deferred();
-  p.context.api = () => held.promise;
-  const old = p.run("refineAudioPauseSTT(200)");
-  p.context.api = async () => sttResponse(0.25);
-  await p.run("refineAudioPauseSTT(200)");
-  const dismiss = [...p.timers.values()].find(timer => timer.ms === 4000);
-  const latest = deferred();
-  p.context.api = () => latest.promise;
-  const next = p.run("refineAudioPauseSTT(200)");
-  dismiss.fn();
-  held.resolve({ ok: false });
-  await old;
-  assert.equal(p.context.audioSTTStatus.textContent, "Matching speech…");
-  latest.resolve(sttResponse(0.26));
-  await next;
-  assert.equal(p.context.audioSTTStatus.textContent, "Speech matched");
-  const latestDismiss = [...p.timers.values()].find(timer => timer.ms === 4000);
-  p.run("abortAudioSTT()");
-  latestDismiss.fn();
-  assert.equal(p.context.audioSTTStatus.textContent, "");
-  assert.equal(p.timers.size, 0);
-});
-
-test("obsolete credentials and expired playback targets never report a speech match", async () => {
-  for (const obsolete of ["credentials", "chapter", "navigation"]) {
-    const p = player();
-    p.run("audioInfo.stt_enabled = true;");
-    p.audio.paused = false;
-    const held = deferred();
-    p.context.api = () => held.promise;
-    const request = p.run("refineAudioSTT(200, { allowPlaying: true })");
-    if (obsolete === "credentials") p.context.auth.responseCurrent = () => false;
-    if (obsolete === "chapter") p.audio.currentTime = 900;
-    if (obsolete === "navigation") {
-      p.context.view.resolveNavigation = async () => { p.run("noteNavigation()"); return {}; };
-    }
-    held.resolve(sttResponse(0.25));
-    await request;
-    assert.equal(p.context.audioSTTStatus.textContent, "");
-    assert.equal(p.timers.size, 0);
-  }
-});
-
-test("a locate without STT configured shows no speech matching status", async () => {
-  const p = player();
-  p.context.api = async () => sttResponse(0.25);
-  await p.run("refineAudioPauseSTT(200)");
-  assert.equal(p.context.audioSTTStatus.textContent, "");
-  assert.equal(p.timers.size, 0);
-});
-
-for (const elapsedSeconds of [1, 20, 29.999, 30, 40]) {
-  test(`buffering recovery retains the live STT correction after ${elapsedSeconds}s`, async () => {
-    const p = player();
-    p.run("audioInfo.stt_enabled = true;");
-    p.audio.paused = false;
-    let requests = 0;
-    const refresh = deferred();
-    p.context.api = async () => ++requests === 1 ? sttResponse(0.25) : refresh.promise;
-    await p.audio.emit("play");
-    await p.audio.emit("playing");
-    await flush();
-    assert.equal(requests, 1);
-    assert.equal(p.navigations.at(-1).locations.progression, 0.25);
-
-    p.audio.currentTime += elapsedSeconds;
-    p.clock.now = elapsedSeconds * 1000;
-    await p.audio.emit("waiting");
-    await p.audio.emit("playing");
-    await p.audio.emit("timeupdate");
-    await flush();
-    assert.equal(requests, elapsedSeconds < 30 ? 1 : 2);
-    const expected = 0.25 + elapsedSeconds / 1000;
-    assert.ok(Math.abs(p.navigations.at(-1).locations.progression - expected) < 1e-9);
-    assert.ok(Math.abs(p.run("liveAudioFraction()") - expected) < 1e-9);
-
-    refresh.resolve({ ok: false });
-    await flush();
-    p.audio.currentTime++;
-    await p.audio.emit("timeupdate");
-    await flush();
-    assert.ok(Math.abs(p.navigations.at(-1).locations.progression - expected - 0.001) < 1e-9);
-    assert.ok(Math.abs(p.run("liveAudioFraction()") - expected - 0.001) < 1e-9);
-  });
-}
-
-test("buffering recovery without a correction keeps the short cooldown", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  p.audio.paused = false;
-  let requests = 0;
-  p.context.api = async () => {
-    requests++;
-    return { ok: true, json: async () => ({ stt_matched: false }) };
-  };
-  await p.audio.emit("play");
-  for (const [now, expected] of [[0, 1], [3499, 1], [3500, 2]]) {
-    p.clock.now = now;
-    await p.audio.emit("waiting");
-    await p.audio.emit("playing");
-    await flush();
-    assert.equal(requests, expected);
-  }
-});
-
-for (const boundary of ["segment", "resource"]) {
-  test(`buffering recovery refreshes a correction after leaving its ${boundary}`, async () => {
-    const p = player();
-    p.run("audioInfo.stt_enabled = true;");
-    if (boundary === "segment") {
-      p.run(`audioInfo.mapping.segments = [
-        { a0: 0, a1: 210, b0: 0, b1: 0.21, href: "chapter.xhtml" },
-        { a0: 210, a1: 1000, b0: 0.21, b1: 1, href: "chapter.xhtml" }
-      ];`);
-    } else {
-      p.run(`audioInfo.mapping.resources = [
-        { href: "chapter.xhtml", start: 0, end: 0.21 },
-        { href: "next.xhtml", start: 0.21, end: 1 }
-      ];`);
-    }
-    p.audio.paused = false;
-    let requests = 0;
-    p.context.api = async () => {
-      requests++;
-      return requests === 1 ? sttResponse(0.2) : { ok: false };
-    };
-    await p.audio.emit("play");
-    await p.audio.emit("playing");
-    await flush();
-    assert.ok(p.run("audioSTTAnchor"));
-
-    p.audio.currentTime = 211;
-    p.clock.now = 11000;
-    await p.audio.emit("waiting");
-    await p.audio.emit("playing");
-    await flush();
-    assert.equal(requests, 2);
-    assert.equal(p.run("audioSTTAnchor"), null);
-  });
-}
-
-test("live STT corrections are replaced by a newer refinement and cleared by seeking", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  p.audio.paused = false;
-  p.context.api = async () => sttResponse(0.25);
-  assert.equal(await p.run("refineAudioSTT(200, { allowPlaying: true })"), true);
-  p.audio.currentTime = 205;
-  p.clock.now = 5000;
-  p.context.api = async () => sttResponse(0.3);
-  assert.equal(await p.run("refineAudioSTT(205, { allowPlaying: true })"), true);
-  p.audio.currentTime = 206;
-  await p.audio.emit("timeupdate");
-  await flush();
-  assert.ok(Math.abs(p.navigations.at(-1).locations.progression - 0.301) < 1e-9);
-
-  p.audio.currentTime = 400;
-  await p.audio.emit("seeking");
-  await p.audio.emit("timeupdate");
-  await flush();
-  assert.equal(p.navigations.at(-1).locations.progression, 0.4);
-});
-
-test("rapid forward skips retry speech matching after the short cooldown at the final playhead", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  p.audio.paused = false;
-  const requests = [];
-  p.context.api = async (_, options) => {
-    requests.push(JSON.parse(options.body).audio_time);
-    return requests.length === 1 ? sttResponse(0.25) : { ok: false };
-  };
-  await p.audio.emit("play");
-  await p.audio.emit("playing");
-  await flush();
-  for (const time of [1000, 2000]) {
-    p.clock.now = time;
-    await p.context.audioFwdBtn.emit("click");
-    p.audio.seeking = true;
-    await p.audio.emit("seeking");
-    p.audio.seeking = false;
-    await p.audio.emit("seeked");
-    await p.audio.emit("playing");
-    await p.audio.emit("timeupdate");
-    await flush();
-  }
-  assert.deepEqual(requests, [200], "the seek burst respects the short request cooldown");
-  p.clock.now = 3500;
-  await p.audio.emit("timeupdate");
-  await flush();
-  assert.deepEqual(requests, [200, 260], "the final seek does not wait for the 30-second periodic refresh");
-  p.clock.now = 7000;
-  await p.audio.emit("timeupdate");
-  await flush();
-  assert.equal(requests.length, 2, "a failed match resumes the ordinary refresh interval");
 });
 
 test("rapid forward skips catch up after an obsolete page turn finishes, even while paused", async () => {
@@ -787,79 +361,6 @@ test("rapid forward skips catch up after an obsolete page turn finishes, even wh
   const offset = narrationModule.offsetOfFraction(index, 0.29);
   assert.equal(p.navigations.length, 2);
   assert.equal(p.navigations.at(-1).locations.progression, offset / index.text.length);
-});
-
-test("live STT corrections expire when playback leaves the mapped chapter", async () => {
-  const p = player();
-  p.run(`audioInfo.stt_enabled = true;
-    audioInfo.mapping.segments = [
-      { a0: 0, a1: 300, b0: 0, b1: 0.3, href: "chapter.xhtml" },
-      { a0: 300, a1: 1000, b0: 0.3, b1: 1, href: "next.xhtml" }
-    ];
-    audioInfo.mapping.resources = [
-      { href: "chapter.xhtml", start: 0, end: 0.3 },
-      { href: "next.xhtml", start: 0.3, end: 1 }
-    ];`);
-  p.audio.paused = false;
-  p.context.api = async () => sttResponse(0.25);
-  await p.run("refineAudioSTT(200, { allowPlaying: true })");
-  p.audio.currentTime = 290;
-  p.clock.now = 5000;
-  const held = deferred();
-  p.context.api = () => held.promise;
-  const refinement = p.run("refineAudioSTT(290, { allowPlaying: true })");
-  p.audio.currentTime = 301;
-  await p.audio.emit("timeupdate");
-  await flush();
-  assert.equal(p.navigations.at(-1).href, "next.xhtml");
-  assert.ok(Math.abs(p.navigations.at(-1).locations.totalProgression - 0.301) < 1e-9);
-  assert.equal(p.run("audioSTTAnchor"), null);
-  held.resolve(sttResponse(0.29));
-  assert.equal(await refinement, false);
-  assert.equal(p.run("audioSTTAnchor"), null);
-  assert.equal(p.navigations.at(-1).href, "next.xhtml");
-});
-
-test("manual navigation cancels a live STT result while its target is resolving", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  p.audio.paused = false;
-  p.context.api = async () => sttResponse(0.25);
-  const held = deferred();
-  p.context.view.resolveNavigation = () => held.promise;
-  const refinement = p.run("refineAudioSTT(200, { allowPlaying: true })");
-  await flush();
-  assert.ok(p.run("audioSTTAnchor"));
-  p.run("noteNavigation();");
-  held.resolve({ href: "chapter.xhtml" });
-  assert.equal(await refinement, false);
-  assert.equal(p.navigations.length, 0);
-  assert.equal(p.scheduledPushes, 0);
-  assert.equal(p.run("audioSTTAnchor"), null);
-});
-
-test("a live STT result survives overlap with an ordinary mapped navigation", async () => {
-  const p = player();
-  p.run("audioInfo.stt_enabled = true;");
-  p.audio.paused = false;
-  const response = deferred();
-  p.context.api = () => response.promise;
-  const refinement = p.run("refineAudioSTT(200, { allowPlaying: true })");
-  const navigation = deferred();
-  p.context.view.resolveNavigation = () => navigation.promise;
-  p.audio.currentTime = 201;
-  await p.audio.emit("timeupdate");
-  await flush();
-  assert.equal(p.run("audioNavInProgress"), 1);
-  response.resolve(sttResponse(0.25));
-  assert.equal(await refinement, true);
-  navigation.resolve({ href: "chapter.xhtml", locations: { progression: 0.201 } });
-  await flush();
-  p.context.view.resolveNavigation = async target => target;
-  p.audio.currentTime = 202;
-  await p.audio.emit("timeupdate");
-  await flush();
-  assert.ok(Math.abs(p.navigations.at(-1).locations.progression - 0.252) < 1e-9);
 });
 
 test("following audio turns pages on fine chapter progression deltas even in multi-hour books", async () => {
@@ -988,35 +489,6 @@ test("a chapter not on screen is reached by progression first", async () => {
   assert.equal(spoken.length, 0);
   assert.equal(p.navigations.length, 1);
   assert.equal(p.navigations[0].locations.progression, 0.52);
-});
-
-test("a speech match moves the highlight to the quoted words", async () => {
-  const p = player();
-  const { spoken } = narrated(p);
-  p.run("audioInfo.stt_enabled = true");
-  p.context.api = async () => ({
-    ok: true,
-    json: async () => ({
-      stt_matched: true,
-      progression: 0.8,
-      locator: {
-        href: "chapter.xhtml",
-        text: { before: "spoken here. Sentence ", highlight: "number 7 is", after: " spoken here. Sentence" },
-        locations: { progression: 0.8 },
-      },
-    }),
-  });
-  p.audio.paused = false;
-  p.audio.currentTime = 150;
-  assert.equal(await p.run("refineAudioSTT(150, { allowPlaying: true })"), true);
-  assert.equal(spoken.at(-1), "Sentence number 7 is spoken here.");
-  assert.equal(p.navigations.length, 0, "the quoted sentence is on the page");
-  await tick(p, 210);
-  assert.equal(spoken.at(-1), "Sentence number 8 is spoken here.", "the clock runs on from the match");
-  await p.audio.emit("seeking");
-  p.audio.seeking = false;
-  await tick(p, 150);
-  assert.equal(spoken.at(-1), "Sentence number 1 is spoken here.", "a seek forgets the match");
 });
 
 test("a tap on the reader seek bar commits on pointerup without a change event", async () => {

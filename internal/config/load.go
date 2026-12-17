@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"reflect"
 	"sort"
@@ -21,85 +22,102 @@ import (
 // the only outcome that cannot be missed.
 func Load(path string) (Config, error) {
 	c := Default()
+	meta := toml.MetaData{}
 	if path != "" {
 		if _, err := os.Stat(path); err == nil {
-			meta, err := toml.DecodeFile(path, &c)
+			decoded, err := toml.DecodeFile(path, &c)
 			if err != nil {
 				return c, err
 			}
-			if err := unknownKeyError(path, meta.Undecoded()); err != nil {
+			meta = decoded
+			if err := unknownKeyError(path, undecodedUnknown(meta)); err != nil {
 				return c, err
 			}
 			// The single entry only exists when the file says so. Its
 			// default name would otherwise look like a peer nobody
 			// configured, and would refuse a list entry the same name.
-			c.mirrorDefined = tableDefined(meta, "mirror")
+			c.mirrorDefined = keyDefined(meta, "mirror")
 		} else if !os.IsNotExist(err) {
 			return c, err
 		}
 	}
-	if err := legacySTTEnvError(); err != nil {
-		return c, err
-	}
+	warnRetiredSpeechToText(meta)
 	c.applyEnv()
 	return c, c.Validate()
 }
 
-// movedSTTKeys maps the speech-to-text settings that used to sit under
-// [audiobookshelf] to where they live now. They are refused rather than
-// read: a key that silently stopped loading would just turn
-// transcription off.
-var movedSTTKeys = map[string]string{
-	"audiobookshelf.stt_url":     "speech_to_text.url",
-	"audiobookshelf.stt_api_key": "speech_to_text.api_key",
-	"audiobookshelf.stt_model":   "speech_to_text.model",
+// retiredSpeechToTextEnv are the variables the removed live
+// speech-to-text feature read. A deployment still exporting them must
+// boot: they are ignored, and one warning says so.
+var retiredSpeechToTextEnv = []string{
+	"LISEUR_STT_ENABLED", "LISEUR_STT_URL", "LISEUR_STT_API_KEY", "LISEUR_STT_MODEL",
+	"LISEUR_ABS_STT_URL", "LISEUR_ABS_STT_API_KEY", "LISEUR_ABS_STT_MODEL",
 }
 
-var movedSTTEnv = map[string]string{
-	"LISEUR_ABS_STT_URL":     "LISEUR_STT_URL",
-	"LISEUR_ABS_STT_API_KEY": "LISEUR_STT_API_KEY",
-	"LISEUR_ABS_STT_MODEL":   "LISEUR_STT_MODEL",
-}
-
-func legacySTTEnvError() error {
-	var moved []string
-	for old, now := range movedSTTEnv {
-		if _, ok := os.LookupEnv(old); ok {
-			moved = append(moved, old+" is now "+now)
+// warnRetiredSpeechToText names every setting still in the file or the
+// environment for live speech-to-text, which ADR-0075 removed. It is one
+// warning rather than a refusal: the settings no longer do anything, and
+// stopping a working deployment over them would not.
+func warnRetiredSpeechToText(meta toml.MetaData) {
+	var ignored []string
+	if keyDefined(meta, "speech_to_text") {
+		ignored = append(ignored, "[speech_to_text]")
+	}
+	for _, key := range []string{"stt_url", "stt_api_key", "stt_model"} {
+		if keyDefined(meta, "audiobookshelf", key) {
+			ignored = append(ignored, "audiobookshelf."+key)
 		}
 	}
-	if len(moved) == 0 {
-		return nil
-	}
-	sort.Strings(moved)
-	return fmt.Errorf("speech-to-text settings moved: %s", strings.Join(moved, ", "))
-}
-
-// movedSTTHint names the new home of any moved key among keys.
-func movedSTTHint(keys []string) string {
-	var moved []string
-	for _, key := range keys {
-		if now, ok := movedSTTKeys[strings.ToLower(key)]; ok {
-			moved = append(moved, key+" is now "+now)
+	for _, name := range retiredSpeechToTextEnv {
+		if _, ok := os.LookupEnv(name); ok {
+			ignored = append(ignored, name)
 		}
 	}
-	if len(moved) == 0 {
-		return ""
+	if len(ignored) == 0 {
+		return
 	}
-	return "; speech-to-text settings moved to [speech_to_text]: " + strings.Join(moved, ", ")
+	sort.Strings(ignored)
+	slog.Warn("live speech-to-text was removed; these settings are ignored. "+
+		"Generate a transcript with liseur-transcribe for text-synced audio",
+		"ignored", strings.Join(ignored, ", "))
 }
 
-// tableDefined reports whether the file carries a table named name,
-// whatever case the operator wrote it in. The decoder binds a key to a
-// struct field by folding case, while MetaData.IsDefined matches exactly,
-// so a [Mirror] header fills the struct and looks absent at the same time.
-func tableDefined(meta toml.MetaData, name string) bool {
+// keyDefined reports whether the file names path, whatever case each
+// part was written in. The decoder binds a key to a struct field by
+// folding case, while MetaData.IsDefined matches exactly, so a [Mirror]
+// header fills the struct and looks absent at the same time.
+func keyDefined(meta toml.MetaData, path ...string) bool {
 	for _, key := range meta.Keys() {
-		if len(key) > 0 && strings.EqualFold(key[0], name) {
+		if len(key) < len(path) {
+			continue
+		}
+		match := true
+		for i, part := range path {
+			if !strings.EqualFold(key[i], part) {
+				match = false
+				break
+			}
+		}
+		if match {
 			return true
 		}
 	}
 	return false
+}
+
+// undecodedUnknown is meta.Undecoded() without the retired
+// [speech_to_text] table. That table is decoded into a map and ignored, so
+// its keys are not this server's to know — not even the ones nested inside
+// a value, which the decoder leaves unrecorded (ADR-0075).
+func undecodedUnknown(meta toml.MetaData) []toml.Key {
+	var unknown []toml.Key
+	for _, key := range meta.Undecoded() {
+		if len(key) > 0 && strings.EqualFold(key[0], "speech_to_text") {
+			continue
+		}
+		unknown = append(unknown, key)
+	}
+	return unknown
 }
 
 func unknownKeyError(path string, undecoded []toml.Key) error {
@@ -111,7 +129,7 @@ func unknownKeyError(path string, undecoded []toml.Key) error {
 		keys = append(keys, key.String())
 	}
 	sort.Strings(keys)
-	hint := movedSTTHint(keys)
+	hint := ""
 	// The overwhelmingly likely cause is a top-level key written below a
 	// table header, so name that case instead of leaving the operator to
 	// work out why a key they can see in the example file is unknown.
@@ -144,7 +162,7 @@ var topLevelKeys = func() map[string]bool {
 		if name == "" || name == "-" {
 			continue
 		}
-		if field.Type.Kind() == reflect.Struct {
+		if field.Type.Kind() == reflect.Struct || field.Type.Kind() == reflect.Map {
 			continue // a [table] header, not a bare key
 		}
 		keys[name] = true

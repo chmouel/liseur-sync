@@ -2,9 +2,8 @@ package m4b
 
 import (
 	"bytes"
-	"context"
 	"encoding/binary"
-	"strings"
+
 	"testing"
 )
 
@@ -229,129 +228,6 @@ FILE "Book 7 - Shadows upon Time.m4b" MP3
 	}
 }
 
-func TestSliceSnippetLargeMoovWindowedStsz(t *testing.T) {
-	t.Parallel()
-
-	// Construct a synthetic M4B whose stsz table has 2,000,000 samples (8 MB > old 6 MB limit),
-	// with 100 samples per chunk (20,000 chunks), timescale = 1000, delta = 1000 (1s/sample).
-	const (
-		totalSamples    = 2_000_000
-		samplesPerChunk = 100
-		numChunks       = totalSamples / samplesPerChunk
-		sampleBytes     = 16
-	)
-
-	ftyp := makeBox("ftyp", func(b *bytes.Buffer) {
-		b.WriteString("M4B ")
-		putU32(b, 0)
-	})
-	// We only materialize actual audio bytes for chunk #100 (samples 10,000..10,099) at offset 64.
-	const targetAudioOffset = 64
-
-	stsd := makeFullBox("stsd", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 1)
-		b.Write(makeBox("mp4a", func(mb *bytes.Buffer) {
-			mb.Write(make([]byte, 28))
-		}))
-	})
-	stts := makeFullBox("stts", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 1)
-		putU32(b, totalSamples)
-		putU32(b, 1000) // 1s per sample
-	})
-	stsc := makeFullBox("stsc", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 1)
-		putU32(b, 1)
-		putU32(b, samplesPerChunk)
-		putU32(b, 1)
-	})
-	stsz := makeFullBox("stsz", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 0) // variable sizes -> 8 MB table
-		putU32(b, totalSamples)
-		for i := 0; i < totalSamples; i++ {
-			putU32(b, sampleBytes)
-		}
-	})
-	stco := makeFullBox("stco", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, numChunks)
-		for i := 0; i < numChunks; i++ {
-			putU32(b, uint32(targetAudioOffset+i*samplesPerChunk*sampleBytes))
-		}
-	})
-	stbl := makeBox("stbl", func(b *bytes.Buffer) {
-		b.Write(stsd)
-		b.Write(stts)
-		b.Write(stsc)
-		b.Write(stsz)
-		b.Write(stco)
-	})
-	minf := makeBox("minf", func(b *bytes.Buffer) { b.Write(stbl) })
-	mdhd := makeFullBox("mdhd", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 0)
-		putU32(b, 0)
-		putU32(b, 1000)
-		putU32(b, totalSamples*1000)
-	})
-	hdlr := makeFullBox("hdlr", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 0)
-		b.WriteString("soun")
-		b.Write(make([]byte, 12))
-	})
-	mdia := makeBox("mdia", func(b *bytes.Buffer) {
-		b.Write(mdhd)
-		b.Write(hdlr)
-		b.Write(minf)
-	})
-	trak := makeBox("trak", func(b *bytes.Buffer) { b.Write(mdia) })
-	moov := makeBox("moov", func(b *bytes.Buffer) { b.Write(trak) })
-	if len(moov) <= 6<<20 {
-		t.Fatalf("expected moov > 6 MiB, got %d", len(moov))
-	}
-
-	virtualAudioEnd := int64(targetAudioOffset + totalSamples*sampleBytes)
-	mdatHdr := make([]byte, 16)
-	binary.BigEndian.PutUint32(mdatHdr[0:4], 1)
-	copy(mdatHdr[4:8], "mdat")
-	binary.BigEndian.PutUint64(mdatHdr[8:16], uint64(virtualAudioEnd-int64(len(ftyp))))
-	moovStart := virtualAudioEnd
-	virtualFileSize := moovStart + int64(len(moov))
-
-	var maxSingleRead int64
-	readRange := func(_ context.Context, start, end int64) ([]byte, error) {
-		reqLen := end - start + 1
-		if reqLen > maxSingleRead {
-			maxSingleRead = reqLen
-		}
-		out := make([]byte, reqLen)
-		for i := int64(0); i < reqLen; i++ {
-			pos := start + i
-			switch {
-			case pos < int64(len(ftyp)):
-				out[i] = ftyp[pos]
-			case pos < int64(len(ftyp))+16:
-				out[i] = mdatHdr[pos-int64(len(ftyp))]
-			case pos >= moovStart && pos < virtualFileSize:
-				out[i] = moov[pos-moovStart]
-			default:
-				out[i] = byte(pos & 0xff)
-			}
-		}
-		return out, nil
-	}
-
-	clip, name, err := SliceSnippet(context.Background(), readRange, virtualFileSize, 10005, 10015)
-	if err != nil {
-		t.Fatalf("SliceSnippet on 8 MiB moov failed: %v", err)
-	}
-	if name != "snippet.m4a" || len(clip) == 0 {
-		t.Fatalf("unexpected clip name=%q len=%d", name, len(clip))
-	}
-	// Verify no single range read ever loaded the 8 MB stsz table (stco is 80 KB, stsz window is <1 KB).
-	if maxSingleRead > 128<<10 {
-		t.Fatalf("maxSingleRead = %d bytes, expected <= 128 KiB", maxSingleRead)
-	}
-}
-
 func TestMalformedBoxesRejected(t *testing.T) {
 	t.Parallel()
 
@@ -371,118 +247,28 @@ func TestMalformedBoxesRejected(t *testing.T) {
 	if _, err := ReadMetadataSeeker(bytes.NewReader(smallBox[:]), int64(len(smallBox))); err == nil {
 		t.Fatal("expected error for box size < header")
 	}
-
-	// 3. Valid non-overlapping control fixture succeeds.
-	validM4B := buildCustomStblM4B(4, 1, []uint32{256, 256, 256, 256}, []uint32{4096, 4352, 4608, 4864}, 4)
-	serveHeaderAndAudio := func(hdr []byte) RangeFunc {
-		var fullHdr bytes.Buffer
-		fullHdr.Write(hdr)
-		putU32(&fullHdr, 0)
-		fullHdr.WriteString("mdat")
-		hdrBytes := fullHdr.Bytes()
-		return func(_ context.Context, start, end int64) ([]byte, error) {
-			out := make([]byte, end-start+1)
-			if start < int64(len(hdrBytes)) {
-				endHdr := int64(len(hdrBytes))
-				if end+1 < endHdr {
-					endHdr = end + 1
-				}
-				copy(out, hdrBytes[start:endHdr])
-			}
-			for i := range out {
-				if start+int64(i) >= int64(len(hdrBytes)) {
-					out[i] = 0x55
-				}
-			}
-			return out, nil
-		}
-	}
-	if clip, _, err := SliceSnippet(context.Background(), serveHeaderAndAudio(validM4B), int64(len(validM4B))+8192, 0, 4); err != nil || len(clip) == 0 {
-		t.Fatalf("expected valid non-overlapping fixture to succeed, got len=%d err=%v", len(clip), err)
-	}
-
-	// 4. Overlapping chunks (identical chunk offsets) are rejected even when individual sizes are small.
-	overlapSmallM4B := buildCustomStblM4B(4, 1, []uint32{256, 256, 256, 256}, []uint32{4096, 4096, 4096, 4096}, 4)
-	if _, _, err := SliceSnippet(context.Background(), serveHeaderAndAudio(overlapSmallM4B), int64(len(overlapSmallM4B))+8192, 0, 4); err == nil || !strings.Contains(err.Error(), "overlapping") {
-		t.Fatalf("expected overlapping chunk error, got %v", err)
-	}
-
-	// 5. Cumulative sample sizes exceeding maxClipBytes (2 MiB) are rejected.
-	oversizeM4B := buildCustomStblM4B(3, 1, []uint32{1 << 20, 1 << 20, 1 << 20}, []uint32{4096, 4096 + (1 << 20), 4096 + (2 << 20)}, 3)
-	if _, _, err := SliceSnippet(context.Background(), serveHeaderAndAudio(oversizeM4B), int64(len(oversizeM4B))+(4<<20), 0, 3); err == nil || !strings.Contains(err.Error(), "exceeds maximum clip size") {
-		t.Fatalf("expected clip size limit error, got %v", err)
-	}
-
-	// 6. Inconsistent sample counts (stts sample count < stsz sample count) must return an error, not panic.
-	mismatchM4B := buildCustomStblM4B(2, 1, []uint32{128, 128}, []uint32{4096, 4224}, 1)
-	if _, _, err := SliceSnippet(context.Background(), serveHeaderAndAudio(mismatchM4B), int64(len(mismatchM4B))+8192, 0, 2); err == nil || !strings.Contains(err.Error(), "inconsistent stts and stsz sample counts") {
-		t.Fatalf("expected stts/stsz mismatch error, got %v", err)
-	}
 }
 
-func buildCustomStblM4B(stszSamples, samplesPerChunk uint32, sizes, chunkOffsets []uint32, sttsSamples uint32) []byte {
-	ftyp := makeBox("ftyp", func(b *bytes.Buffer) {
-		b.WriteString("M4B ")
-		putU32(b, 0)
-	})
-	stsd := makeFullBox("stsd", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 1)
-		b.Write(makeBox("mp4a", func(mb *bytes.Buffer) {
-			mb.Write(make([]byte, 28))
-		}))
-	})
-	stts := makeFullBox("stts", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 1)
-		putU32(b, sttsSamples)
-		putU32(b, 1000)
-	})
-	stsc := makeFullBox("stsc", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 1)
-		putU32(b, 1)
-		putU32(b, samplesPerChunk)
-		putU32(b, 1)
-	})
-	stsz := makeFullBox("stsz", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 0)
-		putU32(b, stszSamples)
-		for _, sz := range sizes {
-			putU32(b, sz)
-		}
-	})
-	stco := makeFullBox("stco", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, uint32(len(chunkOffsets)))
-		for _, off := range chunkOffsets {
-			putU32(b, off)
-		}
-	})
-	stbl := makeBox("stbl", func(b *bytes.Buffer) {
-		b.Write(stsd)
-		b.Write(stts)
-		b.Write(stsc)
-		b.Write(stsz)
-		b.Write(stco)
-	})
-	minf := makeBox("minf", func(b *bytes.Buffer) { b.Write(stbl) })
-	mdhd := makeFullBox("mdhd", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 0)
-		putU32(b, 0)
-		putU32(b, 1000)
-		putU32(b, stszSamples*1000)
-	})
-	hdlr := makeFullBox("hdlr", 0, 0, func(b *bytes.Buffer) {
-		putU32(b, 0)
-		b.WriteString("soun")
-		b.Write(make([]byte, 12))
-	})
-	mdia := makeBox("mdia", func(b *bytes.Buffer) {
-		b.Write(mdhd)
-		b.Write(hdlr)
-		b.Write(minf)
-	})
-	trak := makeBox("trak", func(b *bytes.Buffer) { b.Write(mdia) })
-	moov := makeBox("moov", func(b *bytes.Buffer) { b.Write(trak) })
+func makeBox(typ string, body func(*bytes.Buffer)) []byte {
+	var payload bytes.Buffer
+	body(&payload)
 	var out bytes.Buffer
-	out.Write(ftyp)
-	out.Write(moov)
+	putU32(&out, uint32(8+payload.Len()))
+	out.WriteString(typ[:4])
+	out.Write(payload.Bytes())
 	return out.Bytes()
+}
+
+func makeFullBox(typ string, version byte, flags uint32, body func(*bytes.Buffer)) []byte {
+	return makeBox(typ, func(b *bytes.Buffer) {
+		vf := (uint32(version) << 24) | (flags & 0x00ffffff)
+		putU32(b, vf)
+		body(b)
+	})
+}
+
+func putU32(b *bytes.Buffer, v uint32) {
+	var tmp [4]byte
+	binary.BigEndian.PutUint32(tmp[:], v)
+	b.Write(tmp[:])
 }

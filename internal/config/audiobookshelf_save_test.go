@@ -18,9 +18,9 @@ func writeAudiobookshelfConfig(t *testing.T, body string) string {
 	return path
 }
 
-// audiobookshelfFile is a deployment with a mirror, a list entry, STT
-// settings and an unrelated section, all of which a save must leave
-// alone.
+// audiobookshelfFile is a deployment with a mirror, a list entry, a
+// retired [speech_to_text] table and an unrelated section, all of which a
+// save must leave alone.
 const audiobookshelfFile = `listen_addr = "127.0.0.1:8585"
 
 [mirror]
@@ -105,8 +105,27 @@ func TestUpdateAudiobookshelfPreservesEverythingElse(t *testing.T) {
 	if loaded.Audiobookshelf.APIKey != "new-secret" || !loaded.Audiobookshelf.Enabled {
 		t.Fatalf("the saved entry did not load: %+v", loaded.Audiobookshelf)
 	}
-	if loaded.SpeechToText.Model != "whisper-small" || loaded.SpeechToText.APIKey != "stt-secret" {
-		t.Fatalf("speech-to-text settings changed: %+v", loaded.SpeechToText)
+	if loaded.RetiredSpeechToText["model"] != "whisper-small" {
+		t.Fatalf("the retired speech-to-text table was rewritten: %+v", loaded.RetiredSpeechToText)
+	}
+}
+
+// TestAnAudiobookshelfSaveAcceptsAnyRetiredSpeechToTextKey: the retired
+// table is opaque, so a key this server never defined neither fails the
+// save nor loses its line (ADR-0075).
+func TestAnAudiobookshelfSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
+	const body = "[speech_to_text]\ntimeout = \"30s\"\nlanes = 4\n\n[content]\ncache_dir = \"covers\"\n"
+	path := writeAudiobookshelfConfig(t, body)
+	if err := UpdateAudiobookshelf(path, func(a *AudiobookshelfConfig) error {
+		a.Account = "alice"
+		return nil
+	}); err != nil {
+		t.Fatalf("the save was refused: %v", err)
+	}
+	for _, kept := range []string{"[speech_to_text]", `timeout = "30s"`, "lanes = 4"} {
+		if got := readFile(t, path); !strings.Contains(got, kept) {
+			t.Fatalf("the save lost %q:\n%s", kept, got)
+		}
 	}
 }
 
@@ -491,19 +510,19 @@ func TestUpdateAudiobookshelfRewritesAMixedCaseHeaderInPlace(t *testing.T) {
 	}
 }
 
-// TestAnAudiobookshelfSaveRefusesMovedSpeechToTextKeys: rewriting the
-// table would drop them, and with them the operator's transcription key.
-func TestAnAudiobookshelfSaveRefusesMovedSpeechToTextKeys(t *testing.T) {
+// TestAnAudiobookshelfSaveKeepsRetiredSpeechToTextKeys: the legacy keys a
+// file still holds are ignored, and a save neither fails over them nor
+// drops an operator's line (ADR-0075).
+func TestAnAudiobookshelfSaveKeepsRetiredSpeechToTextKeys(t *testing.T) {
 	const body = "[audiobookshelf]\nenabled = false\nstt_api_key = \"stt-secret\"\n"
 	path := writeAudiobookshelfConfig(t, body)
-	err := UpdateAudiobookshelf(path, func(a *AudiobookshelfConfig) error {
+	if err := UpdateAudiobookshelf(path, func(a *AudiobookshelfConfig) error {
 		a.Account = "alice"
 		return nil
-	})
-	if err == nil || !strings.Contains(err.Error(), "speech_to_text.api_key") {
-		t.Fatalf("got %v", err)
+	}); err != nil {
+		t.Fatalf("the save was refused: %v", err)
 	}
-	if got := readFile(t, path); got != body {
-		t.Fatalf("the file changed:\n%s", got)
+	if got := readFile(t, path); !strings.Contains(got, `stt_api_key = "stt-secret"`) {
+		t.Fatalf("the retired key was dropped:\n%s", got)
 	}
 }

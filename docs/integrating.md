@@ -1425,11 +1425,10 @@ to the book (and the caller holds `user_folders` grants on both the
 book's folder and the audiobook's folder):
 
 - `GET /v1/books/{id}/audio/info` returns metadata and chapter marks under
-  `audiobook`, chapter or passage alignment under `mapping`, whether Whisper STT
-  refinement is configured (`stt_enabled`), and the initial `audio_time`
-  mapped from the caller's latest reading position. When `audiobook.split`
-  is true, each chapter is one file. Times are seconds from the start
-  of the whole recording, including when using a transcript.
+  `audiobook`, chapter or passage alignment under `mapping`, and the initial
+  `audio_time` mapped from the caller's latest reading position. When
+  `audiobook.split` is true, each chapter is one file. Times are seconds
+  from the start of the whole recording, including when using a transcript.
 - `POST /v1/books/{id}/audio/ticket` mints an HMAC-signed stream
   ticket bound to the caller's token and the audiobook's content digest,
   valid for up to 6 hours or until that token expires, whichever is sooner.
@@ -1439,16 +1438,11 @@ book's folder and the audiobook's folder):
   on to the same ticket URL for MP3 (`audio/mpeg`) or OGG and Opus
   (`audio/ogg`). Seek within a file by subtracting its chapter start.
   Each request checks the token and grants. Byte ranges and strong
-  ETags refer to the selected file. Live STT refinement requires M4B.
+  ETags refer to the selected file.
 - `POST /v1/books/{id}/audio/locate` maps bi-directionally between an
-  `audio_time` and a Readium `locator` / `progression`. Passing
-  `{"audio_time": 420.5, "refine_stt": true}` slices the 10 seconds of
-  audio leading up to `audio_time` (`[max(seg.a0, t - 10s), t]`), runs
-  stateless Whisper STT when configured, and matches the spoken words
-  against the mapped EPUB chapter XHTML to return the exact sentence
-  highlight (`stt_matched: true`), falling back cleanly to chapter
-  interpolation (`stt_matched: false`) when disabled, rate-limited, or
-  ambiguous.
+  `audio_time` and a Readium `locator` / `progression`. An `audio_time`
+  is interpolated through the mapped chapter, or through the transcript's
+  passage timings when `mapping.transcribed` is true.
 
 A token with `library-upload` can add an audiobook to a book that has
 none: `POST /v1/books/{id}/audiobook` with the `.m4b` in a multipart
@@ -1466,8 +1460,7 @@ several resources, and one resource can contain several chapters, so
 resource-relative locator progression must use the resource bounds.
 When `mapping.transcribed` is true, each segment includes a verified EPUB
 `quote`. Use half-open intervals and clear the highlight in gaps without
-skipping audio. Locate returns 404 for unmapped positions. Transcript
-timings disable live STT refinement.
+skipping audio. Locate returns 404 for unmapped positions.
 
 Changed EPUB bytes, audio bytes or chapter marks invalidate an alignment
 until a folder pass rebuilds it.

@@ -199,7 +199,7 @@ func verifyAudiobookshelfRewrite(before, rendered string, want AudiobookshelfCon
 	if err != nil {
 		return safeConfigParseError("rewritten config would not parse", err)
 	}
-	if undecoded := meta.Undecoded(); len(undecoded) > 0 {
+	if undecoded := undecodedUnknown(meta); len(undecoded) > 0 {
 		return errors.New("rewritten config carries unknown key(s)")
 	}
 	if err := validateRenderedAudiobookshelf(rendered); err != nil {
@@ -232,9 +232,12 @@ func validateRenderedAudiobookshelf(rendered string) error {
 }
 
 // audiobookshelfTableBlocks is the whole section as it is written. The
-// trailing empty line separates it from whatever follows.
+// trailing empty line separates it from whatever follows. The retired
+// speech-to-text keys are written back only where the file already had
+// them: they are ignored, and dropping an operator's line is not this
+// save's business (ADR-0075).
 func audiobookshelfTableBlocks(a AudiobookshelfConfig) []string {
-	return []string{
+	blocks := []string{
 		"[audiobookshelf]\n",
 		fmt.Sprintf("enabled = %t\n", a.Enabled),
 		fmt.Sprintf("base_url = %q\n", a.BaseURL),
@@ -244,6 +247,15 @@ func audiobookshelfTableBlocks(a AudiobookshelfConfig) []string {
 		fmt.Sprintf("timeout = %q\n", writtenDuration(a.Timeout)),
 		fmt.Sprintf("session_overlap = %q\n", writtenDuration(a.SessionOverlap)),
 		fmt.Sprintf("active_days = %d\n", a.ActiveDays),
-		"\n",
 	}
+	for _, retired := range []struct{ key, value string }{
+		{"stt_url", a.RetiredSTTURL},
+		{"stt_api_key", a.RetiredSTTAPIKey},
+		{"stt_model", a.RetiredSTTModel},
+	} {
+		if retired.value != "" {
+			blocks = append(blocks, fmt.Sprintf("%s = %q\n", retired.key, retired.value))
+		}
+	}
+	return append(blocks, "\n")
 }

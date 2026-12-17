@@ -26,7 +26,7 @@ import { placeOf, placeHere, placeLabel, placeSentence, relativeAge, samePage, c
 import { decideBookSync, furthestChoice } from "./reader-sync-choice.js";
 import { markLocator } from "./reader-anchor.js";
 import {
-  chapterIndex, characterAt, locatorOf, narrationClock, offsetOfFraction, quoteOffset, rangeOf, sentenceAt,
+  chapterIndex, characterAt, locatorOf, offsetOfFraction, quoteOffset, rangeOf, sentenceAt,
 } from "./reader-narration.js";
 import { annotationCFI, annotationAnchor, annotationRenderer } from "./reader-annotations.js";
 import { READER_THEME_COLORS, readerThemeFromCookie } from "./reader-theme.js";
@@ -149,7 +149,6 @@ const audioSeekInput = document.getElementById("reader-audio-seek");
 const audioRateSelect = document.getElementById("reader-audio-rate");
 const audioFollowBtn = document.getElementById("reader-audio-follow");
 const audioHighlightBtn = document.getElementById("reader-audio-highlight");
-const audioSTTStatus = document.getElementById("reader-audio-stt-status");
 const audioFromPageBtn = document.getElementById("reader-audio-from-page");
 const audioToAudioBtn = document.getElementById("reader-audio-to-audio");
 const audioCloseBtn = document.getElementById("reader-audio-close");
@@ -510,7 +509,7 @@ const auth = readerAuth({
     audioActivelyPlaying = false;
     audioPlayTransitionGen++;
     clearTimeout(audioTicketTimer);
-    abortAudioSTT();
+    cancelAudioPageTurn();
     if (audioEl) {
       audioEl.pause();
       audioEl.removeAttribute("src");
@@ -5122,16 +5121,6 @@ let audioSyncLocator = null;
 // which the navigation itself clears, and is what tells a pushed
 // position that it came from the recording (ADR-0066).
 let audioDrivenPage = false;
-let audioSTTAnchor = null;
-let sttReqSeq = 0;
-let sttAbort = null;
-let audioSTTStatusTimer = null;
-let audioSTTStatusGeneration = 0;
-let audioLastLiveSTTAt = -Infinity;
-let audioLastLiveSTTTime = -Infinity;
-let audioSeekNeedsSTT = false;
-const LIVE_STT_INTERVAL_MS = 30000;
-const LIVE_STT_COOLDOWN_MS = 3500;
 
 // #113: the screen stays on only while this page means to be playing
 // the audiobook with follow-along on, which is the moment the reader is
@@ -5200,7 +5189,6 @@ function syncAudioMediaMetadata(force = false) {
 const AUDIO_HIGHLIGHT_KEY = "liseur.reader.audio-highlight";
 let audioHighlight = true;
 try { audioHighlight = localStorage.getItem(AUDIO_HIGHLIGHT_KEY) !== "off"; } catch {}
-const narration = narrationClock();
 const narrationIndexes = new WeakMap();
 let narrationShown = "";
 let narrationFollowed = { key: "", at: -Infinity };
@@ -5215,38 +5203,15 @@ function formatAudioSeconds(sec) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
-function setAudioSTTStatus(text, announce = false) {
-  const generation = ++audioSTTStatusGeneration;
-  clearTimeout(audioSTTStatusTimer);
-  audioSTTStatusTimer = null;
-  if (!audioSTTStatus) return;
-  audioSTTStatus.setAttribute("aria-live", announce ? "polite" : "off");
-  audioSTTStatus.textContent = text;
-  if (text === "Speech matched") {
-    audioSTTStatusTimer = setTimeout(() => {
-      if (generation === audioSTTStatusGeneration) setAudioSTTStatus("");
-    }, 4000);
-  }
-}
-
-function abortAudioSTT() {
-  audioSTTAnchor = null;
-  cancelAudioSTTRequest();
-}
-
-function cancelAudioSTTRequest() {
-  setAudioSTTStatus("");
+// cancelAudioPageTurn invalidates a page turn still resolving, so the
+// playhead is followed again once it lands.
+function cancelAudioPageTurn() {
   audioNavigationGeneration++;
-  sttReqSeq++;
-  if (sttAbort) {
-    sttAbort.abort();
-    sttAbort = null;
-  }
 }
 
 function setFollowAudio(next) {
   followAudio = !!next;
-  if (!followAudio) abortAudioSTT();
+  if (!followAudio) cancelAudioPageTurn();
   if (audioFollowBtn) {
     audioFollowBtn.setAttribute("aria-pressed", followAudio ? "true" : "false");
     audioFollowBtn.classList.toggle("active", followAudio);
@@ -5282,29 +5247,7 @@ function narrationChapter(mapped) {
   if (!doc) return null;
   const index = chapterIndex(doc, narrationIndexes);
   if (!index.sentences.length) return null;
-  // The mapping's own pace through this chapter, in characters a second.
-  const resource = audioInfo?.mapping?.resources?.find(r => r.href === mapped.href);
-  const { a0, a1, b0, b1 } = mapped.segment;
-  const rate = resource && a1 > a0 && resource.end > resource.start
-    ? (b1 - b0) / (a1 - a0) / (resource.end - resource.start) * index.text.length
-    : NaN;
-  return { section, doc, index, rate, estimate: offsetOfFraction(index, mapped.chapterProgress) };
-}
-
-// snapNarration sets the narration clock on a speech match: the words
-// the server heard end at audio time t. It answers whether the quote was
-// found in the chapter on screen.
-function snapNarration(locator, t) {
-  const mapped = audioTimeToBook(t);
-  const chapter = narrationChapter(mapped);
-  const href = chapter && sectionHrefIn(locator?.href, view.book?.sections, key => view.resources?.resolveKey(key) ?? null);
-  const offset = href === chapter?.section ? quoteOffset(chapter.index, locator?.text, chapter.estimate) : null;
-  if (offset == null) {
-    narration.reset();
-    return false;
-  }
-  narration.snap(mapped.href, t, offset, chapter.rate);
-  return true;
+  return { section, doc, index, estimate: offsetOfFraction(index, mapped.chapterProgress) };
 }
 
 // showNarration highlights the sentence at the playhead and, when
@@ -5322,8 +5265,7 @@ function showNarration({ navigate = true } = {}) {
   }
   const { section, doc, index } = chapter;
   const quote = mapped.segment.quote;
-  const offset = quote ? Math.floor(mapped.chapterProgress * index.text.length)
-    : narration.offsetAt(mapped.href, t, chapter.estimate, chapter.rate);
+  const offset = quote ? Math.floor(mapped.chapterProgress * index.text.length) : chapter.estimate;
   let sentence;
   if (quote) {
     // quoteOffset resolves duplicates by their end, even at the first word.
@@ -5377,10 +5319,18 @@ function audioLocator(mapped) {
   };
 }
 
-function saveTranscriptPosition() {
-  if (!audioInfo?.mapping?.transcribed || !ready || audioBar?.hidden || audioSwappingSrc || audioEl.seeking) return;
-  const mapped = audioTimeToBook(playhead.currentTime);
+// saveAudioPositionAtPlayhead records the mapped position the playhead is
+// at now. A transcript leaves gaps between its segments, and a time in one
+// has no position: audioTimeToBook answers null and nothing is recorded.
+function saveAudioPositionAtPlayhead({ transcribedOnly = false } = {}) {
+  if ((transcribedOnly && !audioInfo?.mapping?.transcribed) || !ready || audioBar?.hidden ||
+    audioSwappingSrc || audioEl.seeking) return;
+  const mapped = audioPlaybackPosition(playhead.currentTime);
   if (mapped) recordAudioPosition(audioLocator(mapped), mapped.progression);
+}
+
+function saveTranscriptPosition() {
+  saveAudioPositionAtPlayhead({ transcribedOnly: true });
 }
 
 function audioTimeToBook(t) {
@@ -5415,18 +5365,7 @@ function audioBookPosition(progression, segment) {
 }
 
 function audioPlaybackPosition(t) {
-  const mapped = audioTimeToBook(t);
-  const anchor = audioSTTAnchor;
-  if (!anchor) return mapped;
-  if (!mapped || mapped.segment !== anchor.segment || mapped.href !== anchor.mappedHref || t < anchor.audioTime) {
-    audioSTTAnchor = null;
-    return mapped;
-  }
-  const progression = Math.max(0, Math.min(
-    audioInfo.mapping.full_narrative ? 1 : 0.998,
-    anchor.progression + mapped.progression - anchor.mappedProgression,
-  ));
-  return audioBookPosition(progression, mapped.segment) || mapped;
+  return audioTimeToBook(t);
 }
 
 function audioChapterAt(t) {
@@ -5598,158 +5537,6 @@ async function navigateToAudioTarget(locator, progression) {
   return false;
 }
 
-function applyAudioElapsedOffset(locator, progression, reqTime, curTime) {
-  let nextProg = progression;
-  let nextLoc = locator;
-  const dt = curTime - reqTime;
-  if (!finite(dt) || dt <= 0 || dt > 12 || !finite(progression) || !locator) {
-    return { locator: nextLoc, progression: nextProg };
-  }
-  const mappedReq = audioTimeToBook(reqTime);
-  const mappedCur = audioTimeToBook(curTime);
-  if (
-    mappedReq &&
-    mappedCur &&
-    mappedReq.href === mappedCur.href &&
-    mappedReq.href === locator.href
-  ) {
-    const dp = mappedCur.progression - mappedReq.progression;
-    const dChap = mappedCur.chapterProgress - mappedReq.chapterProgress;
-    if (finite(dp) && dp > 0) {
-      nextProg = Math.min(audioInfo?.mapping?.full_narrative ? 1 : 0.998, progression + dp);
-    }
-    if (finite(dChap) && dChap > 0 && finite(locator.locations?.progression)) {
-      nextLoc = {
-        ...locator,
-        locations: {
-          ...locator.locations,
-          progression: Math.min(1, locator.locations.progression + dChap),
-          totalProgression: nextProg,
-        },
-      };
-    } else if (nextProg !== progression) {
-      nextLoc = {
-        ...locator,
-        locations: {
-          ...(locator.locations || {}),
-          totalProgression: nextProg,
-        },
-      };
-    }
-  }
-  return { locator: nextLoc, progression: nextProg };
-}
-
-async function refineAudioSTT(reqTime, { allowPlaying = false, announce = !allowPlaying } = {}) {
-  if (!audioInfo || cfg.offline || !finite(reqTime) || reqTime < 0) return false;
-  if (allowPlaying) {
-    if (!audioInfo.stt_enabled || !followAudio || sttAbort) return false;
-    const now = performance.now();
-    if (now - audioLastLiveSTTAt < LIVE_STT_COOLDOWN_MS) return false;
-    audioLastLiveSTTAt = now;
-    audioLastLiveSTTTime = reqTime;
-  } else {
-    abortAudioSTT();
-  }
-  const seq = sttReqSeq;
-  const controller = new AbortController();
-  sttAbort = controller;
-  const showStatus = !!audioInfo.stt_enabled;
-  let response = null;
-  let status = "";
-  if (showStatus) setAudioSTTStatus("Matching speech…", announce);
-  try {
-    const resp = await api("v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/locate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ audio_time: reqTime, refine_stt: true }),
-      signal: controller.signal,
-    });
-    response = resp;
-    if (!auth.responseCurrent(resp)) return false;
-    if (!resp.ok) {
-      status = "Using estimated position";
-      return false;
-    }
-    const data = await resp.json();
-    if (
-      seq !== sttReqSeq ||
-      !ready ||
-      !auth.responseCurrent(resp) ||
-      audioBar?.hidden ||
-      !audioEl ||
-      audioEl.seeking
-    ) {
-      return false;
-    }
-    if (!data?.stt_matched) status = "Using estimated position";
-    if (allowPlaying) {
-      if (!followAudio || !data?.stt_matched || !data?.locator) return false;
-      if (audioEl.paused || Math.abs(playhead.currentTime - reqTime) > 25) return false;
-      const requested = audioTimeToBook(reqTime);
-      const mapped = audioTimeToBook(playhead.currentTime);
-      if (!mapped || mapped.segment !== requested?.segment || mapped.href !== requested.href) return false;
-      const snapped = audioHighlight && snapNarration(data.locator, reqTime);
-      const adjusted = applyAudioElapsedOffset(
-        data.locator,
-        data.progression,
-        reqTime,
-        playhead.currentTime,
-      );
-      if (finite(adjusted.progression)) {
-        audioSTTAnchor = {
-          segment: mapped.segment,
-          mappedHref: mapped.href,
-          mappedProgression: mapped.progression,
-          audioTime: playhead.currentTime,
-          progression: adjusted.progression,
-        };
-      }
-      if (snapped && showNarration()) {
-        // The narrator's sentence is on screen; the page follows it.
-      } else if (!(await navigateToAudioTarget(adjusted.locator, adjusted.progression))) {
-        if (seq !== sttReqSeq || !followAudio || !ready || audioBar?.hidden) return false;
-        recordAudioPosition(adjusted.locator, adjusted.progression);
-      }
-      if (finite(adjusted.progression)) status = "Speech matched";
-      return true;
-    }
-    if (!audioEl.paused || Math.abs(playhead.currentTime - reqTime) >= 0.5) {
-      return false;
-    }
-    if (data?.locator) {
-      if (audioHighlight && data.stt_matched && snapNarration(data.locator, reqTime) && showNarration()) {
-        if (!followAudio) recordAudioPosition(data.locator, data.progression);
-      } else if (followAudio) {
-        if (!(await navigateToAudioTarget(data.locator, data.progression))) {
-          recordAudioPosition(data.locator, data.progression);
-        }
-      } else {
-        recordAudioPosition(data.locator, data.progression);
-      }
-      if (data.stt_matched && finite(data.progression)) status = "Speech matched";
-      return true;
-    }
-  } catch {
-    status = "Using estimated position";
-  } finally {
-    if (sttAbort === controller) {
-      sttAbort = null;
-      audioSeekNeedsSTT = false;
-      if (showStatus) {
-        const current = seq === sttReqSeq && ready && !audioBar?.hidden && !audioEl?.seeking &&
-          (!response || auth.responseCurrent(response));
-        setAudioSTTStatus(current ? status : "", announce);
-      }
-    }
-  }
-  return false;
-}
-
-function refineAudioPauseSTT(reqTime) {
-  return refineAudioSTT(reqTime, { allowPlaying: false });
-}
-
 function updateAudioTimelineUI() {
   if (!audioEl) return;
   const cur = Number.isFinite(playhead.currentTime) ? playhead.currentTime : 0;
@@ -5776,7 +5563,7 @@ function updateAudioTimelineUI() {
 
 async function syncAudioFromCurrentPage(autoPlay = false) {
   if (!audioEl || !here || cfg.offline) return;
-  abortAudioSTT();
+  cancelAudioPageTurn();
   const generation = audioNavigationGeneration;
   const loc = locatorFor(here);
   if (!loc?.href) return;
@@ -5828,7 +5615,7 @@ async function probeAudiobook() {
 if (audioToggleBtn && audioBar && audioEl) {
   async function startAudioPlayback() {
     if (!audioEl.paused) return;
-    abortAudioSTT();
+    cancelAudioPageTurn();
     if (!audioEl.src) {
       const ok = await mintAudioTicket(false, true);
       if (!ok) return;
@@ -5850,7 +5637,7 @@ if (audioToggleBtn && audioBar && audioEl) {
   }
 
   function skipAudioBy(by) {
-    abortAudioSTT();
+    cancelAudioPageTurn();
     const end = Number.isFinite(playhead.duration) ? playhead.duration : Infinity;
     playhead.currentTime = Math.max(0, Math.min(end, (playhead.currentTime || 0) + by));
     updateAudioTimelineUI();
@@ -5867,7 +5654,7 @@ if (audioToggleBtn && audioBar && audioEl) {
     const t = playhead.currentTime || 0;
     let at = -1;
     for (let i = 0; i < starts.length && t >= starts[i]; i++) at = i;
-    abortAudioSTT();
+    cancelAudioPageTurn();
     playhead.currentTime = starts[Math.max(0, Math.min(starts.length - 1, at + delta))];
     updateAudioTimelineUI();
   }
@@ -5882,7 +5669,7 @@ if (audioToggleBtn && audioBar && audioEl) {
         seekforward: (details) => skipAudioBy(details?.seekOffset || 30),
         seekto: (details) => {
           if (!Number.isFinite(details?.seekTime)) return;
-          abortAudioSTT();
+          cancelAudioPageTurn();
           playhead.currentTime = details.seekTime;
           updateAudioTimelineUI();
         },
@@ -5895,8 +5682,7 @@ if (audioToggleBtn && audioBar && audioEl) {
 
   function closeAudioPlayer() {
     audioWantsPlay = false;
-    abortAudioSTT();
-    narration.reset();
+    cancelAudioPageTurn();
     clearNarration();
     if (!audioEl.paused) audioEl.pause();
     pauseListeningInterval();
@@ -5949,7 +5735,7 @@ if (audioToggleBtn && audioBar && audioEl) {
     seekScrubber(audioSeekInput, {
       onScrub: (target) => {
         audioScrubbing = true;
-        abortAudioSTT();
+        cancelAudioPageTurn();
         if (audioCurrentLabel && Number.isFinite(target)) {
           audioCurrentLabel.textContent = formatAudioSeconds(target);
         }
@@ -5957,7 +5743,7 @@ if (audioToggleBtn && audioBar && audioEl) {
       onCommit: (target) => {
         audioScrubbing = false;
         if (!Number.isFinite(target)) return;
-        abortAudioSTT();
+        cancelAudioPageTurn();
         playhead.currentTime = target;
         updateAudioTimelineUI();
       },
@@ -5987,9 +5773,6 @@ if (audioToggleBtn && audioBar && audioEl) {
           mapped.progression,
         );
       }
-      if (!audioEl.paused && audioInfo?.stt_enabled) {
-        void refineAudioSTT(playhead.currentTime, { allowPlaying: true, announce: true });
-      }
     }
   });
 
@@ -6007,8 +5790,9 @@ if (audioToggleBtn && audioBar && audioEl) {
     setFollowAudio(true);
     narrationFollowed = { key: "", at: -Infinity };
     if (audioEl.paused) {
-      showNarration();
-      void refineAudioSTT(playhead.currentTime, { allowPlaying: false });
+      // showNarration answers false when highlighting is off or the
+      // chapter is not on screen; the jump still has to go somewhere.
+      if (!showNarration()) followAudioAtPlayhead();
     } else {
       const mapped = audioPlaybackPosition(playhead.currentTime);
       if (mapped?.segment && !showNarration()) {
@@ -6024,15 +5808,12 @@ if (audioToggleBtn && audioBar && audioEl) {
           mapped.progression,
         );
       }
-      if (audioInfo?.stt_enabled) {
-        void refineAudioSTT(playhead.currentTime, { allowPlaying: true, announce: true });
-      }
     }
   });
 
   audioEl.addEventListener("play", () => {
     audioWantsPlay = true;
-    abortAudioSTT();
+    cancelAudioPageTurn();
     setMediaPlaybackState(audioMediaSession, "playing");
     syncWakeLock();
     if (audioPlayBtn) {
@@ -6046,7 +5827,7 @@ if (audioToggleBtn && audioBar && audioEl) {
     audioActivelyPlaying = true;
     syncWakeLock();
     const playGen = ++audioPlayTransitionGen;
-    cancelAudioSTTRequest();
+    cancelAudioPageTurn();
     if (session && session.mode !== "listening") {
       await endSession();
     }
@@ -6066,12 +5847,6 @@ if (audioToggleBtn && audioBar && audioEl) {
       session.playing(performance.now(), currentAudioFraction());
       checkpointSession();
       audioLastCheckpointAt = performance.now();
-    }
-    if (followAudio && audioInfo?.stt_enabled) {
-      audioPlaybackPosition(playhead.currentTime);
-      if (!audioSTTAnchor || performance.now() - audioLastLiveSTTAt >= LIVE_STT_INTERVAL_MS) {
-        void refineAudioSTT(playhead.currentTime, { allowPlaying: true });
-      }
     }
   });
 
@@ -6102,16 +5877,16 @@ if (audioToggleBtn && audioBar && audioEl) {
       void endSession();
     }
     if (!audioEl.seeking && !audioSwappingSrc && !audioEl.error && !audioBar?.hidden && ready) {
-      if (audioInfo?.mapping?.transcribed) saveTranscriptPosition();
-      else void refineAudioPauseSTT(playhead.currentTime);
+      // A timeupdate saves only once the playhead moved 0.003 of the book,
+      // so a pause just after one would otherwise leave the last saved
+      // position behind. Flush whatever the playhead maps to now.
+      saveAudioPositionAtPlayhead();
     }
   });
 
   audioEl.addEventListener("seeking", () => {
-    abortAudioSTT();
-    narration.reset();
+    cancelAudioPageTurn();
     narrationFollowed = { key: "", at: -Infinity };
-    audioSeekNeedsSTT = true;
     pauseListeningInterval();
   });
 
@@ -6157,17 +5932,6 @@ if (audioToggleBtn && audioBar && audioEl) {
     if (!mapped && narrationShown && audioInfo?.mapping?.transcribed) clearNarration();
     if (mapped?.segment && !audioEl.seeking) {
       const narrated = showNarration();
-      if (
-        followAudio &&
-        audioActivelyPlaying &&
-        !audioEl.paused &&
-        audioInfo?.stt_enabled &&
-        !sttAbort &&
-        now - audioLastLiveSTTAt >= (audioSeekNeedsSTT ? LIVE_STT_COOLDOWN_MS : LIVE_STT_INTERVAL_MS) &&
-        (audioSeekNeedsSTT || Math.abs(playhead.currentTime - audioLastLiveSTTTime) >= 5)
-      ) {
-        void refineAudioSTT(playhead.currentTime, { allowPlaying: true });
-      }
       const movedEnough = followAudio
         ? Math.abs(mapped.chapterProgress - audioLastSyncedChapProg) >= 0.0005 ||
           Math.abs(playhead.currentTime - audioLastSyncedAudioTime) >= 15 ||

@@ -107,7 +107,7 @@ function player(section) {
   const seek = $("reader-audio-seek");
   const rateSelect = $("reader-audio-rate");
   const chapterSelect = $("reader-audio-chapters");
-  const status = $("reader-audio-stt-status");
+  const status = $("reader-audio-status");
   const chapters = chapterSelect
     ? [...chapterSelect.options].map((o) => ({ start: Number(o.value), title: o.textContent.replace(/^[\d:]+ · /, "") }))
     : [];

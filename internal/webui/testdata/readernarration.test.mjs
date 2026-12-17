@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  narrationIndex, offsetOfFraction, sentenceAt, characterAt, position, quoteOffset, narrationClock,
+  narrationIndex, offsetOfFraction, sentenceAt, characterAt, position, quoteOffset,
 } from "../static/reader-narration.js";
 
 const index = (...blocks) => narrationIndex(
@@ -104,23 +104,4 @@ test("a quote is found after its highlight, and a repeated one nearest the estim
   assert.equal(quoteOffset(ix, bare, 0), 11);
   assert.equal(quoteOffset(ix, { highlight: "nowhere" }, 0), null);
   assert.equal(quoteOffset(ix, { before: "unknown context ", highlight: "She said" }, 0), ix.text.indexOf("She said") + 8);
-});
-
-test("the narration clock runs at the pace it has seen, within bounds", () => {
-  const clock = narrationClock();
-  assert.equal(clock.offsetAt("a", 10, 123, 10), 123, "no sighting yet: the estimate");
-  clock.snap("a", 10, 100, 10);
-  assert.equal(clock.offsetAt("a", 20, 0, 10), 200, "one sighting: the mapping's pace");
-  assert.equal(clock.offsetAt("b", 20, 7, 10), 7, "another chapter: the estimate");
-  assert.equal(clock.offsetAt("a", 5, 7, 10), 7, "before the sighting: the estimate");
-  clock.snap("a", 20, 250, 10);
-  assert.equal(clock.pace, 12.5);
-  assert.equal(clock.offsetAt("a", 30, 0, 10), 375);
-  clock.snap("a", 40, 2000, 10);
-  assert.equal(clock.pace, null, "an implausible pace is not learnt");
-  clock.snap("a", 60, 2300, 10);
-  clock.snap("a", 80, 2800, 10);
-  assert.ok(clock.pace <= 16, "the pace is held to 1.6 times the mapping's");
-  clock.reset();
-  assert.equal(clock.offsetAt("a", 90, 5, 10), 5);
 });

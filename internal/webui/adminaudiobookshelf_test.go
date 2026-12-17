@@ -131,9 +131,10 @@ func TestSavingEnabledAudiobookshelfTestsAndWrites(t *testing.T) {
 		loaded.Audiobookshelf.APIKey != "hunter3" {
 		t.Fatalf("the saved section did not load: %+v", loaded.Audiobookshelf)
 	}
-	if loaded.SpeechToText.Model != "whisper-small" ||
+	// The retired [speech_to_text] table is not this save's to touch.
+	if loaded.RetiredSpeechToText["model"] != "whisper-small" ||
 		loaded.Audiobookshelf.PollInterval.Duration() != 30*time.Second {
-		t.Fatalf("advanced settings moved: %+v", loaded.Audiobookshelf)
+		t.Fatalf("other settings moved: %+v", loaded.Audiobookshelf)
 	}
 }
 

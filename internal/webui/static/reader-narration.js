@@ -1,12 +1,11 @@
 // The sentence being heard, found in the chapter on screen.
 //
 // An audiobook does not say which words it is speaking. The audio-to-book
-// mapping gives a fraction of the chapter for a playback time, and a live
-// Whisper match every so often quotes the words that were actually spoken.
-// This module turns either into a sentence of the rendered document: the
-// fraction is a character offset in the chapter's visible text, the quote
-// is found in that text, and between quotes a small clock advances at the
-// pace the narrator has actually been reading.
+// mapping gives a fraction of the chapter for a playback time, and a
+// transcript mapping quotes the words that are spoken. This module turns
+// either into a sentence of the rendered document: the fraction is a
+// character offset in the chapter's visible text, and the quote is found
+// in that text.
 //
 // Offsets are indexes into the chapter's text with whitespace collapsed to
 // single spaces, which is how the server quotes passages too.
@@ -261,41 +260,6 @@ export function quoteOffset(index, quote, near) {
     return found.reduce((best, value) => (Math.abs(value - near) < Math.abs(best - near) ? value : best));
   }
   return null;
-}
-
-// narrationClock keeps the last exact sighting of the narrator, an
-// (audio time, offset) pair, and the pace they have been reading at.
-// `rate` arguments are the mapping's own characters per second for the
-// chapter, which is what is used until two sightings say otherwise, and
-// what bounds the learnt pace so one bad match cannot run away with it.
-export function narrationClock() {
-  let anchor = null;
-  let pace = null;
-  return {
-    reset() { anchor = null; pace = null; },
-    snap(href, t, offset, rate) {
-      if (!Number.isFinite(t) || !Number.isFinite(offset)) return;
-      if (anchor && anchor.href === href && t - anchor.t >= 8 && Number.isFinite(rate) && rate > 0) {
-        const seen = (offset - anchor.offset) / (t - anchor.t);
-        if (seen >= 0.3 * rate && seen <= 3 * rate) {
-          pace = clamp(0.5 * (pace ?? rate) + 0.5 * seen, 0.6 * rate, 1.6 * rate);
-        } else {
-          pace = null;
-        }
-      } else if (!anchor || anchor.href !== href || t < anchor.t) {
-        pace = null;
-      }
-      anchor = { href, t, offset };
-    },
-    offsetAt(href, t, estimate, rate) {
-      if (!anchor || anchor.href !== href || !(t >= anchor.t) || !Number.isFinite(rate) || rate <= 0) {
-        return estimate;
-      }
-      return anchor.offset + (t - anchor.t) * clamp(pace ?? rate, 0.6 * rate, 1.6 * rate);
-    },
-    get anchor() { return anchor; },
-    get pace() { return pace; },
-  };
 }
 
 // The rest needs a real document: ranges and locators of the rendered

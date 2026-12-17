@@ -28,24 +28,24 @@ func TestTranscribeAdminSettings(t *testing.T) {
 		fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"instance_id":"test","transfers":["upload"],"status":"ok","queued":3}`)
 	}))
 	defer peer.Close()
-	ts, cookie, path, csrf := speechToTextAdminWithFile(t, speechToTextAdminFile)
+	ts, cookie, path, csrf := transcribeAdminWithFile(t, transcribeAdminFile)
 	_, body := page(t, ts, cookie, "/ui/settings?section=admin&view=transcribe")
 	if !strings.Contains(body, "Test connection") {
 		t.Fatal("missing connection test")
 	}
-	form := speechToTextForm(csrf, map[string]string{"enabled": "on", "url": peer.URL, "paths": "/media => /books", "action": "test"})
+	form := transcribeForm(csrf, map[string]string{"enabled": "on", "url": peer.URL, "paths": "/media => /books", "action": "test"})
 	code, body := postForm(t, ts, cookie, "/ui/admin/transcribe", form)
 	if code != 200 || !strings.Contains(body, "3 queued") {
 		t.Fatalf("connection test %d: %.500s", code, body)
 	}
-	fileUnchanged(t, path, speechToTextAdminFile)
+	fileUnchanged(t, path, transcribeAdminFile)
 	form["action"] = []string{"save"}
 	code, body = postForm(t, ts, cookie, "/ui/admin/transcribe", form)
 	if code != 200 || !strings.Contains(body, "Transcription settings saved") {
 		t.Fatalf("save %d: %.500s", code, body)
 	}
 	c, err := config.Load(path)
-	if err != nil || c.Transcribe.URL != peer.URL || c.Transcribe.MappingText() != "/media => /books" || c.SpeechToText.APIKey != "stt-secret" {
+	if err != nil || c.Transcribe.URL != peer.URL || c.Transcribe.MappingText() != "/media => /books" {
 		t.Fatal("wrong settings", err)
 	}
 }
@@ -297,5 +297,51 @@ func TestLocalRecordingUsesCatalogOrderAndSnapshot(t *testing.T) {
 	if f, err := tracks[1].Open(ctx); err == nil {
 		f.Close()
 		t.Fatal("opened a changed track")
+	}
+}
+
+// transcribeAdminFile is a deployment the transcription page can edit.
+const transcribeAdminFile = `insecure_http = true
+
+[content]
+cache_dir = "covers"
+`
+
+func transcribeAdminWithFile(t *testing.T, body string) (*httptest.Server, *http.Cookie, string, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "liseur-sync.toml")
+	if body != "" {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts, st := testServerCfg(t, nil, func(s *Server) {
+		generousReauth(s)
+		s.ConfigPath = path
+	})
+	if err := st.SetUserAdmin(t.Context(), "u1", true); err != nil {
+		t.Fatal(err)
+	}
+	cookie := loginCookie(t, ts)
+	_, page := page(t, ts, cookie, "/ui/settings?section=admin&view=transcribe")
+	return ts, cookie, path, extractCSRF(t, page)
+}
+
+func transcribeForm(csrf string, fields map[string]string) map[string][]string {
+	form := map[string][]string{"csrf": {csrf}, "admin_password": {"hunter2hunter"}}
+	for k, v := range fields {
+		form[k] = []string{v}
+	}
+	return form
+}
+
+func fileUnchanged(t *testing.T, path, before string) {
+	t.Helper()
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) != before {
+		t.Fatalf("the file changed:\n%s", after)
 	}
 }

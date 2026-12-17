@@ -1082,31 +1082,6 @@ a copy.
 If you used the old alignment worker, remove it and its Compose override.
 Existing M4B links and reading positions stay intact.
 
-## Speech-to-text for audiobooks
-
-When converting a local M4B position to a reading position, the server
-can transcribe a short clip and match its words to the text. Any
-OpenAI-compatible transcription API works, hosted or local; the server
-sends it short slices of the audio.
-
-| Setting in `[speech_to_text]` | Environment variable | Default |
-| --- | --- | --- |
-| `enabled` | `LISEUR_STT_ENABLED` | `true` |
-| `url` | `LISEUR_STT_URL` | `https://api.groq.com/openai/v1` |
-| `api_key` | `LISEUR_STT_API_KEY` | none |
-| `model` | `LISEUR_STT_MODEL` | `whisper-large-v3-turbo` |
-
-The Groq default stays off until it has a key.
-
-An administrator can also edit the section from
-**Settings → Administration → Speech-to-text**, under the same rules as
-the Audiobookshelf page (ADR-0063): saving it enabled first transcribes
-one second of silence and writes nothing if that fails, a blank key
-field keeps the saved key, `LISEUR_STT_API_KEY` is used but never copied
-into the file, and `LISEUR_STT_ENABLED`, `LISEUR_STT_URL` or
-`LISEUR_STT_MODEL` in the environment makes the page read-only. A saved
-change applies at the next start.
-
 ## Resuming an ebook from Spotify
 
 Readers can link an EPUB to its Spotify audiobook and pull their
@@ -1362,6 +1337,20 @@ Migrations run at startup under a cross-process lock. If a migration
 fails, the server refuses to start rather than run against a partially
 migrated schema. Back up before upgrades.
 
+### Speech-to-text removed
+
+Live speech-to-text is gone: the server no longer transcribes audio clips
+to pin a listening position to a sentence. A short transcript made by
+[liseur-transcribe](#audiobook-transcripts) does the same job, and better,
+for an audiobook that should follow the page. Locate still answers, from
+chapter interpolation or from the transcript's own passage timings.
+
+A configuration file that still holds `[speech_to_text]`, or the older
+`[audiobookshelf]` `stt_url`, `stt_api_key` and `stt_model` keys, still
+starts. So does an environment that still exports `LISEUR_STT_*` or
+`LISEUR_ABS_STT_*`. One warning at startup names what was ignored; the
+settings do nothing and are safe to delete.
+
 ### Assistant connections, migrations 28 and 29
 
 Migration 28 adds four empty tables for the assistant endpoint's
@@ -1377,25 +1366,6 @@ two empty tables (`user_spotify_tokens` and `user_book_spotify`) for
 per-user Spotify connections and book links. Existing libraries and
 reading state are unchanged. The `spotifySync` migration adds the client ID
 and per-pair timeline. The feature stays off until configured.
-
-### Speech-to-text moved to `[speech_to_text]`
-
-The speech-to-text settings used to sit under `[audiobookshelf]`, though
-native audiobooks use them too. They now have their own section, and a
-server still carrying the old names refuses to start and names the
-replacement for each one, rather than quietly turning transcription off:
-
-| Old | New |
-| --- | --- |
-| `[audiobookshelf]` `stt_url` | `[speech_to_text]` `url` |
-| `[audiobookshelf]` `stt_api_key` | `[speech_to_text]` `api_key` |
-| `[audiobookshelf]` `stt_model` | `[speech_to_text]` `model` |
-| `LISEUR_ABS_STT_URL` | `LISEUR_STT_URL` |
-| `LISEUR_ABS_STT_API_KEY` | `LISEUR_STT_API_KEY` |
-| `LISEUR_ABS_STT_MODEL` | `LISEUR_STT_MODEL` |
-
-The Audiobookshelf admin page refuses to save while the file still holds
-the old keys, because rewriting the section would drop them.
 
 ### Settings stay on the device, the deviceSettings migration
 

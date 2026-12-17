@@ -3735,7 +3735,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [book_id, audiobook, stt_enabled, mapping, audio_time, progression]
+                required: [book_id, audiobook, mapping, audio_time, progression]
                 properties:
                   book_id: { type: string }
                   audiobook:
@@ -3763,7 +3763,6 @@ paths:
                             title: { type: string }
                             start: { type: number }
                             end: { type: number }
-                  stt_enabled: { type: boolean }
                   mapping:
                     type: object
                     required: [source, segments, resources, full_narrative]
@@ -3898,13 +3897,8 @@ paths:
       security: [{ deviceToken: [] }]  # requires library-read scope
       description: |
         Translates between an audio timestamp (`audio_time` → `locator`) and
-        a book position (`locator` or `progression` → `audio_time`). When
-        `refine_stt: true` is passed with `audio_time` and Whisper STT is
-        configured, slices `[max(seg.a0, t - 10s), t]` from the local `.m4b`,
-        transcribes the spoken passage, and matches it unambiguously within
-        the mapped EPUB spine document to return the exact sentence highlight;
-        falls back to chapter interpolation with `stt_matched: false` when
-        disabled, rate-limited, or ambiguous.
+        a book position (`locator` or `progression` → `audio_time`), through
+        the mapping's chapter or transcript interpolation.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
@@ -3915,7 +3909,6 @@ paths:
               type: object
               properties:
                 audio_time: { type: number, minimum: 0 }
-                refine_stt: { type: boolean, default: false }
                 progression: { type: number, minimum: 0, maximum: 1 }
                 locator: { type: object }
       responses:
@@ -3934,8 +3927,6 @@ paths:
                   progression: { type: number }
                   locator: { type: object }
                   segment: { type: object }
-                  stt_matched: { type: boolean }
-                  transcript: { type: string }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }

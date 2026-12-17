@@ -190,17 +190,6 @@ socket = ""
 # from = "/media/audiobooks"  # path on Audiobookshelf
 # to = "/audiobooks"         # path on Sync
 
-# Speech-to-text pins a listening position to the sentence being read,
-# for native folder audiobooks and Audiobookshelf alike. Any
-# OpenAI-compatible transcription API works; a configured one receives
-# short slices of the audio. The Groq default stays off until it has a
-# key. Also editable from the administration page (ADR-0063).
-[speech_to_text]
-enabled = true
-url = "https://api.groq.com/openai/v1"
-model = "whisper-large-v3-turbo"
-# api_key = ""              # prefer LISEUR_STT_API_KEY
-
 # A read-only MCP endpoint at /mcp for ChatGPT and other assistants,
 # behind a built-in OAuth server (ADR-0069). Off by default. public_url
 # is the https origin assistants reach this server at; tokens are bound

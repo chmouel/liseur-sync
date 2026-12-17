@@ -1,6 +1,6 @@
 # ADR-0063: Speech-to-text has its own section and admin page
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0075](0075-drop-live-speech-to-text.md)
 - **Date:** 2026-11-04
 - **Depends on:** [ADR-0057](0057-native-watched-folder-audiobooks.md),
   [ADR-0062](0062-configuring-audiobookshelf-from-the-admin-page.md)

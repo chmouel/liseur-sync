@@ -250,7 +250,6 @@ templ settingsAdminBody(prefix string, csrf string, v settingsView) {
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminMirror), "Mirror", v.Admin.View == settingsAdminMirror)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminAudiobookshelf), "Audiobookshelf", v.Admin.View == settingsAdminAudiobookshelf)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminTranscribe), "Transcription", v.Admin.View == settingsAdminTranscribe)
-		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminSpeechToText), "Speech-to-text", v.Admin.View == settingsAdminSpeechToText)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminSpotify), "Spotify", v.Admin.View == settingsAdminSpotify)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminAssistants), "AI assistants", v.Admin.View == settingsAdminAssistants)
 	</nav>
@@ -266,8 +265,6 @@ templ settingsAdminBody(prefix string, csrf string, v settingsView) {
 		@adminAudiobookshelfBody(prefix, csrf, v.Admin.AudiobookshelfPanel, v.Flash)
 	} else if v.Admin.View == settingsAdminTranscribe {
 		@adminTranscribe(prefix, csrf, v.Admin.Transcribe, v.Flash)
-	} else if v.Admin.View == settingsAdminSpeechToText {
-		@adminSpeechToTextBody(prefix, csrf, v.Admin.SpeechToText, v.Flash)
 	} else if v.Admin.View == settingsAdminSpotify {
 		@adminSpotifyBody(prefix, csrf, v.Admin.Spotify, v.Flash)
 	} else if v.Admin.View == settingsAdminAssistants {

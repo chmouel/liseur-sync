@@ -192,46 +192,72 @@ func TestEveryTopLevelKeyIsNamedInTheHint(t *testing.T) {
 	}
 }
 
-// TestMovedSpeechToTextSettingsAreRefusedByName: the settings left
-// [audiobookshelf] because native audiobooks use them too. A deployment
-// still carrying the old spelling must be told where they went, not have
-// transcription quietly switch off.
-func TestMovedSpeechToTextSettingsAreRefusedByName(t *testing.T) {
-	_, err := Load(writeConfig(t, "[audiobookshelf]\nstt_api_key = \"k\"\n"))
-	if err == nil || !strings.Contains(err.Error(), "speech_to_text.api_key") {
-		t.Fatalf("old file key: got %v", err)
-	}
-
-	t.Setenv("LISEUR_ABS_STT_API_KEY", "k")
-	_, err = Load("")
-	if err == nil || !strings.Contains(err.Error(), "LISEUR_STT_API_KEY") {
-		t.Fatalf("old environment variable: got %v", err)
-	}
-}
-
-func TestSpeechToTextSection(t *testing.T) {
-	t.Setenv("LISEUR_STT_API_KEY", "env-key")
+// TestARetiredSpeechToTextSectionStillLoads: live speech-to-text was
+// removed (ADR-0075), but a deployment that still carries the table must
+// start. The values are decoded and ignored.
+func TestARetiredSpeechToTextSectionStillLoads(t *testing.T) {
 	cfg, err := Load(writeConfig(t,
-		"[speech_to_text]\nurl = \"http://127.0.0.1:8000/v1/\"\nmodel = \"whisper-small\"\n"))
+		"[speech_to_text]\nenabled = true\nurl = \"https://stt.example/v1\"\napi_key = \"k\"\nmodel = \"whisper-small\"\n"))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a stale [speech_to_text] table refused to load: %v", err)
 	}
-	want := SpeechToTextConfig{Enabled: true, URL: "http://127.0.0.1:8000/v1", APIKey: "env-key", Model: "whisper-small"}
-	if cfg.SpeechToText != want || !cfg.SpeechToText.Active() {
-		t.Fatalf("got %+v", cfg.SpeechToText)
-	}
-
-	if _, err := Load(writeConfig(t, "[speech_to_text]\nurl = \"https://u:p@stt.example/v1\"\n")); err == nil {
-		t.Fatal("a URL carrying credentials was accepted")
+	// Decoded only so the decoder does not call the table an unknown key;
+	// nothing reads it, and no live setting moved.
+	if cfg.Transcribe.Enabled != true || cfg.RetiredSpeechToText["model"] != "whisper-small" {
+		t.Fatalf("unexpected configuration: %+v %+v", cfg.Transcribe, cfg.RetiredSpeechToText)
 	}
 }
 
-func TestDefaultSpeechToTextNeedsAKey(t *testing.T) {
-	cfg, err := Load("")
+// TestARetiredSpeechToTextTableLoadsWhateverKeysItHolds: the table is
+// absorbed whole, so a key nobody ever defined is not an unknown-key error
+// either (ADR-0075).
+func TestARetiredSpeechToTextTableLoadsWhateverKeysItHolds(t *testing.T) {
+	cfg, err := Load(writeConfig(t,
+		"[speech_to_text]\ntimeout = \"30s\"\nlanes = 4\nnested = { a = [1, 2] }\n\n[content]\ncache_dir = \"covers\"\n"))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("an unfamiliar [speech_to_text] key refused to load: %v", err)
 	}
-	if cfg.SpeechToText.Active() {
-		t.Fatalf("the keyless Groq default counts as enabled: %+v", cfg.SpeechToText)
+	if cfg.RetiredSpeechToText["timeout"] != "30s" || cfg.RetiredSpeechToText["lanes"] != int64(4) {
+		t.Fatalf("the table was not absorbed whole: %+v", cfg.RetiredSpeechToText)
+	}
+}
+
+// TestAnUnknownKeyOutsideTheRetiredTableIsStillRefused: absorption is
+// bounded to [speech_to_text]; everywhere else a typo still stops startup.
+func TestAnUnknownKeyOutsideTheRetiredTableIsStillRefused(t *testing.T) {
+	_, err := Load(writeConfig(t,
+		"[speech_to_text]\ntimeout = \"30s\"\n\n[content]\ncache_dirs = \"covers\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "content.cache_dirs") {
+		t.Fatalf("an unknown key outside the retired table was accepted: %v", err)
+	}
+}
+
+// TestLegacyAudiobookshelfSpeechToTextKeysStillLoad: the same settings used
+// to sit under [audiobookshelf]. They are ignored rather than refused, so an
+// upgrade cannot stop a working server.
+func TestLegacyAudiobookshelfSpeechToTextKeysStillLoad(t *testing.T) {
+	cfg, err := Load(writeConfig(t,
+		"[audiobookshelf]\nenabled = false\nstt_url = \"https://stt.example/v1\"\nstt_api_key = \"k\"\nstt_model = \"whisper-small\"\n"))
+	if err != nil {
+		t.Fatalf("legacy audiobookshelf speech-to-text keys refused to load: %v", err)
+	}
+	// The keys land in the retired fields and nowhere else: they never
+	// become a base URL, an account or a credential.
+	if cfg.Audiobookshelf.BaseURL != "" || cfg.Audiobookshelf.APIKey != "" ||
+		cfg.Audiobookshelf.RetiredSTTModel != "whisper-small" {
+		t.Fatalf("unexpected configuration: %+v", cfg.Audiobookshelf)
+	}
+}
+
+// TestRetiredSpeechToTextEnvironmentStillLoads: a deployment that still
+// exports the variables must boot, from either spelling.
+func TestRetiredSpeechToTextEnvironmentStillLoads(t *testing.T) {
+	for _, name := range []string{"LISEUR_STT_API_KEY", "LISEUR_ABS_STT_API_KEY"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "k")
+			if _, err := Load(writeConfig(t, "[content]\ncache_dir = \"covers\"\n")); err != nil {
+				t.Fatalf("%s refused to load: %v", name, err)
+			}
+		})
 	}
 }

@@ -112,7 +112,7 @@ func verifySpotifyRewrite(before, rendered string, want SpotifyConfig) error {
 	if err != nil {
 		return safeConfigParseError("rewritten config would not parse", err)
 	}
-	if len(meta.Undecoded()) > 0 {
+	if len(undecodedUnknown(meta)) > 0 {
 		return errors.New("rewritten config carries unknown key(s)")
 	}
 	got := Default()

@@ -2847,13 +2847,13 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	background: transparent;
 	text-decoration: underline;
 }
-.reader-audio-stt-status {
+.reader-audio-status {
 	color: var(--muted);
 	font-size: 12px;
 	line-height: 18px;
 	text-align: center;
 }
-.reader-audio-stt-status:empty { display: none; }
+.reader-audio-status:empty { display: none; }
 .reader-audio-position {
 	display: flex;
 	align-items: center;
