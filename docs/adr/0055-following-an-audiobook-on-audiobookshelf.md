@@ -1,6 +1,6 @@
 # ADR-0055: Following an audiobook on Audiobookshelf
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR-0076](0076-audiobookshelf-transcripts.md) supersedes the mapping and completion rules.
 - **Date:** 2026-10-23
 - **Depends on:** [ADR-0047](0047-mirroring-reading-to-a-koreader-peer.md),
   [ADR-0048](0048-a-second-protocol-for-the-mirror.md),

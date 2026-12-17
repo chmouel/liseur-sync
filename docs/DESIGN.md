@@ -669,7 +669,8 @@ a transcript. Sync converts positions within verified passages.
 Position sync never
 fetches audio. Imported sessions have origin `audiobookshelf` and count
 toward statistics but not reading pace
-([ADR-0055](adr/0055-following-an-audiobook-on-audiobookshelf.md)).
+([ADR-0055](adr/0055-following-an-audiobook-on-audiobookshelf.md),
+[ADR-0076](adr/0076-audiobookshelf-transcripts.md)).
 Configure the integration in `[audiobookshelf]` or on the administration
 page. Changes take effect on restart
 ([ADR-0062](adr/0062-configuring-audiobookshelf-from-the-admin-page.md)).
@@ -694,7 +695,9 @@ ordered segments and discards the raw transcript.
 
 Local timings are shared and bound to both file digests. Audiobookshelf
 timings belong to the account and link generation. The bridge checks the
-item, duration and chapter revision. It has no remote file digest.
+item, duration and ordered playable file metadata. When that metadata
+matches the transcript, chapter edits alone preserve its timings.
+The bridge has no remote file digest.
 
 Positions interpolate within a verified passage in either direction.
 Gaps carry no position. A transcript alone cannot establish completion.
