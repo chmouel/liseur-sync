@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/chmouel/liseur-sync/internal/store/internal/personal"
 )
 
 // reindexBookTx rebuilds one book's search vector from what the book and
@@ -120,6 +121,10 @@ func (s *Store) SearchCatalogBooks(
 		return store.SearchResult{}, err
 	}
 	terms := store.SearchTerms(query.Text)
+	scores, err := personal.Matches(ctx, s.db, q(personal.Candidates), query, terms)
+	if err != nil {
+		return store.SearchResult{}, err
+	}
 	scored := len(terms) > 0
 	if !scored && len(query.Entities) == 0 {
 		// No words and no filter is not an error and not the whole
@@ -138,15 +143,27 @@ func (s *Store) SearchCatalogBooks(
 		args = append(args, effectiveSeriesArgs(query.UserID)...)
 	}
 	sqlText.WriteString(`SELECT ` + bookColumns)
-	if scored {
-		sqlText.WriteString(`, ` + rank)
-		args = append(args, matchExpression(terms))
+	if scores != "" {
+		sqlText.WriteString(`, hits.score FROM books b
+		 JOIN (
+		    WITH edits AS (SELECT key AS id, value::int AS score FROM jsonb_each_text(?::jsonb))
+		    SELECT b.id AS book_id, ` + rank + ` AS score FROM books b
+		     WHERE b.folder_id = ? AND b.search_vector @@ to_tsquery('simple', ?)
+		       AND b.id NOT IN (SELECT id FROM edits)
+		    UNION ALL
+		    SELECT id, score FROM edits WHERE score > 0
+		 ) hits ON hits.book_id = b.id`)
+		args = append(args, scores, matchExpression(terms), query.FolderID, matchExpression(terms))
+	} else {
+		if scored {
+			sqlText.WriteString(`, ` + rank)
+			args = append(args, matchExpression(terms))
+		}
+		sqlText.WriteString(` FROM books b`)
 	}
-	sqlText.WriteString(`
-	 FROM books b
-	 WHERE b.folder_id = ? AND b.status = 'active'`)
+	sqlText.WriteString(` WHERE b.folder_id = ? AND b.status = 'active'`)
 	args = append(args, query.FolderID)
-	if scored {
+	if scored && scores == "" {
 		sqlText.WriteString(`
 		   AND b.search_vector @@ to_tsquery('simple', ?)`)
 		args = append(args, matchExpression(terms))
@@ -171,7 +188,9 @@ func (s *Store) SearchCatalogBooks(
 	}
 	sqlText.WriteString(`
 	 ORDER BY `)
-	if scored {
+	if scores != "" {
+		sqlText.WriteString("hits.score DESC, ")
+	} else if scored {
 		sqlText.WriteString(rank + ` DESC, `)
 		args = append(args, matchExpression(terms))
 	}

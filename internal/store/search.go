@@ -27,16 +27,15 @@ const MaxSearchTerms = 12
 // backends honest about the same thing: `unicode61` folds case, and
 // `simple` does too, but only for the text they each index.
 func SearchTerms(text string) []string {
-	var terms []string
-	for _, field := range strings.FieldsFunc(FoldForSearch(text), func(r rune) bool {
+	words := SearchWords(text)
+	return words[:min(len(words), MaxSearchTerms)]
+}
+
+// SearchWords tokenizes indexed text without the query's term limit.
+func SearchWords(text string) []string {
+	return strings.FieldsFunc(FoldForSearch(text), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	}) {
-		terms = append(terms, field)
-		if len(terms) == MaxSearchTerms {
-			break
-		}
-	}
-	return terms
+	})
 }
 
 // diacriticFolder strips the marks that decompose off a letter, which is

@@ -91,7 +91,7 @@ func bookFormat(b store.CatalogBook) string {
 }
 
 func (in libraryFilter) matches(b store.CatalogBook, rel libraryRelations) bool {
-	if !matchesName(rel.Tags[b.ID], in.Tag) || !matchesName(metadataList(rel.personal[b.ID]["collections"]), in.Collection) || !matchesName(metadataList(rel.personal[b.ID]["genres"]), in.Genre) {
+	if !matchesName(rel.Tags[b.ID], in.Tag) || !matchesName(store.OverrideList(rel.personal[b.ID]["collections"]), in.Collection) || !matchesName(store.OverrideList(rel.personal[b.ID]["genres"]), in.Genre) {
 		return false
 	}
 	if in.Query != "" && !strings.Contains(strings.ToLower(strings.Join([]string{b.Title, b.Subtitle, bookAuthors(rel.Contributors[b.ID]), bookISBN(rel.Identifiers[b.ID])}, " ")), strings.ToLower(in.Query)) {

@@ -122,16 +122,27 @@ func (s *Server) goodreadsBooks(
 		if err != nil {
 			return nil, err
 		}
+		// What a reader corrected in the library is what they export.
+		edits, err := s.lookupPersonalEdits(r.Context(), userID, chunk)
+		if err != nil {
+			return nil, err
+		}
 		for _, id := range chunk {
 			book := out[id]
-			book.isbn = isbnFromIdentifiers(rel.Identifiers[id])
+			identifiers := rel.Identifiers[id]
+			if v, ok := store.OverrideText(edits[id], "isbn"); ok {
+				identifiers = []store.BookIdentifier{{Scheme: "isbn", Value: v}}
+			}
+			book.isbn = isbnFromIdentifiers(identifiers)
 			// Contributors come back in reading order, roles included:
 			// only the authors belong in a Goodreads author column.
+			var names []string
 			for _, c := range rel.Contributors[id] {
 				if c.Role == store.ContributorRoleAuthor {
-					book.authors = append(book.authors, c.Name)
+					names = append(names, c.Name)
 				}
 			}
+			book.authors = store.OverrideAuthors(edits[id], names)
 			out[id] = book
 		}
 	}

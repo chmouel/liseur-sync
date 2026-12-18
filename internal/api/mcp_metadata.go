@@ -47,54 +47,13 @@ func (m *mcpService) libraryRelations(ctx context.Context, userID string, books 
 		if len(raw) == 0 {
 			continue
 		}
-		values := map[string]string{}
-		for field, v := range raw {
-			var value string
-			if err := json.Unmarshal([]byte(v), &value); err != nil {
-				return libraryRelations{}, err
-			}
-			values[field] = value
-			switch field {
-			case "title":
-				b.Title = value
-			case "subtitle":
-				b.Subtitle = value
-			case "publisher":
-				b.Publisher = value
-			case "published_date":
-				b.PublishedDate = value
-			case "description":
-				b.Description = value
-			case "author":
-				cs := slices.DeleteFunc(rel.Contributors[b.ID], func(c store.BookContributor) bool { return c.Role == store.ContributorRoleAuthor })
-				if value != "" {
-					cs = append(cs, store.BookContributor{Name: value, Role: store.ContributorRoleAuthor})
-				}
-				rel.Contributors[b.ID] = cs
-			case "isbn":
-				rel.Identifiers[b.ID] = []store.BookIdentifier{{Scheme: "isbn", Value: value}}
-			case "language":
-				rel.Languages[b.ID] = metadataList(value)
-			case "tags":
-				rel.Tags[b.ID] = metadataList(value)
-			}
+		values, err := store.ApplyMetadataOverrides(b, &rel, raw)
+		if err != nil {
+			return libraryRelations{}, err
 		}
 		result.personal[b.ID] = values
 	}
 	return result, nil
-}
-
-func metadataList(value string) []string {
-	var names []string
-	seen := map[string]bool{}
-	for name := range strings.SplitSeq(value, "\n") {
-		key := metadata.NormalizeName(name)
-		if key != "" && !seen[key] {
-			names = append(names, strings.TrimSpace(name))
-			seen[key] = true
-		}
-	}
-	return names
 }
 
 func matchesName(names []string, filter string) bool {

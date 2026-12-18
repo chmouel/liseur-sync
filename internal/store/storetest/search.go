@@ -178,3 +178,79 @@ func testSearchIsScopedAndBounded(t *testing.T, open OpenFunc) {
 		}
 	}
 }
+
+func testSearchPersonalMetadata(t *testing.T, open OpenFunc) {
+	s := open(t)
+	ctx := t.Context()
+	alice := MkUser(t, s, "alice")
+	bob := MkUser(t, s, "bob")
+	folder := MkFolder(t, s, "personal-search", store.FolderPlain)
+	now := time.Now().UTC()
+	doReconcile(t, s, folder.ID, []store.ObservedBook{
+		{RelativePath: "one.epub", SizeBytes: 1, MTime: now, ContentSHA256: "one", Title: "Original",
+			Series:       []store.ObservedSeries{{Name: "Cycle"}},
+			Contributors: []store.ObservedContributor{{Name: "Unknown", Role: store.ContributorRoleAuthor}, {Name: "Helen", Role: "translator"}}},
+		{RelativePath: "two.epub", SizeBytes: 1, MTime: now, ContentSHA256: "two", Title: "Solitude"},
+	}, true, now)
+	id := bookIDByPath(t, s, folder.ID, "one.epub")
+	if err := s.EditCatalogMetadata(ctx, alice.ID, []store.CatalogMetadataEdit{{
+		BookID: id, Digest: "one", Proposed: store.Work{ID: "w", UserID: alice.ID, Title: "Original", CreatedAt: now},
+		Identifiers: []store.Identifier{{Kind: "sha256", Value: "one"}},
+		Fields: []store.WorkMetadataWrite{
+			{ID: "author", WriterID: "reader", Revision: 1, Field: "author", Value: `"García Márquez"`},
+			{ID: "title", WriterID: "reader", Revision: 1, Field: "title", Value: `"Cent ans de solitude"`},
+		},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	q := store.SearchQuery{FolderID: folder.ID, UserID: alice.ID, Personal: true, Limit: 1}
+	search := func(text string, want int) store.SearchResult {
+		t.Helper()
+		q.Text = text
+		result, err := s.SearchCatalogBooks(ctx, q)
+		if err != nil || len(result.Books) != want || (want == 1 && result.Books[0].ID != id) {
+			t.Fatalf("search %+v: %+v, %v", q, result, err)
+		}
+		return result
+	}
+	search("original", 0)
+	search("unknown", 0)
+	search("cent helen cycle garc", 1)
+	result := search("solitude", 1)
+	if !result.Truncated {
+		t.Fatal("missing truncation for private and indexed matches")
+	}
+	for _, facet := range result.Facets {
+		if facet.Name == "Unknown" {
+			q.Entities = []string{facet.ID}
+		}
+	}
+	if len(q.Entities) == 0 {
+		t.Fatal("lost the shared contributor facet")
+	}
+	if search("solitude", 1).Truncated {
+		t.Fatal("result still truncated after the facet excluded the second match")
+	}
+	q.Entities = []string{"absent"}
+	search("marquez", 0)
+	q.Entities = nil
+	q.Personal = false
+	search("garcia", 0)
+	search("original", 1)
+	q.Personal = true
+	q.UserID = bob.ID
+	search("garcia", 0)
+	search("unknown", 1)
+	q.UserID = alice.ID
+	for field, value := range map[string]string{"author": `""`, "title": `""`} {
+		if err := s.WriteWorkMetadata(ctx, alice.ID, "w", store.WorkMetadataWrite{ID: "clear-" + field, WriterID: "reader", Revision: 2, Field: field, Value: value}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	search("original", 1)
+	search("unknown", 0)
+	if err := s.WriteWorkMetadata(ctx, alice.ID, "w", store.WorkMetadataWrite{ID: "reset", WriterID: "reader", Revision: 3, Field: "author", Value: "null"}); err != nil {
+		t.Fatal(err)
+	}
+	search("unknown", 1)
+}

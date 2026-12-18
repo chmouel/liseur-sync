@@ -305,7 +305,7 @@ func mcpBook(b store.CatalogBook, rel libraryRelations) map[string]any {
 		out["available"] = false
 	}
 	for _, field := range []string{"genres", "collections"} {
-		if names := metadataList(rel.personal[b.ID][field]); len(names) > 0 {
+		if names := store.OverrideList(rel.personal[b.ID][field]); len(names) > 0 {
 			out[field] = names
 		}
 	}
@@ -341,6 +341,8 @@ func (m *mcpService) searchLibrary(ctx context.Context, raw json.RawMessage) (an
 		return nil, err
 	}
 	userID := mcpUser(ctx)
+	access, _ := oauth.AccessFrom(ctx)
+	personal := oauth.HasScope(access, oauth.ScopeLibraryWrite)
 	var found []store.CatalogBook
 	seen := map[string]bool{}
 	truncated := false
@@ -351,7 +353,9 @@ func (m *mcpService) searchLibrary(ctx context.Context, raw json.RawMessage) (an
 			return nil, err
 		}
 		for _, f := range folders {
-			res, err := m.s.St.SearchCatalogBooks(ctx, store.SearchQuery{FolderID: f.ID, UserID: userID, Text: in.Query, Limit: limit})
+			res, err := m.s.St.SearchCatalogBooks(ctx, store.SearchQuery{
+				FolderID: f.ID, UserID: userID, Text: in.Query, Limit: limit, Personal: personal,
+			})
 			if errors.Is(err, store.ErrNotFound) {
 				continue
 			}

@@ -61,6 +61,7 @@ func (s *Server) handleSearch(
 	result, err := s.St.SearchCatalogBooks(r.Context(), store.SearchQuery{
 		FolderID: folderID,
 		UserID:   readerID(u),
+		Personal: true,
 		Text:     text,
 		Entities: filters,
 		Limit:    searchPageSize,
@@ -75,11 +76,13 @@ func (s *Server) handleSearch(
 		bookIDs = append(bookIDs, b.ID)
 	}
 	authors, _ := s.St.CatalogAuthorsForBooks(r.Context(), u.ID, bookIDs)
+	edits := s.personalEdits(r.Context(), u.ID, bookIDs)
 
 	loc := userLoc(u)
 	for _, b := range result.Books {
 		v.Books = append(v.Books, BookRow{
-			ID: b.ID, Title: b.Title, Author: credit(authors[b.ID]),
+			ID: b.ID, Title: store.OverrideTitle(edits[b.ID], b.Title),
+			Author:  credit(store.OverrideAuthors(edits[b.ID], authors[b.ID])),
 			Added:   b.CreatedAt.In(loc).Format("Jan 2, 2006"),
 			CanGet:  b.Status == store.BookActive,
 			CanRead: bookReadable(b),

@@ -38,6 +38,13 @@ func testWorkMetadata(t *testing.T, open OpenFunc) {
 		t.Fatalf("read: %+v %v", metadata, err)
 	}
 
+	if edits, err := s.WorkDisplayOverrides(ctx, u.ID); err != nil || edits[w.ID]["title"] != `"Dune"` || edits[w.ID]["author"] != `"Frank Herbert"` {
+		t.Fatalf("display overrides for an unlinked work: %v, %v", edits, err)
+	}
+	if edits, err := s.WorkDisplayOverrides(ctx, other.ID); err != nil || len(edits) != 0 {
+		t.Fatalf("another reader's display overrides: %v, %v", edits, err)
+	}
+
 	// An empty string is a value somebody typed, and it is not "no
 	// override": only null unsets a field.
 	if err := put(u.ID, w.ID, "title-2", store.MetadataTitle, `""`); err != nil {

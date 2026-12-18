@@ -725,7 +725,7 @@ func (s *Store) WorkBookLinks(ctx context.Context, userID string) (map[string]st
 	// Keep the mapping even when the grant or active book is absent.
 	// NULLS LAST puts a usable copy ahead of any hidden or missing ones.
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT ubw.work_id, COALESCE(b.id, ''), COALESCE(b.media_type, ''), b.created_at
+		`SELECT ubw.work_id, COALESCE(b.id, ''), COALESCE(b.title, ''), COALESCE(b.media_type, ''), b.created_at
 		 FROM user_book_works ubw
 		 LEFT JOIN user_folders uf ON uf.user_id = ubw.user_id AND uf.folder_id = ubw.folder_id
 		 LEFT JOIN books b ON b.folder_id = uf.folder_id AND b.id = ubw.book_id AND b.status = 'active'
@@ -740,7 +740,7 @@ func (s *Store) WorkBookLinks(ctx context.Context, userID string) (map[string]st
 		var workID string
 		var link store.WorkBookLink
 		var created sql.NullString
-		if err := rows.Scan(&workID, &link.BookID, &link.MediaType, &created); err != nil {
+		if err := rows.Scan(&workID, &link.BookID, &link.Title, &link.MediaType, &created); err != nil {
 			return nil, err
 		}
 		if _, ok := links[workID]; ok {

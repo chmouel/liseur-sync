@@ -212,6 +212,7 @@ func Run(t *testing.T, open OpenFunc) {
 	t.Run("SearchFindsBooksByEverythingTheySay", func(t *testing.T) {
 		testSearchFindsBooksByEverythingTheySay(t, open)
 	})
+	t.Run("SearchPersonalMetadata", func(t *testing.T) { testSearchPersonalMetadata(t, open) })
 	t.Run("SearchFollowsTheCatalogItIndexes", func(t *testing.T) {
 		testSearchFollowsTheCatalogItIndexes(t, open)
 	})

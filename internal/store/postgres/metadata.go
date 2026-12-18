@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/chmouel/liseur-sync/internal/store/internal/personal"
 )
 
 func (s *Store) WriteWorkMetadata(ctx context.Context, userID, workID string, item store.WorkMetadataWrite) error {
@@ -318,9 +319,8 @@ func (s *Store) MetadataHeads(ctx context.Context, userID string) (map[string]ma
 // CatalogMetadataForBooks reads private overrides for one granted page.
 // The values are canonical JSON, just like ReadWorkMetadata.
 func (s *Store) CatalogMetadataForBooks(ctx context.Context, userID string, bookIDs []string) (map[string]map[string]string, error) {
-	out := map[string]map[string]string{}
 	if len(bookIDs) == 0 {
-		return out, nil
+		return map[string]map[string]string{}, nil
 	}
 	placeholders, args := inArgs(bookIDs)
 	rows, err := s.db.QueryContext(ctx, q(`SELECT l.book_id, m.field, m.value
@@ -328,19 +328,10 @@ func (s *Store) CatalogMetadataForBooks(ctx context.Context, userID string, book
  JOIN user_folders uf ON uf.user_id=l.user_id AND uf.folder_id=l.folder_id
  JOIN work_metadata_overrides m ON m.user_id=l.user_id AND m.work_id=l.work_id
  WHERE l.book_id IN (`+placeholders+`) AND l.user_id=? AND m.value <> 'null'`), append(args, userID)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var book, field, value string
-		if err := rows.Scan(&book, &field, &value); err != nil {
-			return nil, err
-		}
-		if out[book] == nil {
-			out[book] = map[string]string{}
-		}
-		out[book][field] = value
-	}
-	return out, rows.Err()
+	return personal.Fields(rows, err)
+}
+
+func (s *Store) WorkDisplayOverrides(ctx context.Context, userID string) (map[string]map[string]string, error) {
+	return personal.Fields(s.db.QueryContext(ctx, q(`SELECT work_id, field, value FROM work_metadata_overrides
+ WHERE user_id = ? AND field IN ('title', 'author') AND value <> 'null'`), userID))
 }

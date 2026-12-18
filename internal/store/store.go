@@ -818,6 +818,7 @@ type UserBookWork struct {
 // mapped work. The zero value means every copy is missing or hidden.
 type WorkBookLink struct {
 	BookID    string
+	Title     string
 	MediaType string
 	CreatedAt time.Time
 }
@@ -931,6 +932,9 @@ type SearchQuery struct {
 	// index is deliberately shared and keeps indexing what the folder
 	// observed.
 	UserID string
+	// Personal matches this reader's title and author edits. Catalog-only
+	// callers leave it off. Books and facet names still come from the catalog.
+	Personal bool
 	// Text is what the person typed. It is treated as words to match,
 	// never as index syntax, so no character in it can change how the
 	// query is read.
@@ -2202,6 +2206,8 @@ type Store interface {
 	// different content is ErrIDMismatch and never rewrites a newer field.
 	WriteWorkMetadata(ctx context.Context, userID, workID string, item WorkMetadataWrite) error
 	EditCatalogMetadata(ctx context.Context, userID string, edits []CatalogMetadataEdit) error
+	// WorkDisplayOverrides returns private title and author edits keyed by work, including works with no catalog book.
+	WorkDisplayOverrides(ctx context.Context, userID string) (map[string]map[string]string, error)
 	CatalogMetadataForBooks(ctx context.Context, userID string, bookIDs []string) (map[string]map[string]string, error)
 	ReadWorkMetadata(ctx context.Context, userID, workID string) (WorkMetadata, error)
 	// PutWorkCover stores an already-rendered image and returns the stamp

@@ -91,6 +91,7 @@ func (s *Server) exportShelfRows(
 		}
 	}
 	v := LibraryView{
+		exporting:    true,
 		Filter:       filter,
 		includeShelf: s.audiobookAccess(u),
 		Sort:         normalizeSort(r.URL.Query().Get("sort")),
@@ -131,7 +132,7 @@ func writeCSV(
 func (s *Server) exportRows(
 	r *http.Request, u *store.User, v LibraryView, folders []string,
 ) ([]LibraryRow, error) {
-	src, err := s.librarySource(r, u)
+	src, err := s.librarySource(r, u, v)
 	if err != nil {
 		return nil, err
 	}

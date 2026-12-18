@@ -167,7 +167,11 @@ templ bookBody(prefix, csrf string, b BookView) {
 							if i > 0 {
 								{ ", " }
 							}
-							<a href={ prefix + author.URL }>{ author.Name }</a>
+							if author.URL != "" {
+								<a href={ prefix + author.URL }>{ author.Name }</a>
+							} else {
+								{ author.Name }
+							}
 						}
 					</p>
 				}
@@ -298,7 +302,11 @@ templ bookBody(prefix, csrf string, b BookView) {
 					<dt>Contributors</dt>
 					<dd class="chips">
 						for _, c := range b.Contributors {
-							<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
+							if c.URL != "" {
+								<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
+							} else {
+								<span class="chip">{ c.Name }</span>
+							}
 						}
 					</dd>
 				</div>

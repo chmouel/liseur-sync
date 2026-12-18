@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/chmouel/liseur-sync/internal/store/internal/personal"
 )
 
 // reindexBookTx rebuilds one book's search row from what the book and its
@@ -125,6 +126,10 @@ func (s *Store) SearchCatalogBooks(
 		return store.SearchResult{}, err
 	}
 	terms := store.SearchTerms(query.Text)
+	scores, err := personal.Matches(ctx, s.db, personal.Candidates, query, terms)
+	if err != nil {
+		return store.SearchResult{}, err
+	}
 	scored := len(terms) > 0
 	if !scored && len(query.Entities) == 0 {
 		// No words and no filter is not an error and not the whole
@@ -145,11 +150,26 @@ func (s *Store) SearchCatalogBooks(
 		args = append(args, effectiveSeriesArgs(query.UserID)...)
 	}
 	sqlText.WriteString(`SELECT ` + bookColumns)
+	rank := bm25Weights
+	if scores != "" {
+		rank = "hits.score"
+	}
 	if scored {
-		sqlText.WriteString(`, ` + bm25Weights)
+		sqlText.WriteString(`, ` + rank)
 	}
 	sqlText.WriteString(` FROM books b`)
-	if scored {
+	if scores != "" {
+		sqlText.WriteString(`
+		 JOIN (
+		    WITH edits AS (SELECT key AS id, value AS score FROM json_each(?))
+		    SELECT book_id, ` + bm25Weights + ` AS score FROM book_search
+		     WHERE book_search MATCH ? AND folder_id = ?
+		       AND book_id NOT IN (SELECT id FROM edits)
+		    UNION ALL
+		    SELECT id, -score FROM edits WHERE score > 0
+		 ) hits ON hits.book_id = b.id`)
+		args = append(args, scores, matchExpression(terms), query.FolderID)
+	} else if scored {
 		sqlText.WriteString(`
 		 JOIN book_search ON book_search.book_id = b.id
 		   AND book_search MATCH ?`)
@@ -179,7 +199,7 @@ func (s *Store) SearchCatalogBooks(
 	sqlText.WriteString(`
 	 ORDER BY `)
 	if scored {
-		sqlText.WriteString(bm25Weights + `, `)
+		sqlText.WriteString(rank + `, `)
 	}
 	// Newest first among equals, matching every other catalog listing.
 	sqlText.WriteString(`b.created_at DESC, b.id LIMIT ?`)

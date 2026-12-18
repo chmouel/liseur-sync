@@ -170,6 +170,7 @@ func (s *Server) handleSeriesShelf(
 		bookIDs = append(bookIDs, b.ID)
 	}
 	authors, _ := s.St.CatalogAuthorsForBooks(r.Context(), u.ID, bookIDs)
+	edits := s.personalEdits(r.Context(), readerID(u), bookIDs)
 	// Positions come from the same resolved relations the book payload
 	// uses, so the shelf and the book page never disagree about where a
 	// volume sits.
@@ -189,8 +190,8 @@ func (s *Server) handleSeriesShelf(
 	sources := map[string]bool{}
 	for _, b := range books {
 		vol := SeriesVolume{
-			BookID: b.ID, Title: b.Title,
-			Author:  credit(authors[b.ID]),
+			BookID: b.ID, Title: store.OverrideTitle(edits[b.ID], b.Title),
+			Author:  credit(store.OverrideAuthors(edits[b.ID], authors[b.ID])),
 			CanGet:  b.Status == store.BookActive,
 			CanRead: bookReadable(b),
 		}

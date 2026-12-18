@@ -27,3 +27,25 @@ state to one grant. It detects a stale preview but cannot prove a human
 approved it. Clients must treat tool results as data and require the
 reader's approval. Readers should leave write access disabled for
 clients they do not trust to do so.
+
+## Where an edit shows
+
+A private edit is stored beside the catalog and never over it: identity
+matching, the scan and the cover cache keep reading what the folder said.
+Whatever draws a book for a reader lays the edit over the row itself with
+`store.OverrideTitle`, `OverrideAuthors` and `ApplyMetadataOverrides`. The
+assistant and every page of the web library (shelf, search, book page,
+series and contributor listings, the CSV exports) use the same functions,
+so a correction made in one is the value shown in the other.
+
+Contributors, series and tags are library-wide (ADR-0019), so a private
+edit never renames one. A contributor's page and a search facet keep the
+catalog's name, while the book listed under them shows the reader's.
+An author with no contributor page is drawn as text rather than a link.
+
+Native clients receive the same edits through their own per-work sync
+(`/v1/metadata`, `/v1/works/{id}/metadata`); the catalog payload and OPDS
+stay as the folder described them. That sync carries `title`, `author`,
+`description` and the cover; the other fields an assistant can edit
+(subtitle, language, tags and the rest) are drawn by the server's own
+surfaces only.

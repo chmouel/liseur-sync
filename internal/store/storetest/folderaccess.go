@@ -313,13 +313,13 @@ func testFolderGrantCreation(t *testing.T, open OpenFunc) {
 		t.Fatal(err)
 	}
 	check("both active", store.WorkBookLink{
-		BookID: first.ID, MediaType: first.MediaType, CreatedAt: first.CreatedAt,
+		BookID: first.ID, Title: first.Title, MediaType: first.MediaType, CreatedAt: first.CreatedAt,
 	})
 	if err := s.UnassignUserFolder(ctx, "creator", first.FolderID); err != nil {
 		t.Fatal(err)
 	}
 	check("first revoked", store.WorkBookLink{
-		BookID: second.ID, MediaType: second.MediaType, CreatedAt: second.CreatedAt,
+		BookID: second.ID, Title: second.Title, MediaType: second.MediaType, CreatedAt: second.CreatedAt,
 	})
 	doReconcile(t, s, second.FolderID, []store.ObservedBook{{
 		RelativePath: "other.epub", SizeBytes: 1, MTime: now, ContentSHA256: "other",

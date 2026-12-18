@@ -51,6 +51,15 @@ func TestMCPEditBooks(t *testing.T) {
 	if got := f.mustCall(t, token, "list_library", map[string]any{"query": "lovelace"}); len(got["books"].([]any)) != 2 {
 		t.Fatal(got)
 	}
+	for _, tc := range []struct {
+		token string
+		count int
+	}{{token, 2}, {read, 0}} {
+		got := f.mustCall(t, tc.token, "search_library", map[string]any{"query": "lovelace"})
+		if len(got["books"].([]any)) != tc.count {
+			t.Fatal(got)
+		}
+	}
 	link, err := f.st.UserBookWork(ctx, f.user.ID, one)
 	if err != nil {
 		t.Fatal(err)
