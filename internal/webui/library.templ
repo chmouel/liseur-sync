@@ -272,7 +272,7 @@ templ heroCard(prefix string, row LibraryRow) {
 		</a>
 		<div class="herotext">
 			<p class="herolabel">Continue reading</p>
-			<h2 id="resume-title"><a class="title" href={ row.href(prefix) }>{ orPlaceholder(row.Title) }</a></h2>
+			<h2 id="resume-title"><a class="title" href={ row.detailURL(prefix) }>{ orPlaceholder(row.Title) }</a></h2>
 			if row.Author != "" {
 				<p class="by">{ row.Author }</p>
 			}
@@ -289,7 +289,9 @@ templ heroCard(prefix string, row LibraryRow) {
 			}
 			<div class="heroactions">
 				<a class="btn primary" href={ row.href(prefix) }>Resume reading</a>
-				<button class="shelf-trigger" type="button" popovertarget="resume-links" aria-label="More book actions">⋯</button>
+				<button class="shelf-trigger" type="button" popovertarget="resume-links" aria-label="More book actions">
+					<span class="book-action-dots" aria-hidden="true">⋯</span>
+				</button>
 				<div id="resume-links" class="shelfpanel">
 					if row.HasAudio {
 						<a class="btn" href={ prefix + "books/" + row.BookID + "#listen" }>Listen</a>
@@ -460,7 +462,7 @@ templ libraryCard(prefix, csrf string, row LibraryRow) {
 			</div>
 		}
 		<div class="caption">
-			<a class="title" href={ row.href(prefix) }>{ orPlaceholder(row.Title) }</a>
+			<a class="title" href={ row.detailURL(prefix) }>{ orPlaceholder(row.Title) }</a>
 			@bookMenu(prefix, csrf, row)
 		</div>
 		if row.Author != "" {
@@ -495,7 +497,7 @@ templ audioBadge(prefix string, row LibraryRow) {
 templ bookMenu(prefix, csrf string, row LibraryRow) {
 	<details class="bookmenu">
 		<summary title="More actions" aria-label={ "More actions for " + orPlaceholder(row.Title) }>
-			<span aria-hidden="true">⋯</span>
+			<span class="book-action-dots" aria-hidden="true">⋯</span>
 		</summary>
 		<div class="menu">
 			if row.BookID != "" {
@@ -558,7 +560,7 @@ templ libraryTable(prefix, csrf string, v LibraryView) {
 			<tr>
 				<td>
 					if row.BookID != "" {
-						<a href={ row.href(prefix) }>
+						<a href={ row.href(prefix) } aria-label={ row.hint() }>
 							<img
 								class="cover-thumb"
 								src={ prefix + "books/" + row.BookID + "/cover?size=thumbnail" }
@@ -571,7 +573,7 @@ templ libraryTable(prefix, csrf string, v LibraryView) {
 					}
 				</td>
 				<td>
-					<a href={ row.href(prefix) }>{ orPlaceholder(row.Title) }</a>
+					<a href={ row.detailURL(prefix) }>{ orPlaceholder(row.Title) }</a>
 					if row.HasAudio {
 						<a class="audio-tag" href={ prefix + "books/" + row.BookID + "#listen" } title="Listen to the audiobook">
 							@uiIcon("Audiobookshelf")

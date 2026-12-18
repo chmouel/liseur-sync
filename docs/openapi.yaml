@@ -2692,6 +2692,13 @@ paths:
           in: query
           description: The words to match. Absent or empty matches every book, which is useful with `entity`.
           schema: { type: string, maxLength: 512 }
+        - name: personal
+          in: query
+          description: |
+            Requires sync in addition to library-read when true. Match the reader's
+            title and author edits before limiting results and return display_overrides.
+            Catalog books and facet names keep their original values.
+          schema: { type: boolean, default: false }
         - name: entity
           in: query
           description: Narrow to books claiming this entity, whatever its kind. Repeatable; filters are ANDed.
@@ -2706,7 +2713,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/SearchResult" }
-        "400": { $ref: "#/components/responses/Error", description: "Bad limit, over-long query, or malformed entity filter" }
+        "400": { $ref: "#/components/responses/Error", description: "Invalid personal flag, bad limit, over-long query, or malformed entity filter" }
+        "403": { $ref: "#/components/responses/Error", description: "Insufficient scopes for the requested search" }
         "404": { $ref: "#/components/responses/Error", description: "No such folder, or the folder is not granted to this account" }
 
   /v1/books/{id}:
@@ -5141,6 +5149,17 @@ components:
         books:
           type: array
           items: { $ref: "#/components/schemas/CatalogBook" }
+        display_overrides:
+          type: object
+          description: |
+            Present only for personal search. Maps returned book IDs to the reader's
+            display edits. An empty author hides all author credits. Empty titles
+            are omitted so the catalog title remains visible.
+          additionalProperties:
+            type: object
+            properties:
+              title: { type: string, minLength: 1 }
+              author: { type: string }
         facets:
           type: array
           description: |

@@ -149,6 +149,12 @@ check(page.present, 'the refresh removed the shelf');
 check(page.swapped, 'the refresh did not redraw anything');
 check(page.lists, 'the redrawn shelf does not list the book');
 check(page.cards > 0, 'the redrawn shelf has no cards');
+check(await evalIn(`(() => {
+  const details = document.querySelector('.bookcard .title').href;
+  return document.querySelector('.bookcard .art a').href === details + '/read' &&
+    document.querySelector('.resume .title').href === details &&
+    document.querySelector('.resume .art').href === details + '/read';
+})()`), 'grid and resume covers should open the reader and titles should open details');
 check(page.heading, 'the redrawn shelf is a bare fragment, not the page');
 check(page.button, 'the refresh button did not survive its own refresh');
 const landed = await evalIn(`location.href`);
@@ -192,6 +198,9 @@ const checkWidth = async (view) => {
   check(width <= 320, view + ' widened a 320px page to ' + width + 'px');
 };
 await checkWidth('Library grid');
+check(await evalIn(`document.querySelector('.bookcard .bookmenu summary').offsetWidth >= 44 &&
+  document.querySelector('.bookcard .bookmenu summary').offsetHeight >= 44`),
+  'the book menu should keep a full touch target');
 check(await evalIn(`document.querySelector('.libraryhead h1').offsetHeight <= 44 &&
   document.querySelector('.resume').getBoundingClientRect().bottom <=
     document.querySelector('.searchform').getBoundingClientRect().top &&
@@ -233,7 +242,10 @@ await evalIn(`document.querySelector('.viewtoggle button[value="list"]').click()
 await waitFor(`document.querySelector('.libraryshelf table') && document.readyState === 'complete'`,
   'the library list');
 await checkWidth('Library list');
-await evalIn(`document.querySelector('.libraryshelf td:last-child a').click()`);
+check(await evalIn(`document.querySelector('.libraryshelf .cover-thumb').closest('a').href ===
+  document.querySelector('.libraryshelf td:nth-child(2) a').href + '/read'`),
+  'the list cover should open the reader');
+await evalIn(`document.querySelector('.libraryshelf td:nth-child(2) a').click()`);
 await waitFor(`document.querySelector('.bookorganization') && document.readyState === 'complete'`,
   'book details');
 await checkWidth('Book details');

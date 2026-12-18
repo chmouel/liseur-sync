@@ -1511,6 +1511,15 @@ the query is read, and a query made only of punctuation matches nothing
 instead of erroring. Case and diacritics are folded, so `emile` finds
 `Émile`.
 
+With both `library-read` and `sync`, add `&personal=true` to match the
+reader's corrected titles and authors before the result limit. The
+response adds `display_overrides`, keyed by returned book ID. Apply its
+optional `title` and `author` to the search display only. An empty author
+hides the credit. An empty title is omitted, leaving the catalog title
+visible. Keep the original `books` values for identity matching and the
+original facet names for filtering. Without `personal=true`, search uses
+the catalog even if the token has both scopes.
+
 The answer is unpaged:
 
 ```json

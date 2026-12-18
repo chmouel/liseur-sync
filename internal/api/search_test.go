@@ -150,3 +150,71 @@ func TestSearchRefusesNonsenseWithoutFailing(t *testing.T) {
 		}
 	}
 }
+
+func TestPersonalSearchRequiresBothScopesAndKeepsCatalogEvidence(t *testing.T) {
+	f := newFolderFixture(t)
+	id, _ := f.publishWithAuthor(t, "one", "Original", "Unknown", []byte("book"))
+	mine := f.mintToken(t, f.user.ID, store.ScopeLibraryRead, store.ScopeSync)
+	other := f.mintToken(t, f.other.ID, store.ScopeLibraryRead, store.ScopeSync)
+	_, work := f.resolveBook(t, id, mine)
+	edit := func(field, value string, revision int64) {
+		t.Helper()
+		if err := f.st.WriteWorkMetadata(t.Context(), f.user.ID, work.WorkID, store.WorkMetadataWrite{
+			ID: store.NewID(), WriterID: "reader", Revision: revision, Field: field, Value: value,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit("title", `"Solitude"`, 1)
+	edit("author", `"García Márquez"`, 1)
+	edit("description", `"Private text"`, 1)
+
+	search := func(token, query string, want int) map[string]any {
+		t.Helper()
+		code, page := getJSON(t, f.ts.URL+"/v1/folders/"+f.folder.ID+"/search?"+query, token)
+		if code != want {
+			t.Fatalf("%s: got %d, want %d: %v", query, code, want, page)
+		}
+		return page
+	}
+	const query = "personal=true&q=garcia+solitude"
+	for _, scope := range []store.Scope{store.ScopeLibraryRead, store.ScopeSync} {
+		search(f.mintToken(t, f.user.ID, scope), query, http.StatusForbidden)
+	}
+	search(mine, "personal=bad", http.StatusBadRequest)
+	for _, page := range []map[string]any{
+		search(mine, "q=garcia", http.StatusOK),
+		search(mine, "personal=true&q=unknown", http.StatusOK),
+		search(other, query, http.StatusOK),
+	} {
+		if len(page["books"].([]any)) != 0 || len(asOverrides(page)) != 0 {
+			t.Fatalf("unexpected personal result: %v", page)
+		}
+	}
+	plain := search(mine, "q=original", http.StatusOK)
+	if _, ok := plain["display_overrides"]; ok || len(plain["books"].([]any)) != 1 {
+		t.Fatal(plain)
+	}
+	page := search(mine, query, http.StatusOK)
+	book := page["books"].([]any)[0].(map[string]any)
+	if book["title"] != "Original" || book["contributors"].([]any)[0].(map[string]any)["name"] != "Unknown" {
+		t.Fatalf("private edit changed catalog: %v", book)
+	}
+	fields := asOverrides(page)[id].(map[string]any)
+	if len(fields) != 2 || fields["title"] != "Solitude" || fields["author"] != "García Márquez" {
+		t.Fatal(fields)
+	}
+
+	edit("title", `""`, 2)
+	edit("author", `""`, 2)
+	page = search(mine, "personal=true&q=original", http.StatusOK)
+	fields = asOverrides(page)[id].(map[string]any)
+	if len(fields) != 1 || fields["author"] != "" {
+		t.Fatal(fields)
+	}
+}
+
+func asOverrides(page map[string]any) map[string]any {
+	edits, _ := page["display_overrides"].(map[string]any)
+	return edits
+}

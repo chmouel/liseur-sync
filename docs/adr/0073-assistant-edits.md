@@ -43,9 +43,10 @@ edit never renames one. A contributor's page and a search facet keep the
 catalog's name, while the book listed under them shows the reader's.
 An author with no contributor page is drawn as text rather than a link.
 
-Native clients receive the same edits through their own per-work sync
-(`/v1/metadata`, `/v1/works/{id}/metadata`); the catalog payload and OPDS
-stay as the folder described them. That sync carries `title`, `author`,
-`description` and the cover; the other fields an assistant can edit
-(subtitle, language, tags and the rest) are drawn by the server's own
-surfaces only.
+Native sync carries all eleven text fields through `/v1/works/{id}/metadata`
+and advertises changes through `/v1/metadata`. Liseur Android currently
+applies title, author, description and the separate cover choice.
+The catalog payload and OPDS stay as the folder described them. A native
+folder search with `personal=true` and both `library-read` and `sync`
+matches private titles and authors and returns their display values
+separately in `display_overrides`.

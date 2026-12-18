@@ -141,10 +141,8 @@ func (r LibraryRow) href(prefix string) string {
 	}
 }
 
-// detailURL is the page that holds everything this row can do: the
-// book when this server has one, the work's statistics when all it has
-// is a record of somebody reading it. The card's open button goes here
-// rather than growing a menu of its own.
+// detailURL takes the title to book details, or to the reading log
+// for a work synced without a catalog book.
 func (r LibraryRow) detailURL(prefix string) string {
 	if r.BookID != "" {
 		return prefix + "books/" + r.BookID

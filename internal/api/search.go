@@ -31,7 +31,8 @@ const maxSearchEntityFilters = 8
 // and the surest way to keep that true is for this route to have no
 // vocabulary for it.
 func (s *Server) HandleFolderSearch(w http.ResponseWriter, r *http.Request) {
-	if _, ok := auth.TokenFrom(r); !ok {
+	tok, ok := auth.TokenFrom(r)
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
@@ -41,6 +42,15 @@ func (s *Server) HandleFolderSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	query := r.URL.Query()
+	personal := query.Get("personal") == "true"
+	if values, present := query["personal"]; present && (len(values) != 1 || (!personal && values[0] != "false")) {
+		writeError(w, http.StatusBadRequest, "personal must be true or false")
+		return
+	}
+	if personal && !tok.Scopes.Allows(store.ScopeSync) {
+		writeError(w, http.StatusForbidden, "personal search requires sync")
+		return
+	}
 	text := query.Get("q")
 	if len(text) > maxSearchTextBytes {
 		writeError(w, http.StatusBadRequest, "search text is too long")
@@ -64,7 +74,8 @@ func (s *Server) HandleFolderSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := s.St.SearchCatalogBooks(r.Context(), store.SearchQuery{
 		FolderID: folderID,
-		UserID:   readerID(r),
+		UserID:   tok.UserID,
+		Personal: personal,
 		Text:     text,
 		Entities: entities,
 		Limit:    limit,
@@ -73,7 +84,7 @@ func (s *Server) HandleFolderSearch(w http.ResponseWriter, r *http.Request) {
 		writeCatalogError(w, err, "folder not found")
 		return
 	}
-	books, err := s.catalogBooksJSON(r.Context(), readerID(r), result.Books)
+	books, err := s.catalogBooksJSON(r.Context(), tok.UserID, result.Books)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "search failed")
 		return
@@ -85,11 +96,39 @@ func (s *Server) HandleFolderSearch(w http.ResponseWriter, r *http.Request) {
 			"book_count": f.BookCount,
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"books":     books,
 		"facets":    facets,
 		"truncated": result.Truncated,
-	})
+	}
+	if personal {
+		ids := make([]string, len(result.Books))
+		for i, b := range result.Books {
+			ids[i] = b.ID
+		}
+		edits, err := s.St.CatalogMetadataForBooks(r.Context(), tok.UserID, ids)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "search failed")
+			return
+		}
+		// Clients use the original catalog fields for identity and resets.
+		display := make(map[string]map[string]string)
+		for id, raw := range edits {
+			fields := map[string]string{}
+			if title := store.OverrideTitle(raw, ""); title != "" {
+				fields[store.MetadataTitle] = title
+			}
+			if author, ok := store.OverrideText(raw, store.MetadataAuthor); ok {
+				fields[store.MetadataAuthor] = author
+			}
+			if len(fields) > 0 {
+				display[id] = fields
+			}
+		}
+		out["display_overrides"] = display
+		w.Header().Set("Cache-Control", "private, no-store")
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // searchLimit reads the caller's limit, refusing a bad one rather than

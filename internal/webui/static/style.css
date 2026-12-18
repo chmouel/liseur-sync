@@ -1267,12 +1267,22 @@ a.chip:hover { background: var(--primary); border-color: var(--primary); color: 
 .bookmenu { flex: none; }
 .bookmenu summary {
 	list-style: none; cursor: pointer; color: var(--muted);
-	width: 1.6rem; height: 1.4rem; margin: -.1rem -.3rem 0 0;
+	width: 1.9rem; height: 1.4rem; margin-top: -.1rem;
 	display: grid; place-items: center; border-radius: var(--radius-sm);
 	font-size: 1rem; line-height: 1;
 }
 .bookmenu summary::-webkit-details-marker { display: none; }
 .bookmenu summary:hover, .bookmenu[open] summary { color: var(--ink); background: var(--surface-2); }
+.book-action-dots {
+	display: inline-grid; place-items: center; width: 1.9rem; height: 1.4rem;
+	border: 1px solid var(--line); border-radius: var(--radius);
+	background: var(--surface-2); color: var(--ink);
+	font-size: 1.25rem; font-weight: 700; line-height: 1;
+}
+:is(summary, button):is(:hover, :focus-visible) > .book-action-dots,
+.bookmenu[open] .book-action-dots {
+	background: var(--surface-3); border-color: var(--primary); color: var(--primary);
+}
 .bookmenu .menu {
 	position: absolute; right: 0; z-index: 25; margin-top: .2rem;
 	min-width: 10rem; padding: .3rem 0;
@@ -1293,7 +1303,7 @@ a.chip:hover { background: var(--primary); border-color: var(--primary); color: 
 .bookmenu .menu form { margin: 0; display: block; }
 .bookmenu .menu .reading-status { margin: 0; }
 @media (hover: none) {
-	.bookmenu summary { width: 2.25rem; height: 2rem; }
+	.bookmenu summary { width: 2.25rem; height: 2rem; margin: -.4rem -.175rem -.3rem 0; }
 	.bookmenu .menu a, .bookmenu .menu button.linkish { padding: .6rem .9rem; }
 }
 
@@ -2367,7 +2377,6 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	.resume .pct + .muted::before { content: "· "; }
 	.resume .heroactions { gap: .4rem; }
 	.resume .heroactions > .btn { flex: 1; min-height: 44px; padding-inline: .25rem; }
-	.resume .shelf-trigger { font-size: 1.35rem; }
 }
 
 /* A text tile's link fills the tile, so the whole of it opens the work. */
@@ -3093,7 +3102,10 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	}
 	.groupseries label.check input[type="checkbox"] { width: 1.15rem; height: 1.15rem; }
 
-	.bookmenu summary { width: 2.75rem; height: 2.75rem; margin: -.45rem -.5rem -.45rem 0; }
+	.bookmenu summary {
+		width: 2.75rem; height: 2.75rem; margin: -.6rem -.425rem -.65rem 0;
+	}
+	.bookcard .bookmenu summary { padding-bottom: .3rem; }
 	.bookrelations .chip,
 	.seriesnow .chip { min-height: 44px; padding: .35rem .75rem; }
 	.bookorganization td a {
