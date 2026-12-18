@@ -169,6 +169,39 @@ test("ticket replacement ignores the temporary zero position until metadata rest
   assert.equal(p.audio.currentTime, 200);
 });
 
+test("the reader tries Audiobookshelf if the local recording disappears after resolve", async () => {
+  const p = player();
+  p.context.catalogHasAudio = p.context.catalogHasAudiobookshelf = true;
+  p.context.audioToggleBtn.hidden = true;
+  const requests = [];
+  p.context.api = async path => {
+    requests.push(path);
+    if (path.endsWith("/info")) return { ok: false, status: 404 };
+    return { ok: true, json: async () => ({ audiobook: { id: "shelf", snapshot: "pinned" } }) };
+  };
+  await p.run("probeAudiobook()");
+  const info = "v1/books/b/audio/info";
+  assert.deepEqual(requests, [info, info + "?source=audiobookshelf"]);
+  assert.equal(p.context.audioToggleBtn.hidden, false);
+  assert.equal(p.run("readerAudioURL('ticket')"), "v1/books/b/audio/ticket?source=audiobookshelf&snapshot=pinned");
+});
+
+test("Audiobookshelf seeks by transcript track starts independently of chapters", async () => {
+  const p = player();
+  p.run(`audioInfo.audiobook = {
+    snapshot: "pinned", duration_seconds: 1000, split: true,
+    track_starts: [0, 199970], chapters: [{start: 0}, {start: 300}]
+  }`);
+  const mint = p.run("mintAudioTicket(true)");
+  await flush();
+  p.audio.readyState = 1;
+  await p.audio.emit("loadedmetadata");
+  assert.equal(await mint, true);
+  assert.equal(new URL(p.audio.src).searchParams.get("track"), "1");
+  assert.ok(Math.abs(p.audio.currentTime - 0.03) < 1e-6);
+  assert.equal(p.run("playhead.currentTime"), 200);
+});
+
 test("stalled network fetch does not stop accounting while buffered audio is still playing", async () => {
   const p = player();
   p.audio.paused = false;

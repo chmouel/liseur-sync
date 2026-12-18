@@ -1444,6 +1444,21 @@ book's folder and the audiobook's folder):
   is interpolated through the mapped chapter, or through the transcript's
   passage timings when `mapping.transcribed` is true.
 
+The web reader tries local audio first when `resolve` returns `has_audio`.
+If local audio is absent or unavailable and `has_audiobookshelf` is true,
+the reader checks
+`GET /v1/books/{id}/audio/info?source=audiobookshelf`. This verifies the
+account, EPUB and transcript against the current recording. The reply
+includes `audiobook.snapshot` in place of a local digest. Pass
+`?source=audiobookshelf&snapshot=<snapshot>` to both `audio/ticket` and
+`audio/locate`. A changed recording or transcript requires fresh metadata.
+
+Audiobookshelf chapters and files can have different boundaries.
+For split recordings, choose `?track=` using `audiobook.track_starts`
+in milliseconds and subtract that file's start when seeking. Sync proxies
+byte ranges and rechecks the snapshot on each request. Requests with
+`If-Range` receive the full file because Sync cannot validate the remote bytes.
+
 A token with `library-upload` can add an audiobook to a book that has
 none: `POST /v1/books/{id}/audiobook` with the `.m4b` in a multipart
 `file` field, wherever the book's folder accepts uploads. The file lands

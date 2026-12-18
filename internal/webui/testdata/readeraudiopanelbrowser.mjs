@@ -20,11 +20,15 @@ export async function installAudioFixture(S) {
         const op = JSON.parse(init.body).ops?.find(o => o.locator);
         if (op) window.savedAudio = op;
       }
-      if (url.endsWith('/audio/info')) return json({audiobook: {id: 'browser-audio', title: 'Moby-Dick', duration_seconds: 120, chapters: [{title: 'Title Page', start: 0, end: 120}]}, audio_time: 0, mapping});
-      if (url.endsWith('/audio/ticket')) return json({stream_url: stream, expires_at: new Date(Date.now() + 3600000).toISOString()});
-      if (url.endsWith('/audio/locate')) return json({audio_time: 0});
+      const shelf = mapping.transcribed;
+      const snapshot = 'a'.repeat(64);
+      const info = shelf ? '?source=audiobookshelf' : '';
+      const pin = shelf ? info + '&snapshot=' + snapshot : '';
+      if (url.endsWith('/audio/info' + info)) return json({audiobook: {snapshot: shelf ? snapshot : undefined, id: 'browser-audio', title: 'Moby-Dick', duration_seconds: 120, chapters: [{title: 'Title Page', start: 0, end: 120}]}, audio_time: 0, mapping});
+      if (url.endsWith('/audio/ticket' + pin)) return json({stream_url: stream, expires_at: new Date(Date.now() + 3600000).toISOString()});
+      if (url.endsWith('/audio/locate' + pin)) return json({audio_time: 0});
       const response = await original.call(this, input, init);
-      if (url.endsWith('/resolve') && response.ok) return json({...await response.json(), has_audio: true});
+      if (url.endsWith('/resolve') && response.ok) return json({...await response.json(), has_audio: !shelf, has_audiobookshelf: shelf});
       return response;
     };
   })()` });

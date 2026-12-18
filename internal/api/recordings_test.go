@@ -27,8 +27,10 @@ func recordingRequest(t *testing.T, url, token string, status int) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	if strings.Contains(url, "/tracks/") {
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if strings.Contains(url, "/tracks/") || strings.Contains(url, "/stream/") {
 		req.Header.Set("Range", "bytes=1-3")
 	}
 	res, err := http.DefaultClient.Do(req)
@@ -155,6 +157,10 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 			}
 			fmt.Fprintf(w, `{"id":"audio","mediaType":"book","media":{"duration":60,"chapters":[{"start":0,"end":30},{"start":30,"end":60}],"metadata":{"title":"Story"},"audioFiles":[{"index":2,"ino":"2","duration":40,"metadata":{"size":20}},{"exclude":true,"metadata":{"size":50}},{"index":1,"ino":%q,"duration":20,"metadata":{"path":"/private/story.mp3","size":10}}]}}`, ino)
 		case "/api/items/audio/file/42/download":
+			if r.Header.Get("Range") == "" {
+				fmt.Fprint(w, "0abc456789")
+				return
+			}
 			if r.Header.Get("Range") != "bytes=1-3" {
 				t.Error("lost range")
 			}
@@ -173,6 +179,17 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 	if err := service.Link(ctx, f.user.ID, "audio", id); err != nil {
 		t.Fatal(err)
 	}
+	book := f.ts.URL + "/v1/books/" + id
+	infoURL := book + "/audio/info?source=audiobookshelf"
+	checkHint := func(token string, want bool) {
+		t.Helper()
+		code, out := post(t, book+"/resolve", token, map[string]any{})
+		if (code != 200 && code != 201) || (out["has_audiobookshelf"] == true) != want || out["has_audio"] == true {
+			t.Fatalf("resolve before playback: %d %v", code, out)
+		}
+	}
+	checkHint(f.token, false)
+	recordingRequest(t, infoURL, f.token, 404)
 	row, err := service.BookView(ctx, f.user.ID, id)
 	if err != nil || row == nil {
 		t.Fatal(err)
@@ -211,8 +228,74 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 	if string(recordingRequest(t, stream, f.token, 206)) != "abc" {
 		t.Fatal("wrong bytes")
 	}
+	checkHint(f.token, true)
+	checkHint(f.mintToken(t, f.other.ID, store.ScopeLibraryRead, store.ScopeSync), false)
+	recordingRequest(t, infoURL, other, 404)
+	var info struct {
+		Audiobook readerAudiobook
+		Mapping   audiomap.Mapping
+	}
+	raw := recordingRequest(t, infoURL, f.token, 200)
+	if err := json.Unmarshal(raw, &info); err != nil || strings.Contains(string(raw), "private") {
+		t.Fatalf("reader metadata: %s %v", raw, err)
+	}
+	audio := info.Audiobook
+	if !audio.Split || audio.Snapshot != rec.Snapshot || len(audio.TrackStarts) != 2 || audio.TrackStarts[1] != 19970 ||
+		len(audio.Chapters) != 2 || audio.Chapters[1].Start != 30 || !info.Mapping.Transcribed || len(info.Mapping.Segments) != 1 {
+		t.Fatalf("reader lost the recording timeline: %s", raw)
+	}
+	pin := "?source=audiobookshelf&snapshot=" + audio.Snapshot
+	locate := book + "/audio/locate" + pin
+	position := map[string]any{"progression": 0.05}
+	if code, out := post(t, locate, f.token, position); code != 200 || out["audio_time"] != 0.5 {
+		t.Fatalf("seek: %d %v", code, out)
+	}
+	ticketURL := book + "/audio/ticket" + pin
+	code, ticket := post(t, ticketURL, f.token, map[string]any{})
+	if code != 200 {
+		t.Fatalf("mint ticket: %d", code)
+	}
+	play := f.ts.URL + "/" + ticket["stream_url"].(string)
+	recordingRequest(t, play, "", 400)
+	recordingRequest(t, play+"?track=2", "", 400)
+	if string(recordingRequest(t, play+"?track=0", "", 206)) != "abc" {
+		t.Fatal("wrong bytes through the reader ticket")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, play+"?track=0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=1-3")
+	req.Header.Set("If-Range", `"old-recording"`)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	full, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != 200 || string(full) != "0abc456789" {
+		t.Fatalf("unverifiable If-Range: %d %q %v", resp.StatusCode, full, err)
+	}
+
+	for _, target := range []string{ticketURL, locate} {
+		if code, _ := post(t, strings.TrimSuffix(target, "&snapshot="+audio.Snapshot), f.token, position); code != 400 {
+			t.Fatalf("missing recording snapshot: %d", code)
+		}
+		stale := strings.Replace(target, audio.Snapshot, strings.Repeat("0", 64), 1)
+		if code, _ := post(t, stale, f.token, position); code != 404 {
+			t.Fatalf("accepted a different snapshot: %d", code)
+		}
+	}
 	changed.Store(true)
 	recordingRequest(t, stream, f.token, 404)
+	recordingRequest(t, infoURL, f.token, 404)
+	recordingRequest(t, play+"?track=0", "", 404)
+
+	changed.Store(false)
+	if err := f.st.UnassignUserFolder(ctx, f.user.ID, f.folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	recordingRequest(t, play+"?track=0", "", 404)
 }
 
 func TestRecordingSizeRequiresEveryTrack(t *testing.T) {

@@ -740,6 +740,7 @@ document.addEventListener("visibilitychange", checkOfflineAccount);
 // ------------------------------------------------------------ sync
 
 let catalogHasAudio = false;
+let catalogHasAudiobookshelf = false;
 let catalogHasSpotify = false;
 
 async function resolveWork() {
@@ -763,6 +764,7 @@ async function resolveWork() {
   catalogEditionSHA = (data.identifiers || [])
     .find(id => id && id.kind === "sha256")?.value || "";
   catalogHasAudio = data.has_audio === true;
+  catalogHasAudiobookshelf = data.has_audiobookshelf === true;
   catalogHasSpotify = data.has_spotify === true;
   return data.work_id || null;
 }
@@ -5384,6 +5386,13 @@ function resolveStreamURL(rel) {
   return new URL(rel, base).href;
 }
 
+function readerAudioURL(action) {
+  const path = "v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/" + action;
+  if (action === "info") return path;
+  const snapshot = audioInfo?.audiobook?.snapshot;
+  return snapshot ? path + "?source=audiobookshelf&snapshot=" + encodeURIComponent(snapshot) : path;
+}
+
 async function mintAudioTicket(preserveState = false, forceSwap = false) {
   if (!audioEl || cfg.offline || audioTicketRefreshing) return false;
   audioTicketRefreshing = true;
@@ -5395,7 +5404,7 @@ async function mintAudioTicket(preserveState = false, forceSwap = false) {
         : 5 * 60_000;
       auth.refreshBefore?.(Math.max(5 * 60_000 + 30_000, remainingMs + 30_000));
     }
-    const resp = await api("v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/ticket", {
+    const resp = await api(readerAudioURL("ticket"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: "{}",
@@ -5426,7 +5435,10 @@ async function mintAudioTicket(preserveState = false, forceSwap = false) {
       audioSwappingSrc = true;
       try {
         const recording = audioInfo?.audiobook;
-        const tracks = recording?.split ? recording.chapters.map(c => c.start) : [];
+        // Audiobookshelf chapters can span files or start partway through one.
+        const tracks = recording?.split
+          ? recording.track_starts?.map(ms => ms / 1000) ?? recording.chapters.map(c => c.start)
+          : [];
         playhead.load(nextSrc, tracks, recording?.duration_seconds, savedTime);
         audioEl.defaultPlaybackRate = audioEl.playbackRate = savedRate;
         if (audioEl.readyState < 1) {
@@ -5568,7 +5580,7 @@ async function syncAudioFromCurrentPage(autoPlay = false) {
   const loc = locatorFor(here);
   if (!loc?.href) return;
   try {
-    const resp = await api("v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/locate", {
+    const resp = await api(readerAudioURL("locate"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ locator: loc }),
@@ -5589,13 +5601,22 @@ async function syncAudioFromCurrentPage(autoPlay = false) {
 
 async function probeAudiobook() {
   if (!audioToggleBtn || !audioBar || !audioEl || cfg.offline) return;
-  if (!catalogHasAudio) return;
-  try {
-    const resp = await api("v1/books/" + encodeURIComponent(cfg.bookID) + "/audio/info");
-    if (!resp.ok) return;
-    const data = await resp.json();
+  const info = readerAudioURL("info");
+  const candidates = [];
+  if (catalogHasAudio) candidates.push(info);
+  if (catalogHasAudiobookshelf) candidates.push(info + "?source=audiobookshelf");
+  for (const url of candidates) {
+    if (!ready) return;
+    let resp, data;
+    try {
+      resp = await api(url);
+      if (!resp.ok) continue;
+      data = await resp.json();
+    } catch {
+      continue;
+    }
     if (!ready || !auth.responseCurrent(resp)) return;
-    if (!data?.audiobook?.id) return;
+    if (!data?.audiobook?.id) continue;
     audioInfo = data;
     audioToggleBtn.hidden = false;
     const dur = Number(data.audiobook.duration_seconds) || 0;
@@ -5609,7 +5630,8 @@ async function probeAudiobook() {
       audioChapterLabel.textContent = audioChapterAt(Number(data.audio_time) || 0) ||
         data.audiobook.title || "Audiobook";
     }
-  } catch {}
+    return;
+  }
 }
 
 if (audioToggleBtn && audioBar && audioEl) {

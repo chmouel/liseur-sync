@@ -701,8 +701,10 @@ The bridge has no remote file digest.
 
 Positions interpolate within a verified passage in either direction.
 Gaps carry no position. A transcript alone cannot establish completion.
-The reader highlights the mapped quote while the local recording plays
-continuously. Native readers can stream either recording through Sync.
+The web reader highlights the mapped quote during playback. It prefers
+an aligned local recording and otherwise offers a verified Audiobookshelf
+transcript. Its stream tickets bind to the local digest or the same
+Audiobookshelf snapshot native readers use.
 The recordings API binds every range and timing map to the current
 edition, link and recording. It retains normalized UTF-16 passage offsets
 and optional aligned word intervals. See [native playback](integrating.md#native-audiobook-playback).

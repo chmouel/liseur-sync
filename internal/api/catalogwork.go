@@ -20,13 +20,14 @@ type catalogResolveRequest struct {
 }
 
 type catalogResolveResponse struct {
-	BookID      string           `json:"book_id"`
-	WorkID      string           `json:"work_id"`
-	Confidence  string           `json:"confidence"`
-	Created     bool             `json:"created"`
-	Identifiers []identifierJSON `json:"identifiers"`
-	HasAudio    bool             `json:"has_audio,omitempty"`
-	HasSpotify  bool             `json:"has_spotify,omitempty"`
+	BookID            string           `json:"book_id"`
+	WorkID            string           `json:"work_id"`
+	Confidence        string           `json:"confidence"`
+	Created           bool             `json:"created"`
+	Identifiers       []identifierJSON `json:"identifiers"`
+	HasAudio          bool             `json:"has_audio,omitempty"`
+	HasAudiobookshelf bool             `json:"has_audiobookshelf,omitempty"`
+	HasSpotify        bool             `json:"has_spotify,omitempty"`
 }
 
 // resolveBookWork joins a catalog book to one user's work and is the
@@ -131,6 +132,15 @@ func (s *Server) HandleResolveBookWork(w http.ResponseWriter, r *http.Request) {
 		hasAudio = book.Status == store.BookActive && link.EditionSHA == book.ContentSHA256 &&
 			link.AudiobookSHA == ab.ContentSHA256 && link.MappingKey == audiomap.CatalogMappingKey(book, ab)
 	}
+	// Keep resolution independent of Audiobookshelf network access.
+	hasShelf := false
+	if s.Audiobookshelf != nil && s.Audiobookshelf.Cfg.Enabled {
+		hasShelf, err = s.St.HasActiveAudiobookLink(r.Context(), tok.UserID, bookID)
+		if err != nil {
+			writeCatalogError(w, err, "audiobook link lookup failed")
+			return
+		}
+	}
 	hasSpotify := false
 	if s.Spotify != nil && s.Spotify() != nil {
 		_, err := s.St.SpotifyBookLink(r.Context(), tok.UserID, bookID)
@@ -139,9 +149,10 @@ func (s *Server) HandleResolveBookWork(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, status, catalogResolveResponse{
 		BookID: bookID, WorkID: result.WorkID,
 		Confidence: result.Confidence, Created: result.Created,
-		Identifiers: identifiersJSON(ids),
-		HasAudio:    hasAudio,
-		HasSpotify:  hasSpotify,
+		Identifiers:       identifiersJSON(ids),
+		HasAudio:          hasAudio,
+		HasAudiobookshelf: hasShelf,
+		HasSpotify:        hasSpotify,
 	})
 }
 

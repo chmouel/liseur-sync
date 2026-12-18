@@ -3706,6 +3706,7 @@ paths:
       - { name: snapshot, in: path, required: true, schema: { type: string } }
       - { name: track, in: path, required: true, schema: { type: integer, minimum: 0 } }
       - { name: Range, in: header, schema: { type: string } }
+      - { name: If-Range, in: header, description: Audiobookshelf returns the full file for conditional ranges., schema: { type: string } }
     get:
       tags: [library]
       operationId: getBookAudioTrack
@@ -3733,14 +3734,17 @@ paths:
       summary: Fetch linked audiobook metadata and chapter alignment
       security: [{ deviceToken: [] }]  # requires library-read scope
       description: |
-        Returns metadata, chapter marks, and the precomputed chapter-to-spine
-        alignment for the watched-folder audiobook linked to this book.
-        Requires `user_folders` grants on both the book's folder and the
-        audiobook's folder. If the caller already has a reading position for
+        Returns metadata, chapter marks and alignment. The default local
+        recording requires grants on the book and audiobook folders.
+        With `source=audiobookshelf`, the caller needs access to the book
+        and a current verified transcript on their own link. Use the returned
+        snapshot for ticket and locate requests.
+        If the caller already has a reading position for
         this work, `audio_time` and `progression` report the mapped initial
         listening timestamp.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/ReaderAudioSource" }
       responses:
         "200":
           description: Linked audiobook metadata and alignment
@@ -3753,7 +3757,7 @@ paths:
                   book_id: { type: string }
                   audiobook:
                     type: object
-                    required: [id, title, authors, narrators, series_name, duration_seconds, chapters, split, content_sha256]
+                    required: [id, title, authors, narrators, series_name, duration_seconds, chapters, split]
                     properties:
                       id: { type: string }
                       title: { type: string }
@@ -3764,9 +3768,14 @@ paths:
                         type: array
                         items: { type: string }
                       series_name: { type: string }
-                      content_sha256: { type: string }
+                      content_sha256: { type: string, description: Local recording digest }
+                      snapshot: { type: string, description: Audiobookshelf recording and transcript snapshot }
+                      track_starts:
+                        type: array
+                        description: Audiobookshelf file starts in milliseconds, independent of chapter marks.
+                        items: { type: integer, minimum: 0 }
                       duration_seconds: { type: number }
-                      split: { type: boolean, description: One file per chapter. Request the zero-based track index to stream it. }
+                      split: { type: boolean, description: Multiple files. Request the zero-based track index to stream it. }
                       chapters:
                         type: array
                         items:
@@ -3782,7 +3791,7 @@ paths:
                     properties:
                       source:
                         type: string
-                        enum: [calibre, filename, directory, identifier, title_author]
+                        enum: [calibre, filename, directory, identifier, title_author, audiobookshelf]
                       full_narrative: { type: boolean }
                       transcribed: { type: boolean, description: Segments are verified transcript passages with exclusive end times. }
                       segments:
@@ -3812,6 +3821,7 @@ paths:
                             end: { type: number, description: Resource end on the book progression axis }
                   audio_time: { type: [number, "null"] }
                   progression: { type: [number, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error", description: "Unknown book, no access, or no active linked audiobook" }
@@ -3825,11 +3835,13 @@ paths:
       description: |
         Mints an HMAC-signed path ticket valid for up to 6 hours, capped
         by the caller's token expiry. The ticket is bound to the token,
-        user, book, and audiobook content SHA-256 so `<audio src>` elements
+        user, book, and local content SHA-256 or Audiobookshelf snapshot so `<audio src>` elements
         on same-origin or detached reader origins can stream and seek via
         HTTP `Range` without custom `Authorization` headers.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/ReaderAudioSource" }
+        - { $ref: "#/components/parameters/ReaderAudioSnapshot" }
       responses:
         "200":
           description: Stream ticket
@@ -3841,6 +3853,7 @@ paths:
                 properties:
                   stream_url: { type: string }
                   expires_at: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error", description: "Unknown book, no access, or no active linked audiobook" }
@@ -3851,17 +3864,19 @@ paths:
       summary: Stream a book's linked audiobook via a signed ticket
       security: []
       description: |
-        Streams a single M4B or one file of a split recording. Byte ranges
-        and strong ETags apply to the requested file. For split recordings
-        use the same ticket and a different track index for each chapter.
+        Streams a single recording or one file of a split recording. Byte
+        ranges apply to the requested file. Local files have strong ETags.
+        For Audiobookshelf, Sync cannot verify an `If-Range` validator and
+        returns the complete file when that header is present.
+        For split recordings use the same ticket with each track index.
         Verifies the ticket's HMAC signature and expiration, confirms the
         originating token is still unrevoked and unexpired, and checks
-        current `user_folders` grants on both the book's folder and the
-        audiobook's folder.
+        current grants. For Audiobookshelf each request also revalidates the
+        account, link and recording snapshot.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: ticket, in: path, required: true, schema: { type: string } }
-        - { name: track, in: query, description: Zero-based chapter index required only for split recordings., schema: { type: integer, minimum: 0 } }
+        - { name: track, in: query, description: Zero-based file index required only for split recordings., schema: { type: integer, minimum: 0 } }
         - { name: Range, in: header, required: false, schema: { type: string } }
         - { name: If-Range, in: header, required: false, schema: { type: string } }
       responses:
@@ -3889,6 +3904,7 @@ paths:
         "409": { $ref: "#/components/responses/Error", description: "The audiobook file changed on disk since it was catalogued" }
         "410": { $ref: "#/components/responses/Error", description: "The audiobook file is missing on disk" }
         "416": { $ref: "#/components/responses/Error", description: "The requested byte range is not satisfiable" }
+        "502": { $ref: "#/components/responses/Error", description: "Audiobookshelf stream unavailable" }
     head:
       tags: [library]
       summary: Probe headers for a book's linked audiobook stream
@@ -3896,12 +3912,13 @@ paths:
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { name: ticket, in: path, required: true, schema: { type: string } }
-        - { name: track, in: query, description: Zero-based chapter index required only for split recordings., schema: { type: integer, minimum: 0 } }
+        - { name: track, in: query, description: Zero-based file index required only for split recordings., schema: { type: integer, minimum: 0 } }
       responses:
         "200": { description: Stream headers }
         "400": { $ref: "#/components/responses/Error", description: "Missing or invalid track selection" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
 
   /v1/books/{id}/audio/locate:
     post:
@@ -3914,6 +3931,8 @@ paths:
         the mapping's chapter or transcript interpolation.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/ReaderAudioSource" }
+        - { $ref: "#/components/parameters/ReaderAudioSnapshot" }
       requestBody:
         required: true
         content:
@@ -4462,6 +4481,16 @@ components:
         in plain text on the device.
 
   parameters:
+    ReaderAudioSource:
+      name: source
+      in: query
+      description: Omit for a watched-folder recording.
+      schema: { type: string, enum: [audiobookshelf] }
+    ReaderAudioSnapshot:
+      name: snapshot
+      in: query
+      description: Required with source=audiobookshelf. Use audiobook.snapshot from audio/info.
+      schema: { type: string, pattern: '^[0-9a-f]{64}$' }
     EntityKind:
       name: kind
       in: path
@@ -4706,7 +4735,10 @@ components:
         work_id: { type: string }
         has_audio:
           type: boolean
-          description: True when a currently aligned audiobook is available to this reader.
+          description: True when an aligned watched-folder audiobook is available to this reader.
+        has_audiobookshelf:
+          type: boolean
+          description: The reader has an active link for this edition. Check audio/info with source=audiobookshelf to verify playback.
         has_spotify:
           type: boolean
           description: True when Spotify is enabled and this reader has linked the book.

@@ -2922,6 +2922,9 @@ type Store interface {
 	// Audiobookshelf server is which of the reader's works. A link is
 	// unique on both sides per peer, whatever its state.
 	//
+	// HasActiveAudiobookLink is a discovery hint across peers. Playback
+	// must still verify the current peer, recording and transcript.
+	HasActiveAudiobookLink(ctx context.Context, userID, bookID string) (bool, error)
 	// AudiobookLinks lists one peer's links for the account.
 	AudiobookLinks(ctx context.Context, userID, peer string) ([]AudiobookLink, error)
 	// AudiobookLinksForBook restricts the peer query to a single book so

@@ -18,6 +18,17 @@ const audiobookLinkColumns = `peer_identity, abs_item_id, work_id, book_id, edit
        confirmed_linear, mapping, mapping_key, pushed_seq, pushed_mark,
        remote_updated_ms, sessions_watermark_ms, last_error, created_at, updated_at`
 
+func (s *Store) HasActiveAudiobookLink(ctx context.Context, userID, bookID string) (bool, error) {
+	var linked bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM audiobook_links l
+		JOIN books b ON b.id = l.book_id AND b.content_sha256 = l.edition_sha
+		JOIN user_folders g ON g.folder_id = b.folder_id AND g.user_id = l.user_id
+		WHERE l.user_id = ? AND l.book_id = ? AND l.state = 'active' AND b.status = 'active'
+	)`, userID, bookID).Scan(&linked)
+	return linked, err
+}
+
 func (s *Store) AudiobookLinks(ctx context.Context, userID, peer string) ([]store.AudiobookLink, error) {
 	return s.AudiobookLinksForBook(ctx, userID, peer, "")
 }
