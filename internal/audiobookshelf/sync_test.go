@@ -25,6 +25,7 @@ type absFixture struct {
 	openSessionIDs []string
 	closedSessions []string
 	patches        int
+	hideItem       bool
 	failPage       int
 	bookID         string
 	audio          []Chapter
@@ -55,6 +56,10 @@ func newABSFixture(t *testing.T, bookTitles, audioTitles []string) *absFixture {
 		case "/api/libraries":
 			fmt.Fprint(w, `{"libraries":[{"id":"l","mediaType":"book"}]}`)
 		case "/api/libraries/l/items":
+			if f.hideItem {
+				fmt.Fprint(w, `{"total":0,"results":[]}`)
+				return
+			}
 			fmt.Fprint(w, `{"total":1,"results":[{"id":"item","mediaType":"book","media":{"duration":300,"metadata":{"title":"The Book","authorName":"An Author"}}}]}`)
 		case "/api/items/item":
 			write(map[string]any{"id": "item", "mediaType": "book", "media": map[string]any{
@@ -479,6 +484,22 @@ func TestFutureSessionIsRetriedAcrossRestart(t *testing.T) {
 	}
 	if rep.Imported != 1 || l.SessionsWatermarkMs != f.sessions[0].UpdatedAt {
 		t.Fatalf("future session lost on restart: %+v %+v", l, rep)
+	}
+}
+
+func TestMissingItemPreservesTranscript(t *testing.T) {
+	titles := []string{"Chapter 1", "Chapter 2"}
+	f := newABSFixture(t, titles, titles)
+	l := f.link(t)
+	f.hideItem = true
+	f.pass(t)
+	if got := f.linked(t); got.State != store.AudiobookLinkSuspended || string(got.Mapping) != string(l.Mapping) {
+		t.Fatal("suspending the missing recording lost its transcript")
+	}
+	f.hideItem = false
+	f.pass(t)
+	if got := f.linked(t); got.State != store.AudiobookLinkActive || string(got.Mapping) != string(l.Mapping) {
+		t.Fatal("the restored recording lost its transcript")
 	}
 }
 

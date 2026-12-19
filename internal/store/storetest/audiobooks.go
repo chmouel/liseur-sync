@@ -68,6 +68,20 @@ func testAudiobookLinks(t *testing.T, open OpenFunc) {
 	if got.WorkID != w1.ID || got.State != store.AudiobookLinkSuspended || string(got.Mapping) != `{"v":1}` || got.CreatedAt.IsZero() {
 		t.Fatalf("link read back wrong: %+v", got)
 	}
+	headers, err := s.AudiobookLinkHeaders(ctx, u.ID, absPeer, paused.BookID)
+	if err != nil || len(headers) != 1 || headers[0].Generation != got.Generation || headers[0].Mapping != nil {
+		t.Fatalf("link headers: %+v %v", headers, err)
+	}
+	if rows, err := s.AudiobookLinkHeaders(ctx, u.ID, absPeer, "other-book"); err != nil || len(rows) != 0 {
+		t.Fatalf("other book: %+v %v", rows, err)
+	}
+	item, err := s.AudiobookLinkByItem(ctx, u.ID, absPeer, paused.ItemID)
+	if err != nil || item.Generation != got.Generation || string(item.Mapping) != string(paused.Mapping) {
+		t.Fatalf("link by item: %+v %v", item, err)
+	}
+	if _, err := s.AudiobookLinkByItem(ctx, u.ID, "other-peer", paused.ItemID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("other peer: %v", err)
+	}
 	got.State, got.PushedSeq, got.PushedMark, got.ConfirmedLinear = store.AudiobookLinkActive, 7, "12:false", true
 	if err := s.UpdateAudiobookLink(ctx, u.ID, got); err != nil {
 		t.Fatal(err)

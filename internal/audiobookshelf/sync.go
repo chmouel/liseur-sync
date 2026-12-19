@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -66,7 +67,7 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 		return rep, err
 	}
 	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
-	links, err := s.links(ctx, u.ID, peer)
+	links, err := s.Store.AudiobookLinkHeaders(ctx, u.ID, peer, "")
 	if err != nil {
 		return rep, err
 	}
@@ -94,16 +95,22 @@ func (s *Service) Pass(ctx context.Context) (Report, error) {
 		}
 	}
 
-	for id, l := range links {
-		if !seen[id] && l.State != store.AudiobookLinkSuspended {
+	for _, ref := range links {
+		if seen[ref.ItemID] || ref.State == store.AudiobookLinkSuspended {
+			continue
+		}
+		if err := s.lock(ctx); err != nil {
+			return rep, err
+		}
+		// Suspension preserves the mapping and must not affect a replacement link.
+		l, err := s.Store.AudiobookLinkByItem(ctx, u.ID, peer, ref.ItemID)
+		if err == nil && l.Generation == ref.Generation {
 			l.State = store.AudiobookLinkSuspended
-			if err := s.lock(ctx); err != nil {
-				return rep, err
-			}
-			if err := s.Store.UpdateAudiobookLink(ctx, u.ID, l); err != nil {
-				rep.fail(id, err)
-			}
-			s.unlock()
+			err = s.Store.UpdateAudiobookLink(ctx, u.ID, l)
+		}
+		s.unlock()
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			rep.fail(ref.ItemID, err)
 		}
 	}
 	return rep, nil
@@ -249,28 +256,12 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 	if err != nil {
 		return err
 	}
-	links, err := s.links(ctx, u.ID, peer)
-	if err != nil {
-		return err
-	}
-	rejects, err := s.Store.AudiobookRejections(ctx, u.ID, peer)
-	if err != nil {
-		return err
-	}
-	rejected := make(map[store.AudiobookRejection]bool, len(rejects))
-	for _, r := range rejects {
-		rejected[r] = true
-	}
-	reserved := make(map[string]bool)
-	for _, l := range links {
-		reserved[l.WorkID] = true
-	}
-	if err := ctx.Err(); err != nil {
+	l, err := s.Store.AudiobookLinkByItem(ctx, u.ID, peer, listed.ID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
 	}
 	rep.Considered++
-	l, linked := links[listed.ID]
-	if !linked {
+	if errors.Is(err, store.ErrNotFound) {
 		book, err := Match(ctx, s.Store, u.ID, listed)
 		if errors.Is(err, store.ErrNotFound) || errors.Is(err, ErrAmbiguous) {
 			rep.Skipped++
@@ -285,7 +276,17 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 			rep.fail(listed.ID, err)
 			return nil
 		}
-		if reserved[work] || rejected[store.AudiobookRejection{WorkID: work, ItemID: listed.ID}] {
+		// A manual link or rejection can arrive between items in this pass.
+		links, err := s.Store.AudiobookLinkHeaders(ctx, u.ID, peer, "")
+		if err != nil {
+			return err
+		}
+		rejects, err := s.Store.AudiobookRejections(ctx, u.ID, peer)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(links, func(link store.AudiobookLink) bool { return link.WorkID == work }) ||
+			slices.Contains(rejects, store.AudiobookRejection{WorkID: work, ItemID: listed.ID}) {
 			rep.Skipped++
 			return nil
 		}
@@ -310,11 +311,10 @@ func (s *Service) processItem(ctx context.Context, userID, peer string, listed I
 			rep.fail(listed.ID, err)
 			return nil
 		}
-		current, err := s.links(ctx, u.ID, peer)
+		l, err = s.Store.AudiobookLinkByItem(ctx, u.ID, peer, item.ID)
 		if err != nil {
 			return err
 		}
-		l, reserved[work] = current[item.ID], true
 	}
 	item, err := s.Client.Item(ctx, l.ItemID)
 	if err != nil {

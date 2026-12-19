@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,9 +93,18 @@ func (s *Service) chapters(ctx context.Context, book store.CatalogBook) ([]BookC
 	return BookAnchors(pub.Index(ctx, 100000), func(href string) ([]byte, error) { return pub.Resource(ctx, href) })
 }
 
-func (s *Service) validatePair(ctx context.Context, book store.CatalogBook, item Item) error {
+func (s *Service) validatePair(ctx context.Context, book store.CatalogBook, item Item, validated bool) error {
 	if !finite(item.Duration) || item.Duration <= 0 {
 		return store.ErrInvalidInput
+	}
+	// An unchanged edition already passed anchor validation. Still open the
+	// rooted file on every poll to catch missing or replaced publications.
+	if validated && s.loadBook == nil {
+		f, _, err := content.NewFiles(s.Store).OpenBook(ctx, book)
+		if err != nil {
+			return err
+		}
+		return f.Close()
 	}
 	_, _, err := s.chapters(ctx, book)
 	return err
@@ -240,7 +250,7 @@ func (s *Service) SearchItems(ctx context.Context, userID, bookID, query string)
 		return nil, err
 	}
 	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
-	links, err := s.links(ctx, userID, peer)
+	links, err := s.Store.AudiobookLinkHeaders(ctx, userID, peer, "")
 	if err != nil {
 		return nil, err
 	}
@@ -248,10 +258,14 @@ func (s *Service) SearchItems(ctx context.Context, userID, bookID, query string)
 	if err != nil {
 		return nil, err
 	}
+	taken := make(map[string]bool, len(links))
+	for _, link := range links {
+		taken[link.ItemID] = true
+	}
 	terms := store.SearchTerms(query)
 	var out []Item
 	for _, item := range items {
-		if _, taken := links[item.ID]; taken {
+		if taken[item.ID] {
 			continue
 		}
 		if len(terms) > 0 {
@@ -460,7 +474,7 @@ func (s *Service) newLink(ctx context.Context, userID, peer string, book store.C
 	if book.Status != store.BookActive || book.MediaType != "application/epub+zip" {
 		return store.AudiobookLink{}, store.ErrNotFound
 	}
-	if err := s.validatePair(ctx, book, item); err != nil {
+	if err := s.validatePair(ctx, book, item, false); err != nil {
 		return store.AudiobookLink{}, err
 	}
 	work, err := ResolveWork(ctx, s.Store, userID, book, time.Now().UTC())
@@ -485,13 +499,9 @@ func (s *Service) Mutate(ctx context.Context, userID, itemID, generation, action
 		return err
 	}
 	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
-	links, err := s.links(ctx, userID, peer)
+	l, err := s.Store.AudiobookLinkByItem(ctx, userID, peer, itemID)
 	if err != nil {
 		return err
-	}
-	l, ok := links[itemID]
-	if !ok {
-		return store.ErrNotFound
 	}
 	if l.Generation != generation {
 		return store.ErrConflict
@@ -513,12 +523,13 @@ func (s *Service) readyBook(ctx context.Context, userID string, l store.Audioboo
 	if _, err := s.account(ctx, userID); err != nil {
 		return err
 	}
-	links, err := s.links(ctx, userID, l.PeerIdentity)
+	links, err := s.Store.AudiobookLinkHeaders(ctx, userID, l.PeerIdentity, l.BookID)
 	if err != nil {
 		return err
 	}
-	current, ok := links[l.ItemID]
-	if !ok || current.Generation != l.Generation || current.State != store.AudiobookLinkActive {
+	if !slices.ContainsFunc(links, func(current store.AudiobookLink) bool {
+		return current.ItemID == l.ItemID && current.Generation == l.Generation && current.State == store.AudiobookLinkActive
+	}) {
 		return store.ErrConflict
 	}
 	book, err := s.Store.CatalogBookByID(ctx, userID, l.BookID)
@@ -608,14 +619,15 @@ func (s *Service) revalidate(ctx context.Context, userID string, l store.Audiobo
 		l.State = store.AudiobookLinkSuspended
 	} else {
 		key := ChaptersKey(book.ContentSHA256, item.Chapters, item.Duration, l.ConfirmedLinear)
-		if e := s.validatePair(ctx, book, item); e != nil {
+		editionChanged := book.ID != l.BookID || book.ContentSHA256 != l.EditionSHA
+		validated := !editionChanged && l.State != store.AudiobookLinkSuspended
+		if e := s.validatePair(ctx, book, item, validated); e != nil {
 			l.State = store.AudiobookLinkSuspended
 		} else {
 			if l.State != store.AudiobookLinkNeedsMapping {
 				l.State = store.AudiobookLinkActive
 				m = transcriptMapping(&l)
 			}
-			editionChanged := book.ID != l.BookID || book.ContentSHA256 != l.EditionSHA
 			// A chapter edit alone leaves verified passage timings intact.
 			// Split transcripts use their own timeline. The revision covers
 			// every playable track's duration, including rounding differences.
@@ -644,11 +656,10 @@ func (s *Service) revalidate(ctx context.Context, userID string, l store.Audiobo
 		if err := update(ctx, userID, l); err != nil {
 			return l, Mapping{}, err
 		}
-		links, err := s.links(ctx, userID, l.PeerIdentity)
+		l, err = s.Store.AudiobookLinkByItem(ctx, userID, l.PeerIdentity, l.ItemID)
 		if err != nil {
 			return l, Mapping{}, err
 		}
-		l = links[l.ItemID]
 		m = transcriptMapping(&l)
 	}
 	return l, m, nil

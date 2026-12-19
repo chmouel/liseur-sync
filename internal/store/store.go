@@ -2927,6 +2927,10 @@ type Store interface {
 	HasActiveAudiobookLink(ctx context.Context, userID, bookID string) (bool, error)
 	// AudiobookLinks lists one peer's links for the account.
 	AudiobookLinks(ctx context.Context, userID, peer string) ([]AudiobookLink, error)
+	// AudiobookLinkHeaders omits mapping data. An empty bookID lists the peer.
+	AudiobookLinkHeaders(ctx context.Context, userID, peer, bookID string) ([]AudiobookLink, error)
+	// AudiobookLinkByItem reads one current link including its transcript.
+	AudiobookLinkByItem(ctx context.Context, userID, peer, itemID string) (AudiobookLink, error)
 	// AudiobookLinksForBook restricts the peer query to a single book so
 	// a range read never loads unrelated transcripts.
 	AudiobookLinksForBook(ctx context.Context, userID, peer, bookID string) ([]AudiobookLink, error)
