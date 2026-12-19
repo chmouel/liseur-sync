@@ -327,15 +327,26 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	// A book's passage quotes can still span several megabytes.
 	w.Header().Add("Vary", "Accept-Encoding")
-	if mapping.Transcribed && httpguts.HeaderValuesContainsToken(r.Header.Values("Accept-Encoding"), "gzip") {
-		w.Header().Set("Content-Type", "application/json")
+	if !mapping.Transcribed {
+		writeJSON(w, http.StatusOK, info)
+		return
+	}
+	data, err := json.Marshal(info)
+	if err != nil {
+		writeError(w, 500, "could not encode audiobook metadata")
+		return
+	}
+	// Fetch exposes decompressed bytes even when Content-Length counts gzip bytes.
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Uncompressed-Content-Length", strconv.Itoa(len(data)))
+	if httpguts.HeaderValuesContainsToken(r.Header.Values("Accept-Encoding"), "gzip") {
 		w.Header().Set("Content-Encoding", "gzip")
 		z := gzip.NewWriter(w)
-		_ = json.NewEncoder(z).Encode(info)
+		_, _ = z.Write(data)
 		_ = z.Close()
 		return
 	}
-	writeJSON(w, http.StatusOK, info)
+	_, _ = w.Write(data)
 }
 
 // HandleCreateBookAudioTicket implements POST /v1/books/{id}/audio/ticket.

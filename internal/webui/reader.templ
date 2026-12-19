@@ -315,6 +315,11 @@ templ readerPage(v ReaderView, csrf string) {
 				<span class="reader-chapter-spinner" aria-hidden="true"></span>
 				<span id="reader-chapter-loader-text">Loading chapter…</span>
 			</div>
+			<div id="reader-audio-loader" class="reader-chapter-loader" hidden>
+				<label for="reader-audio-progress">Loading audiobook…</label>
+				<progress id="reader-audio-progress" max="100"></progress>
+				<span id="reader-audio-progress-text" aria-hidden="true"></span>
+			</div>
 			<p id="reader-status" class="reader-status">Loading…</p>
 			// Both buttons are relabelled at runtime: an offer says where it
 			// would take the reader, and a disagreement says that for each

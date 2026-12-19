@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -296,6 +297,9 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		}
 		got, err := io.ReadAll(res.Body)
 		res.Body.Close()
+		if total := res.Header.Get("X-Uncompressed-Content-Length"); total != strconv.Itoa(len(got)) {
+			t.Fatalf("declared transcript size %q, read %d bytes", total, len(got))
+		}
 		if res.Uncompressed != wantGzip {
 			t.Fatalf("decoded gzip = %v, want %v", res.Uncompressed, wantGzip)
 		}

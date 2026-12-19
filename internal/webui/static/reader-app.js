@@ -137,6 +137,9 @@ const promptFallback = document.getElementById("reader-prompt-fallback");
 const promptFallbackText = document.getElementById("reader-prompt-fallback-text");
 const promptFallbackCopy = document.getElementById("reader-prompt-fallback-copy");
 const audioToggleBtn = document.getElementById("reader-audio-toggle");
+const audioLoader = document.getElementById("reader-audio-loader");
+const audioProgress = document.getElementById("reader-audio-progress");
+const audioProgressText = document.getElementById("reader-audio-progress-text");
 const audioBar = document.getElementById("reader-audio-bar");
 const audioEl = document.getElementById("reader-audio-el");
 const audioPlayBtn = document.getElementById("reader-audio-play");
@@ -5600,19 +5603,35 @@ async function syncAudioFromCurrentPage(autoPlay = false) {
   } catch {}
 }
 
-async function loadAudiobook() {
+function readAudioInfo(resp, onProgress) {
+  if (!onProgress || !resp.body || typeof TransformStream === "undefined") return resp.json();
+  // Fetch has already decoded gzip, so Content-Length can be much smaller.
+  const total = Number(resp.headers.get("X-Uncompressed-Content-Length"));
+  let received = 0;
+  const stream = resp.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      received += chunk.byteLength;
+      onProgress(received, total);
+      controller.enqueue(chunk);
+    },
+  }));
+  return new Response(stream).json();
+}
+
+async function loadAudiobook(onProgress) {
   const info = readerAudioURL("info");
   const candidates = [];
   if (catalogHasAudio) candidates.push(info);
   if (catalogHasAudiobookshelf) candidates.push(info + "?source=audiobookshelf");
   for (const url of candidates) {
     if (!ready) return;
+    onProgress?.(0, 0);
     let resp, data;
     try {
       // The timeout covers the whole transcript, including the response body.
       resp = await api(url, { signal: AbortSignal.timeout(120_000) });
       if (!resp.ok) continue;
-      data = await resp.json();
+      data = await readAudioInfo(resp, onProgress);
     } catch {
       continue;
     }
@@ -5729,10 +5748,22 @@ if (audioToggleBtn && audioBar && audioEl) {
     if (!ready || cfg.offline) return;
     if (!audioInfo) {
       audioToggleBtn.disabled = true;
-      say("Loading audiobook…");
+      say("");
+      audioLoader.hidden = false;
       try {
-        await loadAudiobook();
+        await loadAudiobook((bytes, total) => {
+          if (total > 0) {
+            const percent = Math.min(100, Math.floor(100 * bytes / total));
+            if (audioProgress.position >= 0 && audioProgress.value === percent) return;
+            audioProgress.value = percent;
+            audioProgressText.textContent = percent + "% · " + (bytes / 1e6).toFixed(1) + " MB";
+          } else {
+            audioProgress.removeAttribute("value");
+            audioProgressText.textContent = bytes ? (bytes / 1e6).toFixed(1) + " MB" : "";
+          }
+        });
       } finally {
+        audioLoader.hidden = true;
         audioToggleBtn.disabled = false;
       }
       if (!ready) return;
@@ -5740,7 +5771,6 @@ if (audioToggleBtn && audioBar && audioEl) {
         flash("Could not load the audiobook. Tap the headphones to retry.");
         return;
       }
-      say("");
     }
     audioBar.hidden = false;
     audioToggleBtn.setAttribute("aria-expanded", "true");

@@ -3750,6 +3750,10 @@ paths:
       responses:
         "200":
           description: Linked audiobook metadata and alignment
+          headers:
+            X-Uncompressed-Content-Length:
+              description: Size of a transcribed JSON response in bytes after decompression.
+              schema: { type: integer, minimum: 0 }
           content:
             application/json:
               schema:

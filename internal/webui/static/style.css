@@ -2028,6 +2028,13 @@ details.danger-zone > summary::before { color: var(--danger); }
 .reader-chapter-loader:not([hidden]){
   opacity:1;transform:translate(-50%,0) scale(1)}
 .reader-chapter-loader[hidden]{display:none}
+#reader-audio-loader{font-variant-numeric:tabular-nums;max-width:95vw}
+#reader-audio-progress{width:clamp(3rem,15vw,7rem);height:.55rem;accent-color:var(--primary)}
+#reader-audio-progress-text:empty{display:none}
+@media (max-width:380px){
+  #reader-audio-loader{font-size:.75rem;gap:.45rem;padding-inline:.7rem}
+}
+#reader-chapter-loader:not([hidden]) + #reader-audio-loader{margin-top:2.6rem}
 .reader-chapter-spinner{
   width:.85rem;height:.85rem;flex-shrink:0;
   border:2px solid color-mix(in srgb,var(--primary) 25%,transparent);

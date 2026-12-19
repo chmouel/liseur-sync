@@ -29,7 +29,19 @@ export async function installAudioFixture(S) {
           window.triedTranscript = true;
           throw new TypeError('Failed to fetch');
         }
-        return json({audiobook: {snapshot: shelf ? snapshot : undefined, id: 'browser-audio', title: 'Moby-Dick', duration_seconds: 120, chapters: [{title: 'Title Page', start: 0, end: 120}]}, audio_time: 0, mapping});
+        const metadata = json({audiobook: {snapshot: shelf ? snapshot : undefined, id: 'browser-audio', title: 'Moby-Dick', duration_seconds: 120, chapters: [{title: 'Title Page', start: 0, end: 120}]}, audio_time: 0, mapping});
+        if (!shelf) return metadata;
+        const bytes = new Uint8Array(await metadata.arrayBuffer());
+        const half = Math.ceil(bytes.length / 2);
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes.slice(0, half));
+            window.finishTranscript = () => {
+              controller.enqueue(bytes.slice(half));
+              controller.close();
+            };
+          },
+        }), {headers: {'X-Uncompressed-Content-Length': String(bytes.length)}});
       }
       if (url.endsWith('/audio/ticket' + pin)) return json({stream_url: stream, expires_at: new Date(Date.now() + 3600000).toISOString()});
       if (url.endsWith('/audio/locate' + pin)) return json({audio_time: 0});
@@ -60,18 +72,32 @@ export async function checkNarrationFollowing({ S, evalIn, waitFor, check, url, 
   await waitFor(`!${headphones}.hidden`, 'available audiobook');
   if (mode === 'transcript') {
     check('headphones appear before downloading the transcript', await evalIn("!window.triedTranscript"));
-    await evalIn(`${headphones}.click()`);
+    check('loading is visible immediately on click', await evalIn(`(() => {
+      ${headphones}.click();
+      const progress = document.getElementById('reader-audio-progress');
+      return progress.getBoundingClientRect().width > 0 && !progress.hasAttribute('value');
+    })()`));
     await waitFor("document.getElementById('reader-status').textContent.includes('retry')", 'audiobook error');
     check('a failed download leaves the headphones available for retry', await evalIn(`(() => {
       const button = ${headphones};
       const rect = button.getBoundingClientRect();
       const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
-      return document.getElementById('reader-audio-bar').hidden && !button.disabled && button.contains(hit);
+      return document.getElementById('reader-audio-loader').hidden && document.getElementById('reader-audio-bar').hidden && !button.disabled && button.contains(hit);
     })()`));
   }
   await evalIn(`${headphones}.click()`);
+  if (mode === 'transcript') {
+    await waitFor("document.getElementById('reader-audio-progress').value === 50", 'half of transcript');
+    check('progress is visible during the download', await evalIn(`(() => {
+      const loader = document.getElementById('reader-audio-loader');
+      const rect = loader.getBoundingClientRect();
+      return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth && loader.textContent.includes('50%');
+    })()`));
+    await evalIn('window.finishTranscript()');
+  }
   await waitFor("!document.getElementById('reader-audio-bar').hidden && document.getElementById('reader-audio-el').readyState >= 1", 'audio metadata');
   if (mode === 'transcript') {
+    check('progress disappears when the player opens', await evalIn("document.getElementById('reader-audio-loader').hidden"));
     await evalIn(`window.player = document.getElementById('reader-audio-el');
       window.reader = document.querySelector('readium-view');
       window.spoken = () => [...reader.contents()[0].doc.defaultView.CSS.highlights.values()].flatMap(h => [...h]).map(r => r.toString()).join('');

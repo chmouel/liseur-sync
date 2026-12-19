@@ -1440,7 +1440,8 @@ book's folder and the audiobook's folder):
   `audiobook.split` is true, each chapter is one file. Times are seconds
   from the start of the whole recording, including when using a transcript.
   Transcript segments include passage quotes. Fetch the recording map
-  for UTF-16 offsets and word timings.
+  for UTF-16 offsets and word timings. For download progress, compare
+  decoded bytes with `X-Uncompressed-Content-Length` on transcribed responses.
 - `POST /v1/books/{id}/audio/ticket` mints an HMAC-signed stream
   ticket bound to the caller's token and the audiobook's content digest,
   valid for up to 6 hours or until that token expires, whichever is sooner.

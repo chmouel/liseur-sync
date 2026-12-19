@@ -58,7 +58,7 @@ func CORS(cfg config.Config, next http.Handler) http.Handler {
 		header := w.Header()
 		header.Set("Access-Control-Allow-Origin", origin)
 		header.Set("Access-Control-Expose-Headers",
-			"Retry-After, Content-Range, Content-Length, Accept-Ranges, ETag")
+			"Retry-After, Content-Range, Content-Length, X-Uncompressed-Content-Length, Accept-Ranges, ETag")
 		if r.Method == http.MethodOptions {
 			header.Set("Access-Control-Allow-Methods",
 				"GET, HEAD, POST, PUT, PATCH, DELETE")
