@@ -189,7 +189,7 @@ func (s *Service) BookView(ctx context.Context, userID, bookID string) (*ItemVie
 	return s.bookView(ctx, userID, bookID, false)
 }
 
-// PlaybackItem revalidates the account and files without decoding the transcript for each range request.
+// PlaybackItem revalidates the account and files without loading the transcript.
 func (s *Service) PlaybackItem(ctx context.Context, userID, bookID string) (*ItemView, error) {
 	return s.bookView(ctx, userID, bookID, true)
 }
@@ -203,7 +203,11 @@ func (s *Service) bookView(ctx context.Context, userID, bookID string, playback 
 		return nil, err
 	}
 	peer := PeerIdentity(s.Cfg.BaseURL, me.ID)
-	links, err := s.Store.AudiobookLinksForBook(ctx, userID, peer, bookID)
+	query := s.Store.AudiobookLinksForBook
+	if playback {
+		query = s.Store.AudiobookLinkHeaders
+	}
+	links, err := query(ctx, userID, peer, bookID)
 	if err != nil || len(links) == 0 || links[0].BookID != bookID {
 		return nil, err
 	}

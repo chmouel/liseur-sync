@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -153,6 +154,16 @@ func TestRecordingMillisecondBounds(t *testing.T) {
 	}
 }
 
+type countingPlaybackStore struct {
+	store.Store
+	reads atomic.Int32
+}
+
+func (s *countingPlaybackStore) AudiobookLinkByItem(ctx context.Context, userID, peer, itemID string) (store.AudiobookLink, error) {
+	s.reads.Add(1)
+	return s.Store.AudiobookLinkByItem(ctx, userID, peer, itemID)
+}
+
 func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 	f := newFolderFixture(t)
 	id, _ := f.writeBook(t, "book.epub", chapterEPUB(t))
@@ -187,7 +198,8 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		}
 	}))
 	defer peer.Close()
-	service := audiobookshelf.NewService(f.st, config.AudiobookshelfConfig{Enabled: true, BaseURL: peer.URL, APIKey: "fixture", Account: f.user.Name})
+	tracked := &countingPlaybackStore{Store: f.st}
+	service := audiobookshelf.NewService(tracked, config.AudiobookshelfConfig{Enabled: true, BaseURL: peer.URL, APIKey: "fixture", Account: f.user.Name})
 	f.srv.Audiobookshelf = service
 	ctx := t.Context()
 	if err := service.Link(ctx, f.user.ID, "audio", id); err != nil {
@@ -229,6 +241,7 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 	if err := f.st.UpdateAudiobookLink(ctx, f.user.ID, link); err != nil {
 		t.Fatal(err)
 	}
+	tracked.reads.Store(0)
 	base := f.ts.URL + "/v1/books/" + id + "/audio/recordings"
 	body := recordingRequest(t, base, f.token, 200)
 	var list struct{ Recordings []listedRecording }
@@ -332,6 +345,14 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 			t.Fatalf("accepted a different snapshot: %d", code)
 		}
 	}
+	if got := tracked.reads.Load(); got != 1 {
+		t.Fatalf("read unchanged transcript %d times, want one", got)
+	}
+	var cues []recordingCue
+	if err := json.Unmarshal(recordingRequest(t, base+"/audiobookshelf/"+rec.Snapshot+"/map", f.token, 200), &cues); err != nil ||
+		len(cues) != 1 || len(cues[0].Words) != 1 || cues[0].End != 3 {
+		t.Fatalf("web playback changed native timings: %+v %v", cues, err)
+	}
 	changed.Store(true)
 	recordingRequest(t, stream, f.token, 404)
 	recordingRequest(t, infoURL, f.token, 404)
@@ -342,6 +363,25 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	recordingRequest(t, play+"?track=0", "", 404)
+	if err := f.st.AssignUserFolder(ctx, f.user.ID, f.folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	recordingRequest(t, play+"?track=0", "", 206)
+	current, err := f.st.AudiobookLinkByItem(ctx, f.user.ID, link.PeerIdentity, link.ItemID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.Mapping = bytes.ReplaceAll(current.Mapping, []byte("Go."), []byte("Up."))
+	if err := f.st.AdjustAudiobookMapping(ctx, f.user.ID, current); err != nil {
+		t.Fatal(err)
+	}
+	recordingRequest(t, play+"?track=0", "", 404)
+	if code, _ := post(t, ticketURL, f.token, map[string]any{}); code != 404 {
+		t.Fatalf("accepted stale transcript: %d", code)
+	}
+	if data := recordingRequest(t, infoURL, f.token, 200); !bytes.Contains(data, []byte("Up.")) {
+		t.Fatal("reader did not pick up replacement transcript")
+	}
 }
 
 func TestRecordingSizeRequiresEveryTrack(t *testing.T) {

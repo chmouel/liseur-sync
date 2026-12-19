@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/auth"
@@ -23,6 +24,7 @@ import (
 // Server bundles dependencies for the native API.
 type Server struct {
 	Audiobookshelf *audiobookshelf.Service
+	shelfPlayback  atomic.Pointer[cachedShelfRecording]
 	Spotify        func() *spotify.Service
 	St             store.Store
 	Auth           *auth.Service

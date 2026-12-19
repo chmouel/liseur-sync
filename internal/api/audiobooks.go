@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -304,6 +305,7 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 
 	// The web player follows quotes. The recording map serves exact UTF-16
 	// offsets and word timings to clients that need them.
+	mapping.Segments = slices.Clone(mapping.Segments)
 	for i := range mapping.Segments {
 		seg := &mapping.Segments[i]
 		seg.Words = nil
