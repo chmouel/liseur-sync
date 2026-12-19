@@ -2982,6 +2982,8 @@ type Store interface {
 	CatalogAudiobookByID(ctx context.Context, viewerID, audiobookID string) (CatalogAudiobook, error)
 	ActiveCatalogAudiobooks(ctx context.Context) ([]CatalogAudiobook, error)
 	BookAudiobookByBookID(ctx context.Context, viewerID, bookID string) (BookAudiobook, CatalogAudiobook, error)
+	// BookAudiobookHeader checks the same grants but omits the alignment JSON.
+	BookAudiobookHeader(ctx context.Context, viewerID, bookID string) (BookAudiobook, CatalogAudiobook, error)
 	ListBookAudiobooks(ctx context.Context) ([]BookAudiobook, error)
 	SetBookAudiobookTranscript(ctx context.Context, userID string, admin bool, link BookAudiobook, mapping []byte, at time.Time) error
 	UpsertBookAudiobook(ctx context.Context, link BookAudiobook, at time.Time) error

@@ -159,8 +159,16 @@ func RedactAudioStreamPath(p string) string {
 	return prefix + "[REDACTED]"
 }
 
+type localAudioUse int
+
+const (
+	audioAlignment localAudioUse = iota
+	audioStream
+	audioPreview
+)
+
 func (s *Server) loadActiveBookAudiobook(
-	w http.ResponseWriter, r *http.Request, viewerID, bookID string, preview bool,
+	w http.ResponseWriter, r *http.Request, viewerID, bookID string, use localAudioUse,
 ) (store.CatalogBook, store.BookAudiobook, store.CatalogAudiobook, audiomap.Mapping, bool) {
 	if bookID == "" || len(bookID) > maxFolderIDBytes {
 		writeError(w, http.StatusNotFound, "book not found")
@@ -175,7 +183,11 @@ func (s *Server) loadActiveBookAudiobook(
 		writeError(w, http.StatusGone, "no active file for this book")
 		return store.CatalogBook{}, store.BookAudiobook{}, store.CatalogAudiobook{}, audiomap.Mapping{}, false
 	}
-	link, ab, err := s.St.BookAudiobookByBookID(r.Context(), viewerID, bookID)
+	query := s.St.BookAudiobookHeader
+	if use == audioAlignment {
+		query = s.St.BookAudiobookByBookID
+	}
+	link, ab, err := query(r.Context(), viewerID, bookID)
 	if err != nil {
 		writeCatalogError(w, err, "no linked audiobook for this book")
 		return store.CatalogBook{}, store.BookAudiobook{}, store.CatalogAudiobook{}, audiomap.Mapping{}, false
@@ -185,14 +197,14 @@ func (s *Server) loadActiveBookAudiobook(
 		return store.CatalogBook{}, store.BookAudiobook{}, store.CatalogAudiobook{}, audiomap.Mapping{}, false
 	}
 	// The details page can play unaligned tracks without writing a position.
-	unmappedPreview := preview && ab.Split() && link.State == store.BookAudiobookUnmapped
+	unmappedPreview := use == audioPreview && ab.Split() && link.State == store.BookAudiobookUnmapped
 	if (link.State != store.BookAudiobookActive && !unmappedPreview) ||
 		link.EditionSHA != book.ContentSHA256 || link.AudiobookSHA != ab.ContentSHA256 ||
 		link.MappingKey != audiomap.CatalogMappingKey(book, ab) {
 		writeError(w, http.StatusNotFound, "audiobook is not aligned to this book")
 		return store.CatalogBook{}, store.BookAudiobook{}, store.CatalogAudiobook{}, audiomap.Mapping{}, false
 	}
-	if unmappedPreview {
+	if use != audioAlignment {
 		return book, link, ab, audiomap.Mapping{}, true
 	}
 	var mapping audiomap.Mapping
@@ -253,7 +265,7 @@ func (s *Server) readerAudio(w http.ResponseWriter, r *http.Request, userID stri
 		writeError(w, 400, "invalid audio source")
 		return store.CatalogBook{}, audio, "", audiomap.Mapping{}, false
 	}
-	book, link, ab, mapping, ok := s.loadActiveBookAudiobook(w, r, userID, bookID, false)
+	book, link, ab, mapping, ok := s.loadActiveBookAudiobook(w, r, userID, bookID, audioAlignment)
 	if !ok {
 		return book, audio, "", mapping, false
 	}
@@ -472,7 +484,11 @@ func (s *Server) serveBookAudio(
 		writeError(w, http.StatusServiceUnavailable, "content storage is unavailable")
 		return
 	}
-	_, _, ab, _, ok := s.loadActiveBookAudiobook(w, r, viewerID, bookID, !attachment && expectedAudiobookID == "")
+	use := audioStream
+	if !attachment && expectedAudiobookID == "" {
+		use = audioPreview
+	}
+	_, _, ab, _, ok := s.loadActiveBookAudiobook(w, r, viewerID, bookID, use)
 	if !ok {
 		return
 	}

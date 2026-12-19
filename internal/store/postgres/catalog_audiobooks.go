@@ -455,8 +455,16 @@ func (s *Store) ActiveCatalogAudiobooks(ctx context.Context) ([]store.CatalogAud
 }
 
 func (s *Store) BookAudiobookByBookID(ctx context.Context, viewerID, bookID string) (store.BookAudiobook, store.CatalogAudiobook, error) {
+	return s.bookAudiobookByBookID(ctx, viewerID, bookID, "ba.mapping_json")
+}
+
+func (s *Store) BookAudiobookHeader(ctx context.Context, viewerID, bookID string) (store.BookAudiobook, store.CatalogAudiobook, error) {
+	return s.bookAudiobookByBookID(ctx, viewerID, bookID, "''")
+}
+
+func (s *Store) bookAudiobookByBookID(ctx context.Context, viewerID, bookID, mappingColumn string) (store.BookAudiobook, store.CatalogAudiobook, error) {
 	query := `SELECT ba.book_id, ba.audiobook_id, ba.edition_sha, ba.audiobook_sha,
-	                 ba.source, ba.state, ba.mapping_key, ba.mapping_json, ba.updated_at,
+	                 ba.source, ba.state, ba.mapping_key, ` + mappingColumn + `, ba.updated_at,
 	                 ` + catalogAudiobookColumns + `
 	            FROM book_audiobooks ba
 	            JOIN books b ON b.id = ba.book_id

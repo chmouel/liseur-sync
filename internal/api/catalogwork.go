@@ -117,7 +117,7 @@ func (s *Server) HandleResolveBookWork(w http.ResponseWriter, r *http.Request) {
 	if result.Created {
 		status = http.StatusCreated
 	}
-	link, ab, audioErr := s.St.BookAudiobookByBookID(r.Context(), tok.UserID, bookID)
+	link, ab, audioErr := s.St.BookAudiobookHeader(r.Context(), tok.UserID, bookID)
 	hasAudio := audioErr == nil && ab.Status == store.BookActive && link.State == store.BookAudiobookActive
 	if audioErr != nil && !errors.Is(audioErr, store.ErrNotFound) {
 		writeCatalogError(w, audioErr, "audiobook lookup failed")

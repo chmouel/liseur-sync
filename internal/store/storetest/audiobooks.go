@@ -507,6 +507,13 @@ func testCatalogAudiobooksReconcileAndGrants(t *testing.T, open OpenFunc) {
 	if gotLink.AudiobookID != abID || gotAB.ID != abID {
 		t.Fatalf("unexpected link/audiobook: %+v %+v", gotLink, gotAB)
 	}
+	header, audio, err := s.BookAudiobookHeader(ctx, u1.ID, bookID)
+	if err != nil || len(header.MappingJSON) != 0 || header.MappingKey != gotLink.MappingKey || audio.ID != abID {
+		t.Fatalf("audiobook metadata: %+v %v", header, err)
+	}
+	if _, _, err := s.BookAudiobookHeader(ctx, u2.ID, bookID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("served metadata without audiobook grant: %v", err)
+	}
 	// u2 only has grant on calibreFolder (book), NOT plainFolder (audiobook) -> ErrNotFound!
 	if _, _, err := s.BookAudiobookByBookID(ctx, u2.ID, bookID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for u2 lacking audiobook folder grant, got %v", err)
