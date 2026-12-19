@@ -55,6 +55,18 @@ func (s *Service) account(ctx context.Context, userID string) (store.User, error
 	return u, nil
 }
 
+// EnabledFor checks the configured local account without contacting Audiobookshelf.
+func (s *Service) EnabledFor(ctx context.Context, userID string) (bool, error) {
+	if s == nil || userID == "" {
+		return false, nil
+	}
+	_, err := s.account(ctx, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func (s *Service) links(ctx context.Context, userID, peer string) (map[string]store.AudiobookLink, error) {
 	list, err := s.Store.AudiobookLinks(ctx, userID, peer)
 	out := make(map[string]store.AudiobookLink, len(list))

@@ -1171,6 +1171,87 @@ ALTER TABLE metadata_override_receipts DROP CONSTRAINT metadata_override_receipt
 ALTER TABLE metadata_override_receipts ADD CHECK (field IN ('title', 'author', 'description', 'subtitle', 'publisher', 'published_date', 'language', 'isbn', 'tags', 'genres', 'collections'));
 `
 
+// Audio can change independently of the EPUB. Same-folder local links are
+// shared; cross-folder links notify only readers granted the audio folder,
+// and Audiobookshelf changes belong to the reader who linked the item.
+const catalogAudioChanges = `
+CREATE INDEX audiobook_links_user_book ON audiobook_links(user_id, book_id);
+CREATE OR REPLACE FUNCTION record_catalog_audio_change() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    viewer TEXT := '';
+    old_book TEXT;
+    new_book TEXT;
+    old_audio TEXT;
+    new_audio TEXT;
+    audio_folder TEXT;
+    revision BIGINT;
+BEGIN
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1 RETURNING seq INTO revision;
+    IF TG_TABLE_NAME = 'audiobook_links' THEN
+        IF TG_OP <> 'INSERT' THEN old_book := OLD.book_id; END IF;
+        IF TG_OP <> 'DELETE' THEN new_book := NEW.book_id; END IF;
+        IF TG_OP = 'DELETE' THEN viewer := OLD.user_id; ELSE viewer := NEW.user_id; END IF;
+        INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+            SELECT folder_id, id, viewer, revision FROM books WHERE id IN (old_book, new_book)
+            ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+    ELSIF TG_TABLE_NAME = 'catalog_audiobooks' THEN
+        IF TG_OP = 'DELETE' THEN
+            new_audio := OLD.id;
+            audio_folder := OLD.folder_id;
+        ELSE
+            new_audio := NEW.id;
+            audio_folder := NEW.folder_id;
+        END IF;
+        INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+            SELECT DISTINCT b.folder_id, b.id,
+                CASE WHEN audio_folder = b.folder_id THEN '' ELSE uf.user_id END,
+                revision
+            FROM book_audiobooks ba
+            JOIN books b ON b.id = ba.book_id
+            LEFT JOIN user_folders uf ON audio_folder <> b.folder_id AND uf.folder_id = audio_folder
+            WHERE ba.audiobook_id = new_audio
+              AND (audio_folder = b.folder_id OR uf.user_id IS NOT NULL)
+            ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+    ELSE
+        IF TG_OP = 'DELETE' THEN
+            new_book := OLD.book_id;
+            old_audio := OLD.audiobook_id;
+        ELSE
+            new_book := NEW.book_id;
+            new_audio := NEW.audiobook_id;
+            IF TG_OP = 'UPDATE' THEN old_audio := OLD.audiobook_id; END IF;
+        END IF;
+        INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+            SELECT DISTINCT b.folder_id, b.id,
+                CASE WHEN ca.folder_id = b.folder_id THEN '' ELSE uf.user_id END,
+                revision
+            FROM books b
+            JOIN catalog_audiobooks ca ON ca.id IN (old_audio, new_audio)
+            LEFT JOIN user_folders uf ON ca.folder_id <> b.folder_id AND uf.folder_id = ca.folder_id
+            WHERE b.id = new_book
+              AND (ca.folder_id = b.folder_id OR uf.user_id IS NOT NULL)
+            ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+    END IF;
+    IF TG_WHEN = 'BEFORE' AND TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER catalog_audio_local AFTER INSERT OR DELETE ON book_audiobooks
+    FOR EACH ROW EXECUTE FUNCTION record_catalog_audio_change();
+CREATE TRIGGER catalog_audio_local_update AFTER UPDATE OF audiobook_id, edition_sha, audiobook_sha ON book_audiobooks
+    FOR EACH ROW WHEN (OLD.audiobook_id <> NEW.audiobook_id OR OLD.edition_sha <> NEW.edition_sha OR OLD.audiobook_sha <> NEW.audiobook_sha)
+    EXECUTE FUNCTION record_catalog_audio_change();
+CREATE TRIGGER catalog_audio_file_update AFTER UPDATE OF status, content_sha256 ON catalog_audiobooks
+    FOR EACH ROW WHEN (OLD.status <> NEW.status OR OLD.content_sha256 <> NEW.content_sha256)
+    EXECUTE FUNCTION record_catalog_audio_change();
+CREATE TRIGGER catalog_audio_file_delete BEFORE DELETE ON catalog_audiobooks
+    FOR EACH ROW EXECUTE FUNCTION record_catalog_audio_change();
+CREATE TRIGGER catalog_audio_shelf AFTER INSERT OR DELETE ON audiobook_links
+    FOR EACH ROW EXECUTE FUNCTION record_catalog_audio_change();
+CREATE TRIGGER catalog_audio_shelf_update AFTER UPDATE OF book_id, edition_sha, state ON audiobook_links
+    FOR EACH ROW WHEN (OLD.book_id <> NEW.book_id OR OLD.edition_sha <> NEW.edition_sha OR (OLD.state = 'suspended') <> (NEW.state = 'suspended'))
+    EXECUTE FUNCTION record_catalog_audio_change();
+`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1203,6 +1284,7 @@ var migrations = []string{
 	store.AlignmentWindowsSchema,
 	extendedMetadata,
 	"ALTER TABLE catalog_audiobooks ADD COLUMN tracks_json TEXT NOT NULL DEFAULT '[]';",
+	catalogAudioChanges,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1240,6 +1322,7 @@ func migrationsThrough(name string) ([]string, bool) {
 		"oauthUnusedTokensIndex":   oauthUnusedTokensIndex,
 		"translationPullIndex":     translationPullIndex,
 		"catalogChanges":           catalogChanges,
+		"catalogAudioChanges":      catalogAudioChanges,
 		"workEvaluations":          workEvaluations,
 		"spotifyAudiobooks":        spotifyAudiobooks,
 		"spotifySync":              spotifySync,

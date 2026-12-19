@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
+	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
@@ -616,5 +618,123 @@ func TestCatalogChanges(t *testing.T) {
 	revoked := changes(edit["cursor"].(string))
 	if revoked["full"] != true || len(revoked["books"].([]any)) != 0 {
 		t.Fatal(revoked)
+	}
+}
+
+func TestCatalogAudiobookChanges(t *testing.T) {
+	f := newFolderFixture(t)
+	ctx := t.Context()
+	id, digest := f.writeBook(t, "Story.epub", buildTestAudioEPUB(t, "Story", "Writer",
+		"<html><body>Start.</body></html>", "<html><body>End.</body></html>"))
+	changesFor := func(tok, cursor string) map[string]any {
+		t.Helper()
+		code, out := getJSON(t, f.ts.URL+"/v1/catalog/changes?cursor="+url.QueryEscape(cursor), tok)
+		if code != http.StatusOK {
+			t.Fatalf("catalog changes: %d %v", code, out)
+		}
+		return out
+	}
+	changes := func(cursor string) map[string]any {
+		t.Helper()
+		return changesFor(f.token, cursor)
+	}
+	// A client with a pre-audio cursor needs existing books again.
+	old, err := f.st.CatalogChanges(ctx, f.user.ID, "", 0, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := changes(fmt.Sprintf("%s:%d", old.Epoch, old.Sequence))
+	if first["full"] != true {
+		t.Fatal(first)
+	}
+	cursor := first["cursor"].(string)
+	if !strings.HasPrefix(cursor, "audio1-") {
+		t.Fatalf("cursor without Audiobookshelf = %q, want audio1- prefix", cursor)
+	}
+	checkChange := func(want bool) {
+		t.Helper()
+		edit := changes(cursor)
+		books := edit["books"].([]any)
+		if edit["full"] != false || len(books) != 1 || books[0].(map[string]any)["book_id"] != id ||
+			books[0].(map[string]any)["has_audiobook"] != want {
+			t.Fatalf("want one book with has_audiobook=%t, got %v", want, edit)
+		}
+		cursor = edit["cursor"].(string)
+	}
+	if err := os.WriteFile(filepath.Join(f.root, "Story.m4b"), buildSliceableTestM4B("Story", "Writer"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(t)
+	checkChange(true)
+	_, raw := f.get(t, "/v1/folders/"+f.folder.ID+"/books", f.token)
+	if row := bookRow(t, raw, id); row["has_audiobook"] != true {
+		t.Fatal(row)
+	}
+	if err := f.st.DeleteBookAudiobook(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	checkChange(false)
+
+	// Toggling Audiobookshelf access switches cursor prefix and forces full: true.
+	f.srv.Audiobookshelf = audiobookshelf.NewService(f.st, config.AudiobookshelfConfig{
+		Enabled: true, Account: f.user.Name,
+	})
+	enabled := changes(cursor)
+	if enabled["full"] != true {
+		t.Fatalf("enabling Audiobookshelf must force full: %v", enabled)
+	}
+	cursor = enabled["cursor"].(string)
+	if !strings.HasPrefix(cursor, "audio1s-") {
+		t.Fatalf("cursor with Audiobookshelf = %q, want audio1s- prefix", cursor)
+	}
+
+	// Owner-only Audiobookshelf link deltas appear for the owner and not another reader.
+	other := f.createUser(t, "other")
+	otherTok := f.mintToken(t, other.ID, store.ScopeLibraryRead)
+	otherInit := changesFor(otherTok, "")
+	otherCursor := otherInit["cursor"].(string)
+	if !strings.HasPrefix(otherCursor, "audio1-") {
+		t.Fatalf("non-owner cursor = %q, want audio1- prefix", otherCursor)
+	}
+
+	now := time.Now().UTC()
+	res, err := f.st.ResolveCatalogBookWork(ctx, f.user.ID, id, store.Work{
+		ID: store.NewID(), UserID: f.user.ID, Title: "Story", CreatedAt: now,
+	}, nil, nil, true, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.CreateAudiobookLink(ctx, f.user.ID, store.AudiobookLink{
+		PeerIdentity: "abs-peer", ItemID: "abs-story",
+		WorkID: res.WorkID, BookID: id, EditionSHA: digest,
+		Generation: store.NewID(), Source: "manual", State: store.AudiobookLinkActive,
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	checkChange(true)
+
+	otherDelta := changesFor(otherTok, otherCursor)
+	if otherDelta["full"] != false || len(otherDelta["books"].([]any)) != 0 {
+		t.Fatalf("other reader saw owner Audiobookshelf delta: %v", otherDelta)
+	}
+	_, otherRaw := f.get(t, "/v1/folders/"+f.folder.ID+"/books", otherTok)
+	if row := bookRow(t, otherRaw, id); row["has_audiobook"] != false {
+		t.Fatalf("other reader saw owner Audiobookshelf badge: %v", row)
+	}
+
+	// Disabling Audiobookshelf switches back to audio1- and forces full: true.
+	f.srv.Audiobookshelf = nil
+	disabled := changes(cursor)
+	if disabled["full"] != true {
+		t.Fatalf("disabling Audiobookshelf must force full: %v", disabled)
+	}
+	cursor = disabled["cursor"].(string)
+	if !strings.HasPrefix(cursor, "audio1-") {
+		t.Fatalf("cursor after disabling Audiobookshelf = %q, want audio1- prefix", cursor)
+	}
+	_, rawAfter := f.get(t, "/v1/folders/"+f.folder.ID+"/books", f.token)
+	if row := bookRow(t, rawAfter, id); row["has_audiobook"] != false {
+		t.Fatalf("owner still saw Audiobookshelf badge after disable: %v", row)
 	}
 }

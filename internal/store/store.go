@@ -2982,6 +2982,9 @@ type Store interface {
 	// CatalogAudiobookByDigest finds an active audiobook by content
 	// digest, oldest first; ErrNotFound when none is visible.
 	CatalogAudiobookByDigest(ctx context.Context, viewerID, sha string) (CatalogAudiobook, error)
+	// RecordingBookIDs includes unaligned recordings and, when enabled,
+	// the reader's Audiobookshelf links for the current edition.
+	RecordingBookIDs(ctx context.Context, viewerID string, bookIDs []string, includeShelf bool) (map[string]bool, error)
 	// PlayableAudiobookBookIDs answers which of bookIDs this viewer can
 	// listen to: an active alignment whose digests still hold, with a
 	// grant on both the book's and the audiobook's folders.

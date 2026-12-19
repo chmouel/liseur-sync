@@ -326,12 +326,13 @@ func readerID(r *http.Request) string {
 // contributors, no series or no available files still carries the
 // fields, empty: an absent field and an empty one are different bugs to
 // a client, and only one of them is true here.
-func catalogBookJSON(b store.CatalogBook, rel store.CatalogBookRelations) map[string]any {
+func catalogBookJSON(b store.CatalogBook, rel store.CatalogBookRelations, hasAudiobook bool) map[string]any {
 	out := map[string]any{
-		"book_id":   b.ID,
-		"folder_id": b.FolderID,
-		"title":     b.Title,
-		"status":    string(b.Status),
+		"book_id":       b.ID,
+		"folder_id":     b.FolderID,
+		"title":         b.Title,
+		"status":        string(b.Status),
+		"has_audiobook": hasAudiobook,
 		// The content digest — what the bytes are — so a client can match
 		// its own copy of a book against the server's.
 		"sha256": b.ContentSHA256,
@@ -435,6 +436,16 @@ func bookSeriesJSON(s store.BookSeries) map[string]any {
 func (s *Server) catalogBooksJSON(
 	ctx context.Context, userID string, books []store.CatalogBook,
 ) ([]map[string]any, error) {
+	includeShelf, err := s.Audiobookshelf.EnabledFor(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.catalogPageJSON(ctx, userID, books, includeShelf)
+}
+
+func (s *Server) catalogPageJSON(
+	ctx context.Context, userID string, books []store.CatalogBook, includeShelf bool,
+) ([]map[string]any, error) {
 	ids := make([]string, 0, len(books))
 	for _, b := range books {
 		ids = append(ids, b.ID)
@@ -443,9 +454,13 @@ func (s *Server) catalogBooksJSON(
 	if err != nil {
 		return nil, err
 	}
+	recordings, err := s.St.RecordingBookIDs(ctx, userID, ids, includeShelf)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]map[string]any, 0, len(books))
 	for _, b := range books {
-		out = append(out, catalogBookJSON(b, rel))
+		out = append(out, catalogBookJSON(b, rel, recordings[b.ID]))
 	}
 	return out, nil
 }
@@ -601,6 +616,21 @@ func (s *Server) HandleCatalogChanges(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	includeShelf, err := s.Audiobookshelf.EnabledFor(r.Context(), tok.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "catalog changes unavailable")
+		return
+	}
+	// Refresh older cards once and whenever the reader gains or loses Audiobookshelf.
+	prefix := "audio1-"
+	if includeShelf {
+		prefix = "audio1s-"
+	}
+	if rest, ok := strings.CutPrefix(epoch, prefix); ok {
+		epoch = rest
+	} else {
+		epoch = ""
+	}
 	change, err := s.St.CatalogChanges(r.Context(), tok.UserID, epoch, since, 64)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "catalog changes unavailable")
@@ -619,10 +649,10 @@ func (s *Server) HandleCatalogChanges(w http.ResponseWriter, r *http.Request) {
 			books = append(books, b)
 		}
 	}
-	items, err := s.catalogBooksJSON(r.Context(), readerID(r), books)
+	items, err := s.catalogPageJSON(r.Context(), tok.UserID, books, includeShelf)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "catalog listing failed")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"cursor": change.Epoch + ":" + strconv.FormatInt(change.Sequence, 10), "full": change.Full, "books": items, "removed": removed})
+	writeJSON(w, http.StatusOK, map[string]any{"cursor": prefix + change.Epoch + ":" + strconv.FormatInt(change.Sequence, 10), "full": change.Full, "books": items, "removed": removed})
 }

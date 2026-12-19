@@ -1319,6 +1319,11 @@ misses by another name.
 
 ## Upgrades
 
+When upgrading to a server that includes `has_audiobook` in catalog
+responses, expect one full catalog refresh per client. Existing recordings,
+links and folder permissions are unchanged. Subsequent audio changes use
+the normal catalog change feed.
+
 A new image reaches a running container only through `docker compose up
 -d`. `docker pull` alone is not enough and neither is `docker restart`:
 a container is bound to the image id it was created from, so pulling

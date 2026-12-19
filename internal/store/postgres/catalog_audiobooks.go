@@ -599,17 +599,22 @@ func (s *Store) DeleteBookAudiobook(ctx context.Context, bookID string) error {
 // leaves the mapping-key check to the audio routes, which a badge does
 // not need to repeat: a changed key re-aligns on the next pass.
 func playableAudiobookClause(viewerID string, singleFileOnly, transcribedOnly bool) (string, []any) {
-	clause := `EXISTS (SELECT 1 FROM book_audiobooks ba
-		JOIN catalog_audiobooks ca ON ca.id = ba.audiobook_id
-		WHERE ba.book_id = b.id AND ba.state = 'active' AND ca.status = 'active'
-		  AND ba.edition_sha = b.content_sha256
-		  AND ba.audiobook_sha = ca.content_sha256`
+	conditions := " AND ba.state = 'active'"
 	if transcribedOnly {
-		clause += ` AND (NULLIF(ba.mapping_json, '')::json -> 'transcribed')::text = 'true'`
+		conditions += ` AND (NULLIF(ba.mapping_json, '')::json -> 'transcribed')::text = 'true'`
 	}
 	if singleFileOnly {
-		clause += " AND ca.tracks_json = '[]'"
+		conditions += " AND ca.tracks_json = '[]'"
 	}
+	return localAudiobookClause(viewerID, conditions)
+}
+
+func localAudiobookClause(viewerID, conditions string) (string, []any) {
+	clause := `EXISTS (SELECT 1 FROM book_audiobooks ba
+		JOIN catalog_audiobooks ca ON ca.id = ba.audiobook_id
+		WHERE ba.book_id = b.id AND ca.status = 'active'
+		  AND ba.edition_sha = b.content_sha256
+		  AND ba.audiobook_sha = ca.content_sha256` + conditions
 	if viewerID == "" {
 		return clause + `)`, nil
 	}
@@ -623,12 +628,31 @@ func playableAudiobookClause(viewerID string, singleFileOnly, transcribedOnly bo
 func (s *Store) PlayableAudiobookBookIDs(
 	ctx context.Context, viewerID string, bookIDs []string, singleFileOnly bool,
 ) (map[string]bool, error) {
+	clause, args := playableAudiobookClause(viewerID, singleFileOnly, false)
+	return s.audiobookBookIDs(ctx, viewerID, bookIDs, clause, args)
+}
+
+func (s *Store) RecordingBookIDs(
+	ctx context.Context, viewerID string, bookIDs []string, includeShelf bool,
+) (map[string]bool, error) {
+	clause, args := localAudiobookClause(viewerID, "")
+	if includeShelf && viewerID != "" {
+		clause = "(" + clause + ` OR EXISTS (SELECT 1 FROM audiobook_links al
+			WHERE al.user_id = ? AND al.book_id = b.id AND al.edition_sha = b.content_sha256
+			  AND al.state IN ('active', 'needs_mapping')))`
+		args = append(args, viewerID)
+	}
+	return s.audiobookBookIDs(ctx, viewerID, bookIDs, clause, args)
+}
+
+func (s *Store) audiobookBookIDs(
+	ctx context.Context, viewerID string, bookIDs []string, clause string, clauseArgs []any,
+) (map[string]bool, error) {
 	out := make(map[string]bool, len(bookIDs))
 	if len(bookIDs) == 0 {
 		return out, nil
 	}
 	placeholders, args := inArgs(bookIDs)
-	clause, clauseArgs := playableAudiobookClause(viewerID, singleFileOnly, false)
 	query := `SELECT b.id FROM books b
 		WHERE b.id IN (` + placeholders + `) AND b.status = 'active' AND ` + clause
 	args = append(args, clauseArgs...)

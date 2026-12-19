@@ -4817,6 +4817,7 @@ components:
         - folder_id
         - title
         - status
+        - has_audiobook
         - sha256
         - size_bytes
         - media_type
@@ -4838,6 +4839,13 @@ components:
         description: { type: string }
         publisher: { type: string }
         published_date: { type: string }
+        has_audiobook:
+          type: boolean
+          description: |
+            This edition has a watched-folder recording visible to the reader
+            or a link for their enabled Audiobookshelf account. Includes audio
+            without a transcript. Discover current playback options through
+            GET /v1/books/{id}/audio/recordings.
         status:
           type: string
           enum: [active, missing]

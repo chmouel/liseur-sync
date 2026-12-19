@@ -180,6 +180,13 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	book := f.ts.URL + "/v1/books/" + id
+	// The catalog includes links awaiting a transcript. It never needs a live peer.
+	if code, card := getJSON(t, book, f.token); code != 200 || card["has_audiobook"] != true {
+		t.Fatalf("unmapped link: %d %v", code, card)
+	}
+	if code, card := getJSON(t, book, f.mintToken(t, f.other.ID, store.ScopeLibraryRead)); code != 200 || card["has_audiobook"] != false {
+		t.Fatalf("other reader: %d %v", code, card)
+	}
 	infoURL := book + "/audio/info?source=audiobookshelf"
 	checkHint := func(token string, want bool) {
 		t.Helper()

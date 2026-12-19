@@ -1698,6 +1698,110 @@ DROP TABLE old_metadata;
 DROP TABLE old_receipts;
 `
 
+// Audio can change independently of the EPUB. Same-folder local links are
+// shared; cross-folder links notify only readers granted the audio folder,
+// and Audiobookshelf changes belong to the reader who linked the item.
+const catalogAudioChanges = `
+CREATE INDEX audiobook_links_user_book ON audiobook_links(user_id, book_id);
+CREATE TRIGGER catalog_audio_local_insert AFTER INSERT ON book_audiobooks
+BEGIN
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+    INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+        SELECT DISTINCT b.folder_id, b.id,
+            CASE WHEN ca.folder_id = b.folder_id THEN '' ELSE uf.user_id END,
+            (SELECT seq FROM catalog_clock WHERE id = 1)
+        FROM books b
+        JOIN catalog_audiobooks ca ON ca.id = NEW.audiobook_id
+        LEFT JOIN user_folders uf ON ca.folder_id <> b.folder_id AND uf.folder_id = ca.folder_id
+        WHERE b.id = NEW.book_id
+          AND (ca.folder_id = b.folder_id OR uf.user_id IS NOT NULL)
+        ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER catalog_audio_local_delete AFTER DELETE ON book_audiobooks
+BEGIN
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+    INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+        SELECT DISTINCT b.folder_id, b.id,
+            CASE WHEN ca.folder_id = b.folder_id THEN '' ELSE uf.user_id END,
+            (SELECT seq FROM catalog_clock WHERE id = 1)
+        FROM books b
+        JOIN catalog_audiobooks ca ON ca.id = OLD.audiobook_id
+        LEFT JOIN user_folders uf ON ca.folder_id <> b.folder_id AND uf.folder_id = ca.folder_id
+        WHERE b.id = OLD.book_id
+          AND (ca.folder_id = b.folder_id OR uf.user_id IS NOT NULL)
+        ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER catalog_audio_local_update AFTER UPDATE OF audiobook_id, edition_sha, audiobook_sha ON book_audiobooks
+WHEN OLD.audiobook_id <> NEW.audiobook_id OR OLD.edition_sha <> NEW.edition_sha OR OLD.audiobook_sha <> NEW.audiobook_sha
+BEGIN
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+    INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+        SELECT DISTINCT b.folder_id, b.id,
+            CASE WHEN ca.folder_id = b.folder_id THEN '' ELSE uf.user_id END,
+            (SELECT seq FROM catalog_clock WHERE id = 1)
+        FROM books b
+        JOIN catalog_audiobooks ca ON ca.id IN (OLD.audiobook_id, NEW.audiobook_id)
+        LEFT JOIN user_folders uf ON ca.folder_id <> b.folder_id AND uf.folder_id = ca.folder_id
+        WHERE b.id = NEW.book_id
+          AND (ca.folder_id = b.folder_id OR uf.user_id IS NOT NULL)
+        ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER catalog_audio_file_update AFTER UPDATE OF status, content_sha256 ON catalog_audiobooks
+WHEN OLD.status <> NEW.status OR OLD.content_sha256 <> NEW.content_sha256
+BEGIN
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+    INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+        SELECT DISTINCT b.folder_id, b.id,
+            CASE WHEN NEW.folder_id = b.folder_id THEN '' ELSE uf.user_id END,
+            (SELECT seq FROM catalog_clock WHERE id = 1)
+        FROM book_audiobooks ba
+        JOIN books b ON b.id = ba.book_id
+        LEFT JOIN user_folders uf ON NEW.folder_id <> b.folder_id AND uf.folder_id = NEW.folder_id
+        WHERE ba.audiobook_id = NEW.id
+          AND (NEW.folder_id = b.folder_id OR uf.user_id IS NOT NULL)
+        ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER catalog_audio_file_delete BEFORE DELETE ON catalog_audiobooks
+BEGIN
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+    INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+        SELECT DISTINCT b.folder_id, b.id,
+            CASE WHEN OLD.folder_id = b.folder_id THEN '' ELSE uf.user_id END,
+            (SELECT seq FROM catalog_clock WHERE id = 1)
+        FROM book_audiobooks ba
+        JOIN books b ON b.id = ba.book_id
+        LEFT JOIN user_folders uf ON OLD.folder_id <> b.folder_id AND uf.folder_id = OLD.folder_id
+        WHERE ba.audiobook_id = OLD.id
+          AND (OLD.folder_id = b.folder_id OR uf.user_id IS NOT NULL)
+        ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER catalog_audio_shelf_insert AFTER INSERT ON audiobook_links
+BEGIN
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+    INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+        SELECT folder_id, id, NEW.user_id, (SELECT seq FROM catalog_clock WHERE id = 1)
+        FROM books WHERE id = NEW.book_id
+        ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER catalog_audio_shelf_delete AFTER DELETE ON audiobook_links
+BEGIN
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+    INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+        SELECT folder_id, id, OLD.user_id, (SELECT seq FROM catalog_clock WHERE id = 1)
+        FROM books WHERE id = OLD.book_id
+        ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+END;
+CREATE TRIGGER catalog_audio_shelf_update AFTER UPDATE OF book_id, edition_sha, state ON audiobook_links
+WHEN OLD.book_id <> NEW.book_id OR OLD.edition_sha <> NEW.edition_sha OR (OLD.state = 'suspended') <> (NEW.state = 'suspended')
+BEGIN
+    UPDATE catalog_clock SET seq = seq + 1 WHERE id = 1;
+    INSERT INTO catalog_changed_books (folder_id, book_id, scope, seq)
+        SELECT folder_id, id, NEW.user_id, (SELECT seq FROM catalog_clock WHERE id = 1)
+        FROM books WHERE id IN (OLD.book_id, NEW.book_id)
+        ON CONFLICT(folder_id, book_id, scope) DO UPDATE SET seq = excluded.seq;
+END;
+`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1730,6 +1834,7 @@ var migrations = []string{
 	store.AlignmentWindowsSchema,
 	extendedMetadata,
 	"ALTER TABLE catalog_audiobooks ADD COLUMN tracks_json TEXT NOT NULL DEFAULT '[]';",
+	catalogAudioChanges,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1768,6 +1873,7 @@ func migrationsThrough(name string) ([]string, bool) {
 		"oauthUnusedTokensIndex":   oauthUnusedTokensIndex,
 		"translationPullIndex":     translationPullIndex,
 		"catalogChanges":           catalogChanges,
+		"catalogAudioChanges":      catalogAudioChanges,
 		"workEvaluations":          workEvaluations,
 		"spotifyAudiobooks":        spotifyAudiobooks,
 		"spotifySync":              spotifySync,

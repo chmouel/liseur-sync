@@ -1366,6 +1366,7 @@ one. Parse it once.
   "folder_id": "…",
   "title": "Neuromancer",
   "status": "active",
+  "has_audiobook": true,
   "sha256": "9797d5f3…",
   "size_bytes": 431109,
   "media_type": "application/epub+zip",
@@ -1388,6 +1389,15 @@ disconnected disk is not a deleted book, but it is left out of the
 listing and search responses, because fetching it would answer `410`.
 It is still readable by id, so a client holding one can tell the
 difference between a book that went away and a book that never existed.
+
+`has_audiobook` lets a client filter the catalog without requesting each
+book's recordings. It includes unaligned audio. A watched-folder recording
+requires access to both folders. An Audiobookshelf link counts only for
+the configured reader and current edition, and suspended links are excluded.
+The server checks stored links without contacting Audiobookshelf. Use
+[recordings](#native-audiobook-playback) to verify playback and track
+downloads on the device separately. Apply this field on every catalog
+change, even when the EPUB's `updated_at` is unchanged.
 
 `contributors` carries every credit in every role rather than only the
 authors. Pick authors with `role == "author"`. `series` carries every

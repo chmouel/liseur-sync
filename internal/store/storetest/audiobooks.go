@@ -718,6 +718,15 @@ func testPlayableAudiobookQueries(t *testing.T, open OpenFunc) {
 			}
 		}
 	}
+	t.Run("Recordings", func(t *testing.T) {
+		got, err := s.RecordingBookIDs(ctx, both.ID, ids, false)
+		if err != nil || len(got) != 2 || !got[playable] || !got[books["unmapped.epub"].ID] {
+			t.Fatalf("expected aligned and unmapped recordings only: %v %v", got, err)
+		}
+		if got, err := s.RecordingBookIDs(ctx, booksOnly.ID, ids, true); err != nil || len(got) != 0 {
+			t.Fatalf("audio without a folder grant: %v %v", got, err)
+		}
+	})
 	t.Run("Transcribed", func(t *testing.T) {
 		link, _, err := s.BookAudiobookByBookID(ctx, both.ID, playable)
 		if err != nil {
@@ -764,6 +773,36 @@ func testPlayableAudiobookQueries(t *testing.T, open OpenFunc) {
 				t.Errorf("viewer %s, shelf %t: got %v, want %d", tc.viewer, tc.shelf, got, tc.count)
 			}
 		}
+
+		owner, err := s.CatalogChanges(ctx, both.ID, "", 0, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		other, err := s.CatalogChanges(ctx, booksOnly.ID, "", 0, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, state := range []store.AudiobookLinkState{store.AudiobookLinkSuspended, store.AudiobookLinkNeedsMapping} {
+			link := linksByItem(t, s, both.ID)["remote"]
+			link.State = state
+			if err := s.UpdateAudiobookLink(ctx, both.ID, link); err != nil {
+				t.Fatal(err)
+			}
+			owner, err = s.CatalogChanges(ctx, both.ID, owner.Epoch, owner.Sequence, 64)
+			if err != nil || owner.Full || len(owner.BookIDs) != 1 || owner.BookIDs[0] != remote {
+				t.Fatalf("link %s: %+v %v", state, owner, err)
+			}
+			got, err := s.RecordingBookIDs(ctx, both.ID, ids, true)
+			if err != nil || got[remote] != (state == store.AudiobookLinkNeedsMapping) {
+				t.Fatalf("link %s: %v %v", state, got, err)
+			}
+		}
+		if got, err := s.RecordingBookIDs(ctx, both.ID, ids, false); err != nil || got[remote] {
+			t.Fatalf("disabled Audiobookshelf: %v %v", got, err)
+		}
+		if got, err := s.CatalogChanges(ctx, booksOnly.ID, other.Epoch, other.Sequence, 64); err != nil || got.Full || len(got.BookIDs) != 0 {
+			t.Fatalf("another reader saw private link changes: %+v %v", got, err)
+		}
 	})
 
 	// The cursor pages past the one match.
@@ -782,6 +821,181 @@ func testPlayableAudiobookQueries(t *testing.T, open OpenFunc) {
 	if _, err := s.CatalogAudiobookByDigest(ctx, "", "nothing"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown digest: %v", err)
 	}
+
+	before, err := s.CatalogChanges(ctx, both.ID, "", 0, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeOther, err := s.CatalogChanges(ctx, booksOnly.ID, "", 0, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReconcileFolderAudiobooks(ctx, "f-play-audio", audio[1:], true, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	change, err := s.CatalogChanges(ctx, both.ID, before.Epoch, before.Sequence, 64)
+	if err != nil || change.Full || len(change.BookIDs) != 1 || change.BookIDs[0] != playable {
+		t.Fatalf("missing recording change: %+v %v", change, err)
+	}
+	if got, err := s.CatalogChanges(ctx, booksOnly.ID, beforeOther.Epoch, beforeOther.Sequence, 64); err != nil || got.Full || len(got.BookIDs) != 0 {
+		t.Fatalf("booksOnly saw cross-folder missing recording change: %+v %v", got, err)
+	}
+	if got, err := s.RecordingBookIDs(ctx, both.ID, ids, false); err != nil || got[playable] {
+		t.Fatalf("missing recording still listed: %v %v", got, err)
+	}
+
+	t.Run("CatalogAudioChanges", func(t *testing.T) {
+		sameSet := func(got, want []string) bool {
+			if len(got) != len(want) {
+				return false
+			}
+			m := make(map[string]int, len(got))
+			for _, id := range got {
+				m[id]++
+			}
+			for _, id := range want {
+				m[id]--
+				if m[id] < 0 {
+					return false
+				}
+			}
+			return true
+		}
+
+		curBoth, err := s.CatalogChanges(ctx, both.ID, "", 0, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		curBooks, err := s.CatalogChanges(ctx, booksOnly.ID, "", 0, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		step := func(label string, wantBoth, wantBooks []string) {
+			t.Helper()
+			var err error
+			curBoth, err = s.CatalogChanges(ctx, both.ID, curBoth.Epoch, curBoth.Sequence, 64)
+			if err != nil || curBoth.Full || !sameSet(curBoth.BookIDs, wantBoth) {
+				t.Fatalf("%s (both): got %+v %v, want %v", label, curBoth, err, wantBoth)
+			}
+			curBooks, err = s.CatalogChanges(ctx, booksOnly.ID, curBooks.Epoch, curBooks.Sequence, 64)
+			if err != nil || curBooks.Full || !sameSet(curBooks.BookIDs, wantBooks) {
+				t.Fatalf("%s (booksOnly): got %+v %v, want %v", label, curBooks, err, wantBooks)
+			}
+		}
+
+		unmappedBook := books["unmapped.epub"].ID
+		staleBook := books["stale.epub"].ID
+		silentBook := books["silent.epub"].ID
+
+		// Replacing an audiobook in f-play-audio deletes the catalog_audiobooks
+		// row (cascading book_audiobooks); only both has a grant on f-play-audio.
+		replaced := audio[1]
+		replaced.ContentSHA256 = "m4b-unmapped-v2"
+		replaced.MTime = now.Add(2 * time.Hour)
+		replaced.Replaces = true
+		if _, err := s.ReconcileFolderAudiobooks(ctx, "f-play-audio", []store.ObservedAudiobook{replaced, audio[2]}, true, now.Add(2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		step("cascade delete cross-folder", []string{unmappedBook}, nil)
+
+		// Re-lookup the new unmapped.m4b ID after replacement.
+		var newUnmappedAudioID string
+		knownAudio, err := s.AudiobooksInFolder(ctx, "f-play-audio")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range knownAudio {
+			if k.RelativePath == "unmapped.m4b" {
+				newUnmappedAudioID = k.ID
+			}
+		}
+		if newUnmappedAudioID == "" {
+			t.Fatal("missing replaced unmapped.m4b")
+		}
+
+		// Cross-folder book_audiobooks insert, stale-digest update, and delete.
+		if err := s.UpsertBookAudiobook(ctx, store.BookAudiobook{
+			BookID: unmappedBook, AudiobookID: newUnmappedAudioID,
+			EditionSHA: "epub-unmapped", AudiobookSHA: "m4b-unmapped-v2",
+			Source: "filename", State: store.BookAudiobookActive, MappingKey: "k2", UpdatedAt: now.Add(2 * time.Hour),
+		}, now.Add(2*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		step("insert cross-folder book_audiobooks", []string{unmappedBook}, nil)
+
+		if err := s.UpsertBookAudiobook(ctx, store.BookAudiobook{
+			BookID: unmappedBook, AudiobookID: newUnmappedAudioID,
+			EditionSHA: "epub-unmapped-stale", AudiobookSHA: "m4b-unmapped-v2",
+			Source: "filename", State: store.BookAudiobookActive, MappingKey: "k2", UpdatedAt: now.Add(3 * time.Hour),
+		}, now.Add(3*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		step("stale-digest update cross-folder book_audiobooks", []string{unmappedBook}, nil)
+
+		if err := s.DeleteBookAudiobook(ctx, unmappedBook); err != nil {
+			t.Fatal(err)
+		}
+		step("delete cross-folder book_audiobooks", []string{unmappedBook}, nil)
+
+		// Same-folder audiobook pairing notifies both readers granted f-play-books,
+		// including on cascade delete via ReconcileFolderAudiobooks(Replaces: true).
+		sameAudio := store.ObservedAudiobook{
+			RelativePath: "silent.m4b", SizeBytes: 10, MTime: now.Add(3 * time.Hour),
+			ContentSHA256: "m4b-silent", Title: "silent", DurationSeconds: 60,
+		}
+		if _, err := s.ReconcileFolderAudiobooks(ctx, "f-play-books", []store.ObservedAudiobook{sameAudio}, true, now.Add(3*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		sameKnown, err := s.AudiobooksInFolder(ctx, "f-play-books")
+		if err != nil || len(sameKnown) != 1 {
+			t.Fatalf("same-folder audio: %+v %v", sameKnown, err)
+		}
+		if err := s.UpsertBookAudiobook(ctx, store.BookAudiobook{
+			BookID: silentBook, AudiobookID: sameKnown[0].ID,
+			EditionSHA: "epub-silent", AudiobookSHA: "m4b-silent",
+			Source: "filename", State: store.BookAudiobookActive, MappingKey: "ks", UpdatedAt: now.Add(3 * time.Hour),
+		}, now.Add(3*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		step("insert same-folder book_audiobooks", []string{silentBook}, []string{silentBook})
+
+		sameAudio.ContentSHA256 = "m4b-silent-v2"
+		sameAudio.MTime = now.Add(4 * time.Hour)
+		sameAudio.Replaces = true
+		if _, err := s.ReconcileFolderAudiobooks(ctx, "f-play-books", []store.ObservedAudiobook{sameAudio}, true, now.Add(4*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		step("cascade delete same-folder", []string{silentBook}, []string{silentBook})
+
+		// Audiobookshelf link insert, needs_mapping->active no-op, book_id retarget, and delete.
+		wLink := MkWork(t, s, both, "ab-change-link", "sha-ab-change-link")
+		link := mkLink(wLink.ID, "abs-change-item", store.AudiobookLinkNeedsMapping)
+		link.BookID, link.EditionSHA = playable, "epub-playable"
+		if err := s.CreateAudiobookLink(ctx, both.ID, link); err != nil {
+			t.Fatal(err)
+		}
+		step("insert audiobook_links", []string{playable}, nil)
+
+		link = linksByItem(t, s, both.ID)["abs-change-item"]
+		link.State = store.AudiobookLinkActive
+		if err := s.UpdateAudiobookLink(ctx, both.ID, link); err != nil {
+			t.Fatal(err)
+		}
+		step("needs_mapping -> active emits no change", nil, nil)
+
+		link = linksByItem(t, s, both.ID)["abs-change-item"]
+		link.BookID = staleBook
+		if err := s.UpdateAudiobookLink(ctx, both.ID, link); err != nil {
+			t.Fatal(err)
+		}
+		step("retarget book_id notifies old and new books", []string{playable, staleBook}, nil)
+
+		link = linksByItem(t, s, both.ID)["abs-change-item"]
+		if err := s.DeleteAudiobookLink(ctx, both.ID, absPeer, link.ItemID, link.Generation, false); err != nil {
+			t.Fatal(err)
+		}
+		step("delete audiobook_links", []string{staleBook}, nil)
+	})
 }
 
 // testReplaceAudiobookLink covers the one transaction a recording
