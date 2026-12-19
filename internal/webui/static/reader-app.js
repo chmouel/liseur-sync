@@ -5084,7 +5084,8 @@ window.addEventListener("beforeunload", () => {
     ready = !cfg.offline && !syncExpired;
     beginSession();
     if (cfg.offline) prepareOfflineSync();
-    if (!cfg.offline && ready) void probeAudiobook();
+    // Audio info can include a whole book's transcript. Fetch it on demand.
+    if (ready && audioToggleBtn) audioToggleBtn.hidden = !(catalogHasAudio || catalogHasAudiobookshelf);
     if (!cfg.offline && ready && !document.hidden) startLive();
     if (document.hidden) catchup.hide();
     if (!syncExpired && !historyStorageError) say("");
@@ -5599,8 +5600,7 @@ async function syncAudioFromCurrentPage(autoPlay = false) {
   } catch {}
 }
 
-async function probeAudiobook() {
-  if (!audioToggleBtn || !audioBar || !audioEl || cfg.offline) return;
+async function loadAudiobook() {
   const info = readerAudioURL("info");
   const candidates = [];
   if (catalogHasAudio) candidates.push(info);
@@ -5618,7 +5618,6 @@ async function probeAudiobook() {
     if (!ready || !auth.responseCurrent(resp)) return;
     if (!data?.audiobook?.id) continue;
     audioInfo = data;
-    audioToggleBtn.hidden = false;
     const dur = Number(data.audiobook.duration_seconds) || 0;
     if (audioDurationLabel) audioDurationLabel.textContent = formatAudioSeconds(dur);
     if (audioSeekInput && dur > 0) audioSeekInput.max = String(Math.ceil(dur));
@@ -5722,13 +5721,28 @@ if (audioToggleBtn && audioBar && audioEl) {
   }
 
   audioToggleBtn.addEventListener("click", async () => {
-    const opening = audioBar.hidden;
-    audioBar.hidden = !opening;
-    audioToggleBtn.setAttribute("aria-expanded", opening ? "true" : "false");
-    if (!opening) {
+    if (!audioBar.hidden) {
       closeAudioPlayer();
       return;
     }
+    if (!ready || cfg.offline) return;
+    if (!audioInfo) {
+      audioToggleBtn.disabled = true;
+      say("Loading audiobook…");
+      try {
+        await loadAudiobook();
+      } finally {
+        audioToggleBtn.disabled = false;
+      }
+      if (!ready) return;
+      if (!audioInfo) {
+        flash("Could not load the audiobook. Tap the headphones to retry.");
+        return;
+      }
+      say("");
+    }
+    audioBar.hidden = false;
+    audioToggleBtn.setAttribute("aria-expanded", "true");
     audioPanelView.setOpen(true);
     setFollowAudio(true);
     installAudioMediaHandlers();

@@ -24,7 +24,13 @@ export async function installAudioFixture(S) {
       const snapshot = 'a'.repeat(64);
       const info = shelf ? '?source=audiobookshelf' : '';
       const pin = shelf ? info + '&snapshot=' + snapshot : '';
-      if (url.endsWith('/audio/info' + info)) return json({audiobook: {snapshot: shelf ? snapshot : undefined, id: 'browser-audio', title: 'Moby-Dick', duration_seconds: 120, chapters: [{title: 'Title Page', start: 0, end: 120}]}, audio_time: 0, mapping});
+      if (url.endsWith('/audio/info' + info)) {
+        if (shelf && !window.triedTranscript) {
+          window.triedTranscript = true;
+          throw new TypeError('Failed to fetch');
+        }
+        return json({audiobook: {snapshot: shelf ? snapshot : undefined, id: 'browser-audio', title: 'Moby-Dick', duration_seconds: 120, chapters: [{title: 'Title Page', start: 0, end: 120}]}, audio_time: 0, mapping});
+      }
       if (url.endsWith('/audio/ticket' + pin)) return json({stream_url: stream, expires_at: new Date(Date.now() + 3600000).toISOString()});
       if (url.endsWith('/audio/locate' + pin)) return json({audio_time: 0});
       const response = await original.call(this, input, init);
@@ -50,8 +56,20 @@ export async function checkNarrationFollowing({ S, evalIn, waitFor, check, url, 
   })()`);
   await S('Page.navigate', { url });
   await waitFor("document.querySelector('readium-view')?.contents().some(({doc}) => doc?.body)", 'mapped chapter');
-  await waitFor("!document.getElementById('reader-audio-toggle').hidden", 'available audiobook');
-  await evalIn("document.getElementById('reader-audio-toggle').click()");
+  const headphones = "document.getElementById('reader-audio-toggle')";
+  await waitFor(`!${headphones}.hidden`, 'available audiobook');
+  if (mode === 'transcript') {
+    check('headphones appear before downloading the transcript', await evalIn("!window.triedTranscript"));
+    await evalIn(`${headphones}.click()`);
+    await waitFor("document.getElementById('reader-status').textContent.includes('retry')", 'audiobook error');
+    check('a failed download leaves the headphones available for retry', await evalIn(`(() => {
+      const button = ${headphones};
+      const rect = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return document.getElementById('reader-audio-bar').hidden && !button.disabled && button.contains(hit);
+    })()`));
+  }
+  await evalIn(`${headphones}.click()`);
   await waitFor("!document.getElementById('reader-audio-bar').hidden && document.getElementById('reader-audio-el').readyState >= 1", 'audio metadata');
   if (mode === 'transcript') {
     await evalIn(`window.player = document.getElementById('reader-audio-el');

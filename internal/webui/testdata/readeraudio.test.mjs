@@ -172,17 +172,15 @@ test("ticket replacement ignores the temporary zero position until metadata rest
 test("the reader tries Audiobookshelf if the local recording disappears after resolve", async () => {
   const p = player();
   p.context.catalogHasAudio = p.context.catalogHasAudiobookshelf = true;
-  p.context.audioToggleBtn.hidden = true;
   const requests = [];
   p.context.api = async path => {
     requests.push(path);
     if (path.endsWith("/info")) return { ok: false, status: 404 };
     return { ok: true, json: async () => ({ audiobook: { id: "shelf", snapshot: "pinned" } }) };
   };
-  await p.run("probeAudiobook()");
+  await p.run("loadAudiobook()");
   const info = "v1/books/b/audio/info";
   assert.deepEqual(requests, [info, info + "?source=audiobookshelf"]);
-  assert.equal(p.context.audioToggleBtn.hidden, false);
   assert.equal(p.run("readerAudioURL('ticket')"), "v1/books/b/audio/ticket?source=audiobookshelf&snapshot=pinned");
 });
 
