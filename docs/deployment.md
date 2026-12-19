@@ -1019,8 +1019,9 @@ excluded tracks and follows the server's playback order. Split recordings need a
 `tracks` in its `/healthz` response.
 You can close the page while it runs. Return to the book to pause, resume
 or cancel the job. If it fails, choose **Retry** before the deadline shown
-to continue from the last saved point. Transcribe keeps paused and failed
-jobs for 24 hours. Cancelling discards the job and leaves the originals intact.
+to continue from the last saved point. Transcribe keeps failed jobs for 24
+hours and paused jobs until you resume or cancel them. Cancelling discards the
+job and leaves the originals intact.
 
 To use an existing transcript, open **⋯** next to **Generate transcript**.
 The upload form appears directly when generation is unavailable.
