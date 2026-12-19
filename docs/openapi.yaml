@@ -3848,6 +3848,14 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
         - { $ref: "#/components/parameters/ReaderAudioSource" }
         - { $ref: "#/components/parameters/ReaderAudioSnapshot" }
+      requestBody:
+        description: Optionally resolve the current page before starting the stream.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                locator: { type: object }
       responses:
         "200":
           description: Stream ticket
@@ -3858,11 +3866,13 @@ paths:
                 required: [stream_url, expires_at]
                 properties:
                   stream_url: { type: string }
+                  audio_time: { type: number, description: Time in seconds when the supplied locator maps to audio. }
                   expires_at: { type: string, format: date-time }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error", description: "Unknown book, no access, or no active linked audiobook" }
+        "413": { $ref: "#/components/responses/Error", description: "Request body over 64 KiB" }
 
   /v1/books/{id}/audio/stream/{ticket}:
     get:

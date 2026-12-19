@@ -314,9 +314,17 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		t.Fatalf("seek: %d %v", code, out)
 	}
 	ticketURL := book + "/audio/ticket" + pin
-	code, ticket := post(t, ticketURL, f.token, map[string]any{})
-	if code != 200 {
-		t.Fatalf("mint ticket: %d", code)
+	if code, _ := post(t, ticketURL, f.token, map[string]any{"locator": "bad"}); code != 400 {
+		t.Fatalf("invalid ticket locator: %d", code)
+	}
+	gap := map[string]any{"locations": map[string]any{"totalProgression": 0.8}}
+	if code, out := post(t, ticketURL, f.token, map[string]any{"locator": gap}); code != 200 || out["audio_time"] != nil {
+		t.Fatalf("unmapped page should still receive a ticket without a seek: %d %v", code, out["audio_time"])
+	}
+	page := map[string]any{"href": "a.xhtml", "locations": map[string]any{"totalProgression": 0.05}}
+	code, ticket := post(t, ticketURL, f.token, map[string]any{"locator": page})
+	if code != 200 || ticket["audio_time"] != 0.5 {
+		t.Fatalf("mint ticket: %d, position %v", code, ticket["audio_time"])
 	}
 	play := f.ts.URL + "/" + ticket["stream_url"].(string)
 	recordingRequest(t, play, "", 400)

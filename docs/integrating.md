@@ -1446,6 +1446,8 @@ book's folder and the audiobook's folder):
   ticket bound to the caller's token and the audiobook's content digest,
   valid for up to 6 hours or until that token expires, whichever is sooner.
   It returns `{"stream_url": "v1/books/{id}/audio/stream/{ticket}", "expires_at": "…"}`.
+  Include a `locator` in the request body to start at the current page.
+  The response includes `audio_time` in seconds if the page maps to audio.
 - `GET /v1/books/{id}/audio/stream/{ticket}` (and `HEAD`) streams the
   M4B (`audio/mp4`). For split audio append `?track=0`, `?track=1` and so
   on to the same ticket URL for MP3 (`audio/mpeg`) or OGG and Opus

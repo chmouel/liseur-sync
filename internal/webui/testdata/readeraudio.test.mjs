@@ -156,6 +156,31 @@ test("a manual page turn cancels an audio navigation still resolving", async () 
   assert.equal(p.navigations.length, 0);
 });
 
+test("opening the player selects the current page's track with the first ticket", async () => {
+  const p = player();
+  p.run(`audioInfo.audiobook = {
+    snapshot: "pinned", duration_seconds: 1000, split: true, track_starts: [0, 500000]
+  }`);
+  p.context.audioBar.hidden = true;
+  const requests = [];
+  p.context.api = async (path, options) => {
+    requests.push({ path, body: JSON.parse(options.body) });
+    return { ok: true, json: async () => ({
+      stream_url: "/v1/books/b/audio/stream/t", audio_time: 620,
+      expires_at: new Date(Date.now() + 3600000).toISOString(),
+    }) };
+  };
+  const open = p.context.audioToggleBtn.emit("click");
+  await flush();
+  assert.match(p.audio.src, /track=1$/);
+  p.audio.readyState = 1;
+  await p.audio.emit("loadedmetadata");
+  await open;
+  assert.equal(p.audio.currentTime, 120);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].body.locator.href, "page.xhtml");
+});
+
 test("ticket replacement ignores the temporary zero position until metadata restores the playhead", async () => {
   const p = player();
   const mint = p.run("mintAudioTicket(true)");

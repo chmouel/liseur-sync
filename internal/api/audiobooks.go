@@ -239,7 +239,7 @@ func (s *Server) shelfRecording(ctx context.Context, userID, bookID string, trac
 
 // Only discovery may select an Audiobookshelf recording without a snapshot.
 // A seek or renewed ticket must still refer to the passages on screen.
-func (s *Server) readerAudio(w http.ResponseWriter, r *http.Request, userID string) (store.CatalogBook, readerAudiobook, string, audiomap.Mapping, bool) {
+func (s *Server) readerAudio(w http.ResponseWriter, r *http.Request, userID string, use localAudioUse) (store.CatalogBook, readerAudiobook, string, audiomap.Mapping, bool) {
 	bookID := r.PathValue("id")
 	q := r.URL.Query()
 	var audio readerAudiobook
@@ -265,7 +265,7 @@ func (s *Server) readerAudio(w http.ResponseWriter, r *http.Request, userID stri
 		writeError(w, 400, "invalid audio source")
 		return store.CatalogBook{}, audio, "", audiomap.Mapping{}, false
 	}
-	book, link, ab, mapping, ok := s.loadActiveBookAudiobook(w, r, userID, bookID, audioAlignment)
+	book, link, ab, mapping, ok := s.loadActiveBookAudiobook(w, r, userID, bookID, use)
 	if !ok {
 		return book, audio, "", mapping, false
 	}
@@ -286,7 +286,7 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	book, audio, source, mapping, ok := s.readerAudio(w, r, tok.UserID)
+	book, audio, source, mapping, ok := s.readerAudio(w, r, tok.UserID, audioAlignment)
 	if !ok {
 		return
 	}
@@ -368,9 +368,29 @@ func (s *Server) HandleCreateBookAudioTicket(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	book, audio, _, _, ok := s.readerAudio(w, r, tok.UserID)
+	var req struct {
+		Locator json.RawMessage `json:"locator"`
+	}
+	if r.ContentLength != 0 && decodeBatch(w, r, 64<<10, &req) {
+		return
+	}
+	use := audioStream
+	if len(req.Locator) > 0 {
+		if req.Locator[0] != '{' {
+			writeError(w, 400, "locator must be an object")
+			return
+		}
+		use = audioAlignment
+	}
+	book, audio, _, mapping, ok := s.readerAudio(w, r, tok.UserID, use)
 	if !ok {
 		return
+	}
+	out := make(map[string]any)
+	if len(req.Locator) > 0 {
+		if at, matched := s.audioTimeForPage(r.Context(), book, mapping, req.Locator, nil); matched {
+			out["audio_time"] = at
+		}
 	}
 	now := time.Now().UTC()
 	expiresAt := now.Add(audioTicketTTL)
@@ -396,10 +416,9 @@ func (s *Server) HandleCreateBookAudioTicket(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	writeJSON(w, http.StatusOK, map[string]any{
-		"stream_url": "v1/books/" + url.PathEscape(book.ID) + "/audio/stream/" + ticket,
-		"expires_at": expiresAt.Format(time.RFC3339Nano),
-	})
+	out["stream_url"] = "v1/books/" + url.PathEscape(book.ID) + "/audio/stream/" + ticket
+	out["expires_at"] = expiresAt.Format(time.RFC3339Nano)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // HandleStreamBookAudioTicket implements GET and HEAD
@@ -561,7 +580,7 @@ func (s *Server) HandleBookAudioLocate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	book, audio, _, mapping, ok := s.readerAudio(w, r, tok.UserID)
+	book, audio, _, mapping, ok := s.readerAudio(w, r, tok.UserID, audioAlignment)
 	if !ok {
 		return
 	}
@@ -614,29 +633,14 @@ func (s *Server) HandleBookAudioLocate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	locHref, _, locTotalProg, locChapProg := parseLocateInput(req.Locator)
-	prog := -1.0
 	if req.Progression != nil {
 		p := *req.Progression
 		if math.IsNaN(p) || math.IsInf(p, 0) || p < 0 || p > 1 {
 			writeError(w, http.StatusBadRequest, "progression must be in [0, 1]")
 			return
 		}
-		prog = p
-	} else if locTotalProg >= 0 {
-		prog = locTotalProg
-	} else if locHref != "" && locChapProg >= 0 {
-		cleanHref := stripHrefFrag(locHref)
-		for _, resource := range mapping.Resources {
-			if stripHrefFrag(resource.Href) == cleanHref {
-				prog = resource.Start + locChapProg*(resource.End-resource.Start)
-				break
-			}
-		}
 	}
-	audioTime, matched, _ := mapping.ToAudioLocator(prog, req.Locator, func(href string) ([]byte, error) {
-		return s.readBookResource(r.Context(), book, href)
-	})
+	audioTime, matched := s.audioTimeForPage(r.Context(), book, mapping, req.Locator, req.Progression)
 	if !matched {
 		writeError(w, http.StatusNotFound, "no mapped audio timestamp for this book position")
 		return
@@ -649,6 +653,28 @@ func (s *Server) HandleBookAudioLocate(w http.ResponseWriter, r *http.Request) {
 		"progression": prog,
 		"segment":     seg,
 	})
+}
+
+func (s *Server) audioTimeForPage(ctx context.Context, book store.CatalogBook, mapping audiomap.Mapping, locator json.RawMessage, progression *float64) (float64, bool) {
+	locHref, _, locTotalProg, locChapProg := parseLocateInput(locator)
+	prog := -1.0
+	if progression != nil {
+		prog = *progression
+	} else if locTotalProg >= 0 {
+		prog = locTotalProg
+	} else if locHref != "" && locChapProg >= 0 {
+		cleanHref := stripHrefFrag(locHref)
+		for _, resource := range mapping.Resources {
+			if stripHrefFrag(resource.Href) == cleanHref {
+				prog = resource.Start + locChapProg*(resource.End-resource.Start)
+				break
+			}
+		}
+	}
+	audioTime, matched, _ := mapping.ToAudioLocator(prog, locator, func(href string) ([]byte, error) {
+		return s.readBookResource(ctx, book, href)
+	})
+	return audioTime, matched
 }
 
 func (s *Server) readBookResource(ctx context.Context, book store.CatalogBook, href string) ([]byte, error) {

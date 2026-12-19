@@ -5408,10 +5408,13 @@ async function mintAudioTicket(preserveState = false, forceSwap = false) {
         : 5 * 60_000;
       auth.refreshBefore?.(Math.max(5 * 60_000 + 30_000, remainingMs + 30_000));
     }
+    // Resolve the page before selecting a track so the browser only seeks once.
+    const locator = !preserveState && here ? locatorFor(here) : null;
+    const generation = audioNavigationGeneration;
     const resp = await api(readerAudioURL("ticket"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: "{}",
+      body: JSON.stringify(locator?.href ? { locator } : {}),
     });
     if (!resp.ok) throw new Error("The audiobook stream could not be opened.");
     const data = await resp.json();
@@ -5427,7 +5430,9 @@ async function mintAudioTicket(preserveState = false, forceSwap = false) {
     audioTicketExpiresMs = plan.expiresMs;
     if (plan.shouldSwapSrc) {
       const nextSrc = resolveStreamURL(data.stream_url);
-      const savedTime = preserveState ? playhead.currentTime : (Number(audioInfo?.audio_time) || 0);
+      const fromPage = generation === audioNavigationGeneration && Number.isFinite(data.audio_time);
+      const savedTime = preserveState ? playhead.currentTime :
+        fromPage ? data.audio_time : (Number(audioInfo?.audio_time) || 0);
       const savedRate = Number(audioRateSelect?.value) || audioEl.playbackRate || 1;
       const shouldResume = preserveState && (audioWantsPlay || !audioEl.paused);
       audioActivelyPlaying = false;
@@ -5777,10 +5782,7 @@ if (audioToggleBtn && audioBar && audioEl) {
     audioPanelView.setOpen(true);
     setFollowAudio(true);
     installAudioMediaHandlers();
-    if (!audioEl.src) {
-      await mintAudioTicket(false);
-      await syncAudioFromCurrentPage(false);
-    }
+    if (!audioEl.src) await mintAudioTicket(false);
     updateAudioTimelineUI();
   });
 
