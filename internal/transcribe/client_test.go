@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/store"
 )
 
 func TestVerifiedSocketOrUpload(t *testing.T) {
@@ -89,7 +90,7 @@ func TestVerifiedSocketOrUpload(t *testing.T) {
 			}
 			unix.Start()
 			defer unix.Close()
-			server, err := Discover(t.Context(), config.TranscribeConfig{URL: tcp.URL, Socket: socket})
+			server, err := Discover(t.Context(), config.TranscribeConfig{URL: tcp.URL, Socket: socket}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -138,5 +139,85 @@ func TestTrackSourceError(t *testing.T) {
 	track := Track{Ext: ".mp3", Open: func(context.Context) (io.ReadCloser, error) { return nil, want }}
 	if _, err := server.SubmitTracks(t.Context(), book, []Track{track}); !errors.Is(err, want) {
 		t.Fatalf("source error masked: %v", err)
+	}
+}
+
+type memTokens map[string]string
+
+func (m memTokens) TranscribeToken(_ context.Context, url string) (string, error) {
+	if tok, ok := m[url]; ok {
+		return tok, nil
+	}
+	return "", store.ErrNotFound
+}
+
+func (m memTokens) PutTranscribeToken(_ context.Context, url, token string) error {
+	m[url] = token
+	return nil
+}
+
+func TestDiscoverPairsOnFirstContact(t *testing.T) {
+	const secret = "s3cret"
+	var paired atomic.Bool
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/healthz":
+			fmt.Fprintf(w, `{"service":"liseur-transcribe","status":"ok","api_version":1,"instance_id":"x","transfers":["upload"],"paired":%t}`, paired.Load())
+		case r.URL.Path == "/pair":
+			if !paired.CompareAndSwap(false, true) {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			fmt.Fprintf(w, `{"token":%q}`, secret)
+		case paired.Load() && r.Header.Get("Authorization") != "Bearer "+secret:
+			w.WriteHeader(http.StatusUnauthorized)
+		case r.URL.Path == "/jobs/0123456789abcdef0123456789abcdef":
+			fmt.Fprint(w, `{"id":"0123456789abcdef0123456789abcdef","state":"running"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	cfg := config.TranscribeConfig{URL: ts.URL}
+
+	tokens := memTokens{}
+	server, err := Discover(t.Context(), cfg, tokens)
+	if err != nil || server.Token != secret || tokens[ts.URL] != secret {
+		t.Fatalf("first contact must pair and save the token: %+v %v %v", server, tokens, err)
+	}
+	if job, err := server.Status(t.Context(), "0123456789abcdef0123456789abcdef"); err != nil || job.State != "running" {
+		t.Fatalf("requests must carry the token: %+v %v", job, err)
+	}
+
+	again, err := Discover(t.Context(), cfg, tokens)
+	if err != nil || again.Token != secret {
+		t.Fatalf("a paired server must reuse the saved token: %+v %v", again, err)
+	}
+
+	if _, err := Discover(t.Context(), cfg, memTokens{}); !errors.Is(err, ErrPairedElsewhere) {
+		t.Fatalf("another client must be told the server is taken, got %v", err)
+	}
+	stale := memTokens{ts.URL: "old"}
+	if _, err := Discover(t.Context(), cfg, stale); !errors.Is(err, ErrPairedElsewhere) {
+		t.Fatalf("a rejected saved token must be reported, got %v", err)
+	}
+	if _, err := (Server{URL: ts.URL}).Status(t.Context(), "0123456789abcdef0123456789abcdef"); !errors.Is(err, ErrPairedElsewhere) {
+		t.Fatalf("a request without the token must say so, got %v", err)
+	}
+}
+
+func TestDiscoverWorksWithServersThatPredatePairing(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			fmt.Fprint(w, `{"service":"liseur-transcribe","status":"ok","api_version":1,"instance_id":"x","transfers":["upload"]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer ts.Close()
+	tokens := memTokens{}
+	server, err := Discover(t.Context(), config.TranscribeConfig{URL: ts.URL}, tokens)
+	if err != nil || server.Token != "" || len(tokens) != 0 {
+		t.Fatalf("an old server must be used without a token: %+v %v %v", server, tokens, err)
 	}
 }

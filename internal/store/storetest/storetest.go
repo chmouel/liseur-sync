@@ -385,6 +385,7 @@ func Run(t *testing.T, open OpenFunc) {
 	})
 	t.Run("Vocabulary", func(t *testing.T) { testVocabulary(t, open) })
 	t.Run("Spotify", func(t *testing.T) { testSpotify(t, open) })
+	t.Run("TranscribePairing", func(t *testing.T) { testTranscribePairing(t, open) })
 	t.Run("SpotifyStateWorkHead", func(t *testing.T) { testSpotifyStateWorkHead(t, open) })
 	t.Run("RotateSpotifyToken", func(t *testing.T) { testRotateSpotifyToken(t, open) })
 	t.Run("WorkTranslationsUpsert", func(t *testing.T) { testWorkTranslationsUpsert(t, open) })

@@ -15,9 +15,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/store"
 )
 
 type Health struct {
@@ -28,12 +30,22 @@ type Health struct {
 	Transfers []string
 	Busy      bool
 	Queued    int
+	Paired    bool
 }
 
 type Server struct {
 	URL    string
 	Socket string
 	Health Health
+	// Token is the pairing token sent on TCP requests. Empty when the
+	// server predates pairing.
+	Token string
+}
+
+// Tokens keeps the pairing token each server handed out, by base URL.
+type Tokens interface {
+	TranscribeToken(ctx context.Context, url string) (string, error)
+	PutTranscribeToken(ctx context.Context, url, token string) error
 }
 
 type Job struct {
@@ -50,6 +62,13 @@ type Job struct {
 var validID = regexp.MustCompile("^[0-9a-f]{32}$")
 var ErrGone = errors.New("transcription job expired")
 var ErrUnavailable = errors.New("liseur-transcribe unavailable")
+var ErrPairedElsewhere = errors.New("liseur-transcribe is paired with another client: delete its pairing-token file and restart it")
+
+// pairMu stops two discoveries in this process from racing for one token.
+var pairMu sync.Mutex
+
+// pairTimeout bounds each pairing request, since pairMu is held across it.
+const pairTimeout = 5 * time.Second
 
 func client(socket string) *http.Client {
 	t := &http.Transport{DisableKeepAlives: true, ResponseHeaderTimeout: 30 * time.Second}
@@ -78,13 +97,24 @@ func health(ctx context.Context, base, socket string) (Health, bool) {
 	return h, err == nil && resp.StatusCode == 200 && h.Service == "liseur-transcribe" && h.Status == "ok" && h.Instance != "" && h.Version == 1 && slices.Contains(h.Transfers, "upload")
 }
 
-func Discover(ctx context.Context, c config.TranscribeConfig) (Server, error) {
+// Discover returns the first healthy server, pairing with it on first
+// contact. With nil tokens, pairing is skipped.
+func Discover(ctx context.Context, c config.TranscribeConfig, tokens Tokens) (Server, error) {
+	failure := ErrUnavailable
 	for _, base := range c.Endpoints() {
 		h, ok := health(ctx, base, "")
 		if !ok {
 			continue
 		}
 		s := Server{URL: base, Health: h}
+		if tokens != nil {
+			token, err := pair(ctx, base, h.Paired, tokens)
+			if err != nil {
+				failure = err
+				continue
+			}
+			s.Token = token
+		}
 		socket := c.Socket
 		if socket == "" {
 			dir := os.Getenv("XDG_RUNTIME_DIR")
@@ -102,7 +132,98 @@ func Discover(ctx context.Context, c config.TranscribeConfig) (Server, error) {
 		}
 		return s, nil
 	}
-	return Server{}, ErrUnavailable
+	return Server{}, failure
+}
+
+// pair returns the token to use with base. It asks an unpaired server
+// for one and saves it, and checks a saved one against a paired server.
+func pair(ctx context.Context, base string, paired bool, tokens Tokens) (string, error) {
+	pairMu.Lock()
+	defer pairMu.Unlock()
+	if !paired {
+		token, code, err := requestToken(ctx, base)
+		switch {
+		case err != nil:
+			return "", err
+		case code == http.StatusNotFound:
+			return "", nil // the server predates pairing
+		case code == http.StatusOK:
+			// The server hands out the token once, so finish saving it
+			// even if the caller has gone away.
+			saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			if err := tokens.PutTranscribeToken(saveCtx, base, token); err != nil {
+				return "", err
+			}
+			return token, nil
+		case code != http.StatusConflict:
+			return "", fmt.Errorf("pairing with liseur-transcribe failed (HTTP %d)", code)
+		}
+	}
+	token, err := tokens.TranscribeToken(ctx, base)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", ErrPairedElsewhere
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := checkToken(ctx, base, token); err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+func requestToken(ctx context.Context, base string) (string, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, pairTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/pair", nil)
+	if err != nil {
+		return "", 0, err
+	}
+	resp, err := client("").Do(req)
+	if err != nil {
+		return "", 0, ErrUnavailable
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", resp.StatusCode, nil
+	}
+	var out struct{ Token string }
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out) != nil || out.Token == "" {
+		return "", 0, errors.New("liseur-transcribe sent an invalid pairing token")
+	}
+	return out.Token, http.StatusOK, nil
+}
+
+// checkToken probes a job ID that cannot exist: 404 means the token got
+// past authentication, 401 means the server paired with someone else.
+func checkToken(ctx context.Context, base, token string) error {
+	ctx, cancel := context.WithTimeout(ctx, pairTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/jobs/00000000000000000000000000000000", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := client("").Do(req)
+	if err != nil {
+		return ErrUnavailable
+	}
+	resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusNotFound:
+		return nil
+	case http.StatusUnauthorized:
+		return ErrPairedElsewhere
+	default:
+		return ErrUnavailable
+	}
+}
+
+func (s Server) authorize(req *http.Request, socket string) {
+	if s.Token != "" && socket == "" {
+		req.Header.Set("Authorization", "Bearer "+s.Token)
+	}
 }
 
 // Multipart framing fits in memory. The two file bodies stream straight from their sources.
@@ -129,7 +250,7 @@ func upload(epub, audio io.Reader) (io.Reader, string, error) {
 func (s Server) Submit(ctx context.Context, book *os.File, audio io.Reader) (Job, error) {
 	if f, ok := audio.(*os.File); ok && s.Socket != "" && filepath.IsAbs(f.Name()) && filepath.IsAbs(book.Name()) {
 		data, _ := json.Marshal(map[string]string{"epub": book.Name(), "m4b": f.Name()})
-		j, code, err := submit(ctx, s.Socket, "http://localhost/jobs/local", bytes.NewReader(data), "application/json")
+		j, code, err := s.submit(ctx, s.Socket, "http://localhost/jobs/local", bytes.NewReader(data), "application/json")
 		if code != 422 {
 			return j, err
 		}
@@ -138,21 +259,25 @@ func (s Server) Submit(ctx context.Context, book *os.File, audio io.Reader) (Job
 	if err != nil {
 		return Job{}, err
 	}
-	j, _, err := submit(ctx, "", s.URL+"/jobs", body, kind)
+	j, _, err := s.submit(ctx, "", s.URL+"/jobs", body, kind)
 	return j, err
 }
 
-func submit(ctx context.Context, socket, url string, body io.Reader, kind string) (Job, int, error) {
+func (s Server) submit(ctx context.Context, socket, url string, body io.Reader, kind string) (Job, int, error) {
 	req, err := http.NewRequestWithContext(ctx, "POST", url, body)
 	if err != nil {
 		return Job{}, 0, err
 	}
 	req.Header.Set("Content-Type", kind)
+	s.authorize(req, socket)
 	resp, err := client(socket).Do(req)
 	if err != nil {
 		return Job{}, 0, ErrUnavailable
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return Job{}, resp.StatusCode, ErrPairedElsewhere
+	}
 	var j Job
 	if resp.StatusCode != 202 || json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&j) != nil || !validID.MatchString(j.ID) {
 		return Job{}, resp.StatusCode, fmt.Errorf("transcription submission failed (HTTP %d)", resp.StatusCode)
@@ -168,6 +293,7 @@ func (s Server) request(ctx context.Context, method, id, suffix string) (io.Read
 	if err != nil {
 		return nil, err
 	}
+	s.authorize(req, "")
 	resp, err := client("").Do(req)
 	if err != nil {
 		return nil, ErrUnavailable
@@ -175,6 +301,10 @@ func (s Server) request(ctx context.Context, method, id, suffix string) (io.Read
 	if resp.StatusCode == 404 {
 		resp.Body.Close()
 		return nil, ErrGone
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		resp.Body.Close()
+		return nil, ErrPairedElsewhere
 	}
 	accepted := method == http.MethodPost && resp.StatusCode == http.StatusAccepted
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent && !accepted {
@@ -245,7 +375,7 @@ func (s Server) SubmitTracks(ctx context.Context, book *os.File, tracks []Track)
 		}
 		if len(paths) == len(tracks) {
 			data, _ := json.Marshal(map[string]any{"epub": book.Name(), "tracks": paths})
-			j, code, err := submit(ctx, s.Socket, "http://localhost/jobs/local", bytes.NewReader(data), "application/json")
+			j, code, err := s.submit(ctx, s.Socket, "http://localhost/jobs/local", bytes.NewReader(data), "application/json")
 			if code != 422 {
 				return j, err
 			}
@@ -261,7 +391,7 @@ func (s Server) SubmitTracks(ctx context.Context, book *os.File, tracks []Track)
 		_ = writer.CloseWithError(err)
 		done <- err
 	}()
-	j, _, err := submit(ctx, "", s.URL+"/jobs", reader, mw.FormDataContentType())
+	j, _, err := s.submit(ctx, "", s.URL+"/jobs", reader, mw.FormDataContentType())
 	_ = reader.Close()
 	cancel()
 	if writeErr := <-done; writeErr != nil && (err == nil || errors.Is(err, ErrUnavailable) && !errors.Is(writeErr, io.ErrClosedPipe)) {

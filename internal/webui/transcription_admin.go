@@ -18,8 +18,8 @@ type transcribeAdminView struct {
 	Restart          bool
 }
 
-func connectionStatus(r *http.Request, c config.TranscribeConfig) (string, error) {
-	server, err := transcribe.Discover(r.Context(), c)
+func connectionStatus(r *http.Request, c config.TranscribeConfig, tokens transcribe.Tokens) (string, error) {
+	server, err := transcribe.Discover(r.Context(), c, tokens)
 	if err != nil {
 		return "", err
 	}
@@ -37,8 +37,11 @@ func connectionStatus(r *http.Request, c config.TranscribeConfig) (string, error
 func (s *Server) transcribeView(r *http.Request) transcribeAdminView {
 	v := transcribeAdminView{Config: s.Cfg.Transcribe, Status: "Disabled"}
 	if v.Config.Enabled {
-		status, err := connectionStatus(r, v.Config)
-		if err != nil {
+		status, err := connectionStatus(r, v.Config, s.St)
+		switch {
+		case errors.Is(err, transcribe.ErrPairedElsewhere):
+			status = "The transcription server is paired with another client. Delete its pairing-token file and restart it."
+		case err != nil:
 			status = "No transcription server available."
 		}
 		v.Status = status
@@ -88,10 +91,10 @@ func (s *Server) saveTranscribe(r *http.Request) (string, error) {
 		return "", err
 	}
 	if r.FormValue("action") == "test" {
-		return connectionStatus(r, c)
+		return connectionStatus(r, c, s.St)
 	}
 	if c.Enabled && c.URL != "" {
-		if _, err := connectionStatus(r, c); err != nil {
+		if _, err := connectionStatus(r, c, s.St); err != nil {
 			return "", err
 		}
 	}

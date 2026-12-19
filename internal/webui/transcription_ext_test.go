@@ -140,6 +140,8 @@ func TestGenerateTranscript(t *testing.T) {
 					t.Error("forwarded Audiobookshelf credential")
 				}
 				switch r.Method + " " + r.URL.Path {
+				case "POST /pair":
+					http.NotFound(w, r) // a server that predates pairing
 				case "GET /healthz":
 					fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"status":"ok","instance_id":"test","transfers":["upload","tracks"]}`)
 				case "POST /jobs":

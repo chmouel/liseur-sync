@@ -54,7 +54,7 @@ func reset(t *testing.T, s *Store) {
 		"koplugin_devices", "pairing_codes", "invites", "auth_sessions",
 		"oauth_tokens", "oauth_codes", "oauth_grants", "oauth_clients",
 		"alignment_activity", "alignment_jobs", "alignment_lock",
-		"user_book_spotify", "user_spotify_tokens",
+		"user_book_spotify", "user_spotify_tokens", "transcribe_pairings",
 		"token_scopes", "tokens", "device_settings", "user_settings", "users", "schema_migrations",
 	}
 	for _, tbl := range tables {

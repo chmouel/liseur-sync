@@ -684,6 +684,12 @@ For a split local or Audiobookshelf recording, Sync sends an ordered list of
 playable tracks, either as paths or as individual multipart fields.
 Transcribe returns one timeline for the whole recording.
 
+Over HTTP, Sync pairs with a Transcribe server on first contact: when
+`/healthz` reports `paired: false` it calls `POST /pair`, stores the
+returned token in `transcribe_pairings` keyed by base URL and sends it as
+a Bearer token from then on. Socket requests need no token, and a server
+without `/pair` is used as before.
+
 Sync caches job IDs so it can resume polling after a restart. Before
 import it rechecks the recording and the reader’s access. A temporary
 storage failure leaves the result available for retry. Sync deletes

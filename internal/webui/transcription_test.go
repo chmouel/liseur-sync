@@ -37,6 +37,10 @@ func TestForgedTranscribeSaveIsAudited(t *testing.T) {
 
 func TestTranscribeAdminSettings(t *testing.T) {
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pair" {
+			http.NotFound(w, r) // a server that predates pairing
+			return
+		}
 		if r.URL.Path != "/healthz" {
 			t.Error("unexpected request", r.URL)
 		}
@@ -79,7 +83,7 @@ func TestTranscribeAdminSettings(t *testing.T) {
 	}
 	calls.Store(0)
 	c.Transcribe.URL = peer.URL + ", " + down.URL
-	selected, err := transcribe.Discover(t.Context(), c.Transcribe)
+	selected, err := transcribe.Discover(t.Context(), c.Transcribe, nil)
 	if err != nil || selected.URL != peer.URL || calls.Load() != 0 {
 		t.Fatalf("discovery should stop at the first healthy server: %v, %v", selected.URL, err)
 	}

@@ -1053,7 +1053,15 @@ the list until its jobs finish.
 
 Add `--scale liseur-transcribe=0` to
 `docker compose up` to skip the bundled service. Keep the server on a
-trusted network. It has no authentication or TLS.
+trusted network. It has no TLS.
+
+Sync pairs with each server the first time it reaches it: the server
+hands over a token, Sync saves it in its database and sends it with every
+request. After that the server turns away other clients, so there is
+nothing to configure. If the admin page says the server is paired with
+another client, or you reset Sync's database, stop the server, delete
+`pairing-token` from its jobs folder and start it again. Sync pairs again
+on its next check.
 
 | `[transcribe]` setting | Environment variable | Default |
 |---|---|---|

@@ -101,7 +101,7 @@ func (s *Server) StartTranscription(ctx context.Context, cache string) error {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for {
-			_, err := transcribe.Discover(ctx, s.Cfg.Transcribe)
+			_, err := transcribe.Discover(ctx, s.Cfg.Transcribe, s.St)
 			jobs.mu.Lock()
 			jobs.available = err == nil
 			jobs.mu.Unlock()
@@ -113,6 +113,15 @@ func (s *Server) StartTranscription(ctx context.Context, cache string) error {
 		}
 	}()
 	return nil
+}
+
+// transcribeServer addresses a known job's server with its saved pairing token.
+func (s *Server) transcribeServer(ctx context.Context, base string) transcribe.Server {
+	server := transcribe.Server{URL: base}
+	if s.St != nil {
+		server.Token, _ = s.St.TranscribeToken(ctx, base)
+	}
+	return server
 }
 
 func (s *Server) transcribeEndpoint(base string) bool {
@@ -187,8 +196,7 @@ func (s *Server) controlTranscript(ctx context.Context, target pendingTranscript
 	switch {
 	case action == "pause" && (v.State == "running" || v.State == "queued"),
 		action == "resume" && (v.State == "paused" || v.State == "failed"):
-		server := transcribe.Server{URL: p.URL}
-		return server.Control(ctx, p.ID, action)
+		return s.transcribeServer(ctx, p.URL).Control(ctx, p.ID, action)
 	default:
 		return store.ErrConflict
 	}
@@ -380,7 +388,7 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 	submit := func() (string, string, error) {
 		ctx, cancel := context.WithTimeout(jobs.ctx, 6*time.Hour)
 		defer cancel()
-		server, err := transcribe.Discover(ctx, s.Cfg.Transcribe)
+		server, err := transcribe.Discover(ctx, s.Cfg.Transcribe, s.St)
 		if err != nil {
 			return "", "", err
 		}
@@ -463,10 +471,11 @@ func describeJob(j transcribe.Job) generationView {
 
 func (s *Server) pollTranscript(p pendingTranscript) {
 	jobs := s.jobs
-	server := transcribe.Server{URL: p.URL}
 	retrying := false
 	for jobs.ctx.Err() == nil {
 		ctx, cancel := context.WithTimeout(jobs.ctx, 5*time.Minute)
+		// Reload each round: the token may arrive or change after pairing.
+		server := s.transcribeServer(ctx, p.URL)
 		var err error
 		if p.Cleanup {
 			err = server.Delete(ctx, p.ID)
