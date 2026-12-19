@@ -17,6 +17,8 @@
       <a href="../#integrations">Integrations</a>
       <a href="#start">Get started</a>
       <a href="#setup">Where it runs</a>
+      <a href="#deploy">Run it yourself</a>
+      <a href="../storyteller/">vs. Storyteller</a>
     </nav>
   </div>
 </header>
@@ -26,7 +28,7 @@
     <div>
       <h1>Read along with your audiobook</h1>
       <p class="lede">Pause halfway through a chapter and pick up reading where you stopped listening.</p>
-      <p>Liseur Transcribe listens to the narrator and finds the same words in your ebook. It saves a transcript that pairs each matching passage with the time you hear it.</p>
+      <p><a href="https://github.com/chmouel/liseur-transcribe">Liseur Transcribe</a> listens to the narrator and finds the same words in your ebook. It saves a transcript that pairs each matching passage with the time you hear it.</p>
       <div class="actions">
         <a class="button" href="#start">Try it with a book</a>
         <a class="button ghost" href="../storyteller/">Compare with Storyteller</a>
@@ -83,9 +85,30 @@
     </details>
   </div>
 </section>
+<section class="band" id="deploy" aria-labelledby="deploy-title">
+  <div class="wrap">
+    <div>
+      <h2 id="deploy-title">Run it on its own computer</h2>
+      <p>You only need Docker. Download the Compose file, start it, and tell LiseurSync where it is. The first book downloads a speech model of about 76&nbsp;MB, then everything runs on your own hardware.</p>
+      <p>If you installed LiseurSync with its installer, Transcribe is already running and you can skip this.</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/chmouel/liseur-transcribe#deploy-with-docker-compose">Deployment steps</a>
+        <a class="button ghost" href="https://github.com/chmouel/liseur-transcribe">Liseur Transcribe on GitHub</a>
+      </div>
+    </div>
+    <div>
+      <pre class="cmd"><span class="c"># on the faster computer</span>
+curl -fsSLO https://raw.githubusercontent.com/chmouel/liseur-transcribe/main/compose.yaml
+LISEUR_TRANSCRIBE_BIND=0.0.0.0 docker compose up -d
+
+<span class="c"># then in LiseurSync: Settings → Administration →</span>
+<span class="c"># Transcription → http://that-computer:8765</span></pre>
+    </div>
+  </div>
+</section>
 </main>
 <footer>
-  <div class="wrap"><p><a href="../#integrations">All integrations</a> · <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#audiobook-transcripts">Text-synced audiobooks</a> · <a href="https://github.com/chmouel/liseur-transcribe">Liseur Transcribe on GitHub</a></p></div>
+  <div class="wrap"><p><a href="../#integrations">All integrations</a> · <a href="../storyteller/">Transcribe vs. Storyteller</a> · <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#audiobook-transcripts">Text-synced audiobooks</a> · <a href="https://github.com/chmouel/liseur-transcribe">Liseur Transcribe on GitHub</a></p></div>
 </footer>
 </body>
 </html>

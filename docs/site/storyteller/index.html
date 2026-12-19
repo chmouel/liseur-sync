@@ -16,6 +16,7 @@
     <nav aria-label="Page sections">
       <a href="../transcribe/">Transcribe</a>
       <a href="#compare">Side by side</a>
+      <a href="#how">How they match</a>
       <a href="#audiobookshelf">Audiobookshelf</a>
       <a href="#editions">Matching editions</a>
     </nav>
@@ -88,6 +89,55 @@
       </table>
     </div>
     <p class="warn compare-note">Storyteller’s standalone tool can also <a href="https://storyteller-platform.dev/libraries/align/">save timings separately</a>. LiseurSync can’t import those timings directly — it needs its own timing file (<code>.transcribe</code>).</p>
+  </div>
+</section>
+<section class="block" id="how" aria-labelledby="how-title">
+  <div class="wrap">
+    <h2 id="how-title">How each one finds the words</h2>
+    <div class="prose">
+      <p>Both tools now use the same idea, called CTC forced alignment. Instead of writing down what the narrator said and hunting for it in the book, the speech model scores each tiny slice of audio against the letters of the language. The tool then lines those scores up with the text you already have. That is why the timings are sharper and the matching is much faster than the older approach.</p>
+      <p>The differences are in the models, the hardware and what each tool does with the result.</p>
+    </div>
+    <div class="compare-card">
+      <table class="comparison">
+        <thead>
+          <tr><th scope="col">Under the hood</th><th scope="col">Liseur Transcribe</th><th scope="col">Storyteller</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Method</th>
+            <td><span class="col-label">Liseur Transcribe</span>CTC forced alignment only. It first finds word sequences that appear once in the book and once in the audio, and uses them as landmarks. It throws out landmarks that disagree, then aligns the text in stretches of about 2,000 characters.</td>
+            <td><span class="col-label">Storyteller</span>Storyteller 2.x transcribes the audio with Whisper and matches that text to the book. Storyteller 3 (beta) <a href="https://storyteller.sh/blog/20260920_quartznet/">switched to CTC forced alignment</a>.</td>
+          </tr>
+          <tr>
+            <th scope="row">Speech models</th>
+            <td><span class="col-label">Liseur Transcribe</span>QuartzNet 15×5, the models Storyteller publishes. About 76&nbsp;MB per language, downloaded the first time you need one.</td>
+            <td><span class="col-label">Storyteller</span>Whisper in 2.x. Storyteller 3 can use MMS or QuartzNet.</td>
+          </tr>
+          <tr>
+            <th scope="row">Languages</th>
+            <td><span class="col-label">Liseur Transcribe</span>The <a href="https://github.com/chmouel/liseur-transcribe#acoustic-models">QuartzNet language packs</a>, including English, French, German, Italian, Spanish, Portuguese, Polish, Russian and Japanese.</td>
+            <td><span class="col-label">Storyteller</span>MMS covers <a href="https://storyteller.sh/blog/20260920_quartznet/">more than 1,000 languages</a>. If your book is in a rare language, Storyteller is the safer choice.</td>
+          </tr>
+          <tr>
+            <th scope="row">Hardware</th>
+            <td><span class="col-label">Liseur Transcribe</span>CPU only. It runs next to LiseurSync or on any computer you point LiseurSync at, and it pauses when the machine is busy.</td>
+            <td><span class="col-label">Storyteller</span>CPU, NVIDIA or AMD graphics cards, Apple Silicon, or a second machine running its helper tool. Storyteller reports <a href="https://storyteller.sh/blog/20260920_quartznet/">much faster runs on a GPU</a>.</td>
+          </tr>
+          <tr>
+            <th scope="row">When the book doesn’t match</th>
+            <td><span class="col-label">Liseur Transcribe</span>It checks sample passages along the way. If less than about a third of the text or the speech lines up, it stops and says the book and recording don’t match.</td>
+            <td><span class="col-label">Storyteller</span>Storyteller 3 produces an alignment report you can read after the run.</td>
+          </tr>
+          <tr>
+            <th scope="row">What you get</th>
+            <td><span class="col-label">Liseur Transcribe</span>A timing file that LiseurSync keeps. Your EPUB and recording stay exactly as they were.</td>
+            <td><span class="col-label">Storyteller</span>A new read-aloud EPUB with the audio inside.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="warn compare-note">I haven’t benchmarked the two against each other. The speeds in Storyteller’s post come from its own hardware and books, so test one of your own.</p>
   </div>
 </section>
 <section class="band" id="audiobookshelf" aria-labelledby="audio-title">
