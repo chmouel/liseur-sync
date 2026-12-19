@@ -175,7 +175,7 @@ function player(section) {
   const prepare = () => prepared ??= (async () => {
     if (section.dataset.preview) return {};
     const [infoResp, workResp] = await Promise.all([
-      api(path("/audio/info")),
+      api(path("/audio/info"), { signal: AbortSignal.timeout(120_000) }),
       api(path("/resolve"), {
         method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
       }),

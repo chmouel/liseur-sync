@@ -5609,7 +5609,8 @@ async function loadAudiobook() {
     if (!ready) return;
     let resp, data;
     try {
-      resp = await api(url);
+      // The timeout covers the whole transcript, including the response body.
+      resp = await api(url, { signal: AbortSignal.timeout(120_000) });
       if (!resp.ok) continue;
       data = await resp.json();
     } catch {

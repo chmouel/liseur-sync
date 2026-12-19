@@ -1,6 +1,7 @@
 package api
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -25,6 +26,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/m4b"
 	"github.com/chmouel/liseur-sync/internal/store"
+	"golang.org/x/net/http/httpguts"
 )
 
 // AudiobookFiles opens one file behind a catalog audiobook under its
@@ -300,8 +302,7 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Cache-Control", "private, no-store")
-	writeJSON(w, http.StatusOK, map[string]any{
+	info := map[string]any{
 		"book_id":   book.ID,
 		"audiobook": audio,
 		"mapping": map[string]any{
@@ -313,7 +314,19 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 		},
 		"audio_time":  audioTime,
 		"progression": progression,
-	})
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	// A full transcript with word timings can be many megabytes.
+	w.Header().Add("Vary", "Accept-Encoding")
+	if mapping.Transcribed && httpguts.HeaderValuesContainsToken(r.Header.Values("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Encoding", "gzip")
+		z := gzip.NewWriter(w)
+		_ = json.NewEncoder(z).Encode(info)
+		_ = z.Close()
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
 }
 
 // HandleCreateBookAudioTicket implements POST /v1/books/{id}/audio/ticket.

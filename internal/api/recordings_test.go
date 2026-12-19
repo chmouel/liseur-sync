@@ -251,6 +251,30 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		len(audio.Chapters) != 2 || audio.Chapters[1].Start != 30 || !info.Mapping.Transcribed || len(info.Mapping.Segments) != 1 {
 		t.Fatalf("reader lost the recording timeline: %s", raw)
 	}
+	for _, wantGzip := range []bool{true, false} {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, infoURL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+f.token)
+		if !wantGzip {
+			req.Header.Set("Accept-Encoding", "gzip;q=0")
+		}
+		// The default transport negotiates and decodes gzip unless the caller
+		// supplied Accept-Encoding itself.
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.Uncompressed != wantGzip {
+			t.Fatalf("decoded gzip = %v, want %v", res.Uncompressed, wantGzip)
+		}
+		if err != nil || !bytes.Equal(got, raw) {
+			t.Fatalf("transcript mismatch with gzip=%v: %v", wantGzip, err)
+		}
+	}
 	pin := "?source=audiobookshelf&snapshot=" + audio.Snapshot
 	locate := book + "/audio/locate" + pin
 	position := map[string]any{"progression": 0.05}

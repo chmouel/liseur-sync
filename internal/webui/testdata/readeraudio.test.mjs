@@ -73,7 +73,7 @@ function player({ wakeLock } = {}) {
   const timers = new Map();
   const context = createContext({
     openSession, resolveListeningCheckpointFraction, resolveSessionEndFraction,
-    planAudioTicketRefresh, AbortController, URL, console,
+    planAudioTicketRefresh, AbortController, AbortSignal, URL, console,
     ...narrationModule, sectionHrefIn,
     // screenWakeLock() is called by the reader itself, so a test that
     // wants to watch the lock pass a factory that hands back one lock.
@@ -167,6 +167,23 @@ test("ticket replacement ignores the temporary zero position until metadata rest
   await p.audio.emit("loadedmetadata");
   assert.equal(await mint, true);
   assert.equal(p.audio.currentTime, 200);
+});
+
+test("the reader can finish downloading a transcript after a 30-second API timeout would have expired", async () => {
+  const p = player();
+  p.context.catalogHasAudio = false;
+  p.context.catalogHasAudiobookshelf = true;
+  p.context.AbortSignal = { timeout: ms => ({ deadline: p.clock.now + ms }) };
+  p.context.api = async (_, { signal = p.context.AbortSignal.timeout(30000) } = {}) => ({
+    ok: true,
+    async json() {
+      p.clock.now += 45000;
+      if (p.clock.now >= signal.deadline) throw new Error("download timed out");
+      return { audiobook: { id: "shelf", snapshot: "pinned" } };
+    },
+  });
+  await p.run("loadAudiobook()");
+  assert.equal(p.run("audioInfo?.audiobook?.id"), "shelf");
 });
 
 test("the reader tries Audiobookshelf if the local recording disappears after resolve", async () => {
