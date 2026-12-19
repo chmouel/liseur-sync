@@ -2280,6 +2280,9 @@ type Store interface {
 	// Tokens.
 	CreateToken(ctx context.Context, t Token) error
 	TokenByHash(ctx context.Context, userID, sha256 string) (Token, error)
+	// TokenAllows rechecks the owner, expiry, revocation and scope of a
+	// previously authenticated token without loading other credentials.
+	TokenAllows(ctx context.Context, userID, tokenID string, scope Scope, now time.Time) (bool, error)
 	ListTokens(ctx context.Context, userID string) ([]Token, error)
 	UpdateTokenScopes(ctx context.Context, userID, tokenID string, scopes ScopeSet) error
 	RevokeToken(ctx context.Context, userID, tokenID string) error

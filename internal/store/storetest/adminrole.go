@@ -52,6 +52,9 @@ func testAdminRole(t *testing.T, open OpenFunc) {
 	if err := s.CreateToken(ctx, adminTok); err != nil {
 		t.Fatalf("admin token for an admin: %v", err)
 	}
+	if ok, err := s.TokenAllows(ctx, alice.ID, adminTok.ID, store.ScopeLibraryRead, time.Now()); err != nil || !ok {
+		t.Fatalf("admin token did not grant library access: %v", err)
+	}
 	// A token that only gains the admin scope later is checked too.
 	plain := store.Token{
 		ID: "t-plain", UserID: bob.ID, DeviceID: "d2", Name: "boox",

@@ -121,6 +121,9 @@ func testDisabledUser(t *testing.T, open OpenFunc) {
 	if _, err := s.AuthSessionByHash(ctx, "sess-sha-2"); err != nil {
 		t.Fatalf("another account's session broke: %v", err)
 	}
+	if ok, err := s.TokenAllows(ctx, u.ID, "tok-1", store.ScopeSync, now); err != nil || ok {
+		t.Fatalf("disabled user's token: allowed=%v err=%v", ok, err)
+	}
 	if _, err := tokens.TokenByHashGlobal(ctx, "tok-sha-2"); err != nil {
 		t.Fatalf("another account's token broke: %v", err)
 	}

@@ -414,30 +414,11 @@ func (s *Server) HandleStreamBookAudioTicket(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) isAudioTicketAuthActive(ctx context.Context, p audioTicketPayload, now time.Time) bool {
-	if _, err := s.St.UserByID(ctx, p.UserID); err != nil {
+	if p.Kind != "token" {
 		return false
 	}
-	switch p.Kind {
-	case "token":
-		toks, err := s.St.ListTokens(ctx, p.UserID)
-		if err != nil {
-			return false
-		}
-		for _, t := range toks {
-			if t.ID == p.AuthID {
-				if t.RevokedAt != nil {
-					return false
-				}
-				if t.ExpiresAt != nil && !t.ExpiresAt.After(now) {
-					return false
-				}
-				return t.Scopes.Allows(store.ScopeLibraryRead)
-			}
-		}
-		return false
-	default:
-		return false
-	}
+	allowed, err := s.St.TokenAllows(ctx, p.UserID, p.AuthID, store.ScopeLibraryRead, now)
+	return err == nil && allowed
 }
 
 func audioTrackIndex(w http.ResponseWriter, r *http.Request, split bool) (int, bool) {

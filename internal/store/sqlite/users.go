@@ -175,6 +175,27 @@ func (s *Store) CreateToken(ctx context.Context, t store.Token) error {
 	return tx.Commit()
 }
 
+func (s *Store) TokenAllows(ctx context.Context, userID, tokenID string, scope store.Scope, now time.Time) (bool, error) {
+	var expires sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT t.expires_at FROM tokens t
+		JOIN users u ON u.id = t.user_id
+		WHERE t.user_id = ? AND t.id = ? AND u.disabled_at IS NULL AND t.revoked_at IS NULL
+		AND EXISTS (SELECT 1 FROM token_scopes s WHERE s.user_id = t.user_id
+			AND s.token_id = t.id AND s.scope IN (?, ?))`,
+		userID, tokenID, scope, store.ScopeAdmin).Scan(&expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	at, err := parseTimePtr(expires)
+	if err != nil {
+		return false, err
+	}
+	return at == nil || at.After(now), nil
+}
+
 func (s *Store) TokenByHash(ctx context.Context, userID, sha256 string) (store.Token, error) {
 	t, err := scanToken(s.db.QueryRowContext(ctx,
 		`SELECT id, user_id, device_id, name, sha256, created_at, expires_at, last_used, revoked_at
