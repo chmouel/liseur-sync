@@ -14,6 +14,7 @@
   <div class="wrap">
     <a class="brand" href="../"><img src="../img/icon.svg" width="28" height="28" alt="">Liseur<small>sync</small></a>
     <nav aria-label="Page sections">
+      <a href="../transcribe/">Transcribe</a>
       <a href="#compare">Side by side</a>
       <a href="#audiobookshelf">Audiobookshelf</a>
       <a href="#editions">Matching editions</a>
@@ -28,7 +29,10 @@
       <p class="lede">If you already use LiseurSync, choose Liseur Transcribe. You can pick up where you stopped listening in Audiobookshelf without managing a second library.</p>
       <p>Both tools match a narrator’s words to the text of an ebook. Transcribe tells LiseurSync when each passage starts and ends. Your ebook and recording stay separate and unchanged.</p>
       <p>Storyteller is a better fit if you want one file to take with you. It can put the narration inside a new EPUB that plays in other compatible readers.</p>
-      <a class="button" href="../transcribe/#start">Try Transcribe with a book</a>
+      <div class="actions">
+        <a class="button" href="../transcribe/#start">Try Transcribe with a book</a>
+        <a class="button ghost" href="#compare">Compare side by side</a>
+      </div>
     </div>
     <figure class="browser">
       <img src="../img/transcribe/reader.png" width="1020" height="984" alt="The opening sentence of Pride and Prejudice highlighted in the LiseurSync web reader at four seconds.">
@@ -39,64 +43,70 @@
 <section class="block" id="compare" aria-labelledby="compare-title">
   <div class="wrap">
     <h2 id="compare-title">The same book, two ways to listen</h2>
-    <table class="clients comparison" aria-labelledby="compare-title">
-      <thead>
-        <tr><th scope="col">What matters to you</th><th scope="col">Liseur Transcribe with LiseurSync</th><th scope="col">Storyteller</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <th scope="row">Getting started</th>
-          <td><b>Liseur Transcribe</b> The default LiseurSync Docker setup includes Transcribe. Open a book, choose the recording and select <strong>Generate transcript</strong>.</td>
-          <td><b>Storyteller</b> Add the ebook and recording to a Storyteller library as a pair, then select <strong>Create readaloud</strong>. You can also use its <a href="https://storyteller-platform.dev/blog/20260305_stalign/">standalone tool</a> without setting up a library.</td>
-        </tr>
-        <tr>
-          <th scope="row">Recordings you can use</th>
-          <td><b>Liseur Transcribe</b> Use one M4B file or a series of MP3, Ogg or Opus tracks. For split recordings, LiseurSync follows the track order in Audiobookshelf or the filenames in a local folder.</td>
-          <td><b>Storyteller</b> You can <a href="https://storyteller-platform.dev/docs/managing/aligning/">upload MP3, M4B, M4A and MP4 files</a> individually or together in a ZIP file.</td>
-        </tr>
-        <tr>
-          <th scope="row">Long books</th>
-          <td><b>Liseur Transcribe</b> You can <a href="../transcribe/#setup">use a faster computer</a> for the matching and leave your library on your home server. If you pause or the job fails, you have 24 hours by default to resume from the last saved point.</td>
-          <td><b>Storyteller</b> You can queue several books at once. If a book needs another pass, you can reuse the work Storyteller saved or start over with a different speech model.</td>
-        </tr>
-        <tr>
-          <th scope="row">Space on your server</th>
-          <td><b>Liseur Transcribe</b> LiseurSync saves the matching passages and their times. You don’t need to store a second copy of a 20-hour recording.</td>
-          <td><b>Storyteller</b> A read-aloud EPUB includes the audio. If you keep it alongside the original audiobook, you store the narration twice.</td>
-        </tr>
-        <tr>
-          <th scope="row">Switching devices</th>
-          <td><b>Liseur Transcribe</b> Listen on your phone and sync your place with <a href="../koreader/">KOReader</a>. You only need the plain ebook on your e-reader. To follow the text as the narrator speaks, open the LiseurSync web reader.</td>
-          <td><b>Storyteller</b> Download a book in the <a href="https://storyteller-platform.dev/docs/reading/storyteller-apps/">iOS or Android app</a> to read along offline. You can also play the narration on a compatible e-reader with <a href="https://storyteller-platform.dev/docs/reading/koreader/">KOReader plugins</a>.</td>
-        </tr>
-        <tr>
-          <th scope="row">Using another reader</th>
-          <td><b>Liseur Transcribe</b> You can still open the EPUB anywhere. The highlights and audio sync stay in LiseurSync when you copy the ebook to another app.</td>
-          <td><b>Storyteller</b> The narration travels with the EPUB. Check that your app supports <a href="https://storyteller-platform.dev/docs/reading/playing-readalouds/">EPUB 3 Media Overlays</a>, the feature that plays audio in time with the text.</td>
-        </tr>
-        <tr>
-          <th scope="row">Managing your collection</th>
-          <td><b>Liseur Transcribe</b> Keep your books in Calibre or in folders LiseurSync already watches. Transcribe has no library or reading app of its own.</td>
-          <td><b>Storyteller</b> In the <a href="https://storyteller-platform.dev/docs/managing/organizing/">Storyteller library</a> you can edit covers and group books into collections. The ebook, audiobook and read-aloud version share one entry.</td>
-        </tr>
-      </tbody>
-    </table>
-    <p class="hero-note">Storyteller’s standalone tool can also <a href="https://storyteller-platform.dev/libraries/align/">save timings separately</a>. LiseurSync can’t import those timings directly. It needs a <code>.transcribe</code> file.</p>
+    <div class="compare-card">
+      <table class="comparison">
+        <thead>
+          <tr><th scope="col">What matters to you</th><th scope="col">Liseur Transcribe with LiseurSync</th><th scope="col">Storyteller</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Getting started</th>
+            <td><span class="col-label">Liseur Transcribe</span>The default LiseurSync Docker setup includes Transcribe. Open a book, choose the recording and select <strong>Generate transcript</strong>.</td>
+            <td><span class="col-label">Storyteller</span>Add the ebook and recording to a Storyteller library as a pair, then select <strong>Create readaloud</strong>. You can also use its <a href="https://storyteller-platform.dev/blog/20260305_stalign/">standalone tool</a> without setting up a library.</td>
+          </tr>
+          <tr>
+            <th scope="row">Recordings you can use</th>
+            <td><span class="col-label">Liseur Transcribe</span>Use one M4B file or a series of MP3, Ogg or Opus tracks. For split recordings, LiseurSync follows the track order in Audiobookshelf or the filenames in a local folder.</td>
+            <td><span class="col-label">Storyteller</span>You can <a href="https://storyteller-platform.dev/docs/managing/aligning/">upload MP3, M4B, M4A and MP4 files</a> individually or together in a ZIP file.</td>
+          </tr>
+          <tr>
+            <th scope="row">Long books</th>
+            <td><span class="col-label">Liseur Transcribe</span>You can <a href="../transcribe/#setup">use a faster computer</a> for the matching and leave your library on your home server. If you pause or the job fails, you have 24 hours by default to resume from the last saved point.</td>
+            <td><span class="col-label">Storyteller</span>You can queue several books at once. If a book needs another pass, you can reuse the work Storyteller saved or start over with a different speech model.</td>
+          </tr>
+          <tr>
+            <th scope="row">Space on your server</th>
+            <td><span class="col-label">Liseur Transcribe</span>LiseurSync saves the matching passages and their times. You don’t need to store a second copy of a 20-hour recording.</td>
+            <td><span class="col-label">Storyteller</span>A read-aloud EPUB includes the audio. If you keep it alongside the original audiobook, you store the narration twice.</td>
+          </tr>
+          <tr>
+            <th scope="row">Switching devices</th>
+            <td><span class="col-label">Liseur Transcribe</span>Listen on your phone and sync your place with <a href="../koreader/">KOReader</a>. You only need the plain ebook on your e-reader. To follow the text as the narrator speaks, open the LiseurSync web reader.</td>
+            <td><span class="col-label">Storyteller</span>Download a book in the <a href="https://storyteller-platform.dev/docs/reading/storyteller-apps/">iOS or Android app</a> to read along offline. You can also play the narration on a compatible e-reader with <a href="https://storyteller-platform.dev/docs/reading/koreader/">KOReader plugins</a>.</td>
+          </tr>
+          <tr>
+            <th scope="row">Using another reader</th>
+            <td><span class="col-label">Liseur Transcribe</span>You can still open the EPUB anywhere. The highlights and audio sync stay in LiseurSync when you copy the ebook to another app.</td>
+            <td><span class="col-label">Storyteller</span>The narration travels with the EPUB. Check that your app supports <a href="https://storyteller-platform.dev/docs/reading/playing-readalouds/">EPUB 3 Media Overlays</a>, the feature that plays audio in time with the text.</td>
+          </tr>
+          <tr>
+            <th scope="row">Managing your collection</th>
+            <td><span class="col-label">Liseur Transcribe</span>Keep your books in Calibre or in folders LiseurSync already watches. Transcribe has no library or reading app of its own.</td>
+            <td><span class="col-label">Storyteller</span>In the <a href="https://storyteller-platform.dev/docs/managing/organizing/">Storyteller library</a> you can edit covers and group books into collections. The ebook, audiobook and read-aloud version share one entry.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="warn compare-note">Storyteller’s standalone tool can also <a href="https://storyteller-platform.dev/libraries/align/">save timings separately</a>. LiseurSync can’t import those timings directly — it needs a <code>.transcribe</code> file.</p>
   </div>
 </section>
-<section class="block" id="audiobookshelf" aria-labelledby="audio-title">
-  <div class="wrap install">
+<section class="band" id="audiobookshelf" aria-labelledby="audio-title">
+  <div class="wrap">
     <div>
       <h2 id="audio-title">Listen on the way home, read another chapter in bed</h2>
       <p>You pause Audiobookshelf just as Mr. Darcy asks Elizabeth to dance. After the next sync, you open the ebook in LiseurSync at the same passage. You read to the end of the ball. By the time you put your headphones back on in the morning, Audiobookshelf has your new place.</p>
       <p>Storyteller keeps your place as you switch between reading and listening in its own apps. With Transcribe, LiseurSync can send your new place straight back to Audiobookshelf.</p>
     </div>
-    <div>
-      <h3>Listening time and reading speed</h3>
-      <p>LiseurSync counts Audiobookshelf sessions toward your daily totals and reading streak. Listening at double speed won’t change how fast LiseurSync thinks you read a page.</p>
-      <h3>Sharing a server</h3>
-      <p>The <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#following-an-audiobook-on-audiobookshelf">Audiobookshelf connection</a> pairs one account on each server. For a household using local recordings, everyone with access to the book and recording can use the same transcript. Each reader keeps their own place.</p>
-    </div>
+    <ul class="guards stack">
+      <li>
+        <h3>Listening time and reading speed</h3>
+        <p>LiseurSync counts Audiobookshelf sessions toward your daily totals and reading streak. Listening at double speed won’t change how fast LiseurSync thinks you read a page.</p>
+      </li>
+      <li>
+        <h3>Sharing a server</h3>
+        <p>The <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#following-an-audiobook-on-audiobookshelf">Audiobookshelf connection</a> pairs one account on each server. For a household using local recordings, everyone with access to the book and recording can use the same transcript. Each reader keeps their own place.</p>
+      </li>
+    </ul>
   </div>
 </section>
 <section class="block" id="editions" aria-labelledby="editions-title">
@@ -107,9 +117,9 @@
       <p>A different translation can change nearly every sentence. Transcribe can reject the pair if it finds too little in common. If you switch narrators, generate a fresh transcript even if the words are identical. Each narrator reads at a different pace.</p>
       <p>Transcribe uses <a href="https://storyteller-platform.dev/blog/20260920_quartznet/">speech models published by Storyteller</a>. Check the <a href="https://github.com/chmouel/liseur-transcribe#acoustic-models">supported languages</a> before you start. To compare accuracy on your own book, play the same chapter break in both readers and check where the highlight lands after a skipped heading or a long pause.</p>
     </div>
-    <div class="links">
-      <a href="../transcribe/">Set up Liseur Transcribe</a>
-      <a href="https://storyteller-platform.dev/docs/managing/aligning/">Make a read-aloud book with Storyteller</a>
+    <div class="actions">
+      <a class="button" href="../transcribe/">Set up Liseur Transcribe</a>
+      <a class="button ghost" href="https://storyteller-platform.dev/docs/managing/aligning/">Make a read-aloud book with Storyteller</a>
     </div>
   </div>
 </section>
