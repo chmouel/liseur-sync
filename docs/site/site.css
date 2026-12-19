@@ -145,6 +145,11 @@ header.top nav a[aria-current] { color: var(--ink); font-weight: 600; }
 .clients td { color: var(--ink-soft); }
 .clients td a { font-weight: 600; }
 
+.comparison { table-layout: fixed; }
+.comparison thead th { width: auto; font-size: 1.35rem; }
+.comparison thead th:first-child { width: 22%; }
+.comparison td b { display: none; }
+
 .band { background: var(--aubergine); color: #f3eefb; padding: 84px 0; }
 .band .wrap { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 56px; align-items: center; }
 .band h2 { color: #fff; }
@@ -187,6 +192,11 @@ pre.cmd .c { color: #9a92ad; }
   .clients th, .clients td { border-top: 0; }
   .clients tr:last-child th, .clients tr:last-child td { border-bottom: 0; }
   .clients tr:last-child { border-bottom: 1px solid var(--rule); }
+  .comparison thead { display: none; }
+  .comparison tbody { display: block; }
+  .comparison th { font-size: 1.35rem; padding: 18px 0 12px; }
+  .comparison td { padding-right: 0; }
+  .comparison td b { display: block; color: var(--ink); }
 }
 
 /* phone frame */
