@@ -115,6 +115,7 @@ func TestRecordingSnapshot(t *testing.T) {
 	if err := json.Unmarshal(recordingRequest(t, current+"/map", f.token, 200), &cues); err != nil || len(cues) != 1 || cues[0].Start != 4 || cues[0].Words[0][3] != 21700 {
 		t.Fatal(cues, err)
 	}
+	checkReaderPassage(t, recordingRequest(t, f.ts.URL+"/v1/books/"+id+"/audio/info", f.token, 200))
 	if got := recordingRequest(t, current+"/tracks/0", f.token, 206); !bytes.Equal(got, audio[1:4]) {
 		t.Fatal(got)
 	}
@@ -123,6 +124,19 @@ func TestRecordingSnapshot(t *testing.T) {
 	}
 	recordingRequest(t, current+"/map", f.token, 404)
 	recordingRequest(t, current+"/tracks/0", f.token, 404)
+}
+
+func checkReaderPassage(t *testing.T, data []byte) {
+	t.Helper()
+	var info struct{ Mapping audiomap.Mapping }
+	if err := json.Unmarshal(data, &info); err != nil || len(info.Mapping.Segments) != 1 {
+		t.Fatalf("reader mapping: %s %v", data, err)
+	}
+	seg := info.Mapping.Segments[0]
+	if seg.Quote != "Go." || seg.AudioEnd <= seg.AudioStart || seg.Href == "" ||
+		seg.Words != nil || seg.StartOffset != 0 || seg.EndOffset != 0 {
+		t.Fatalf("unexpected reader passage: %+v", seg)
+	}
 }
 
 func TestRecordingMillisecondBounds(t *testing.T) {
@@ -207,7 +221,7 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		Duration: 60, TrackStarts: []int64{0, 19970}, Normalization: 1, Transcribed: true,
 		RecordingRevision: row.Item.RecordingRevision(),
 		Resources:         []audiomap.Resource{{Href: "a.xhtml", End: 1}},
-		Segments:          []audiomap.Segment{{Href: "a.xhtml", Quote: "Go.", EndOffset: 3, AudioEnd: 1, BookEnd: 0.1}},
+		Segments:          []audiomap.Segment{{Href: "a.xhtml", Quote: "Go.", EndOffset: 3, Words: [][4]int64{{0, 3, 0, 900}}, AudioEnd: 1, BookEnd: 0.1}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -243,6 +257,7 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		Mapping   audiomap.Mapping
 	}
 	raw := recordingRequest(t, infoURL, f.token, 200)
+	checkReaderPassage(t, raw)
 	if err := json.Unmarshal(raw, &info); err != nil || strings.Contains(string(raw), "private") {
 		t.Fatalf("reader metadata: %s %v", raw, err)
 	}

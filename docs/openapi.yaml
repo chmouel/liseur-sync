@@ -3739,6 +3739,8 @@ paths:
         With `source=audiobookshelf`, the caller needs access to the book
         and a current verified transcript on their own link. Use the returned
         snapshot for ticket and locate requests.
+        Transcript segments include passage quotes. Use the recording map
+        for UTF-16 offsets and word timings.
         If the caller already has a reading position for
         this work, `audio_time` and `progression` report the mapped initial
         listening timestamp.

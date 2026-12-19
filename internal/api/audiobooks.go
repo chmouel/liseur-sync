@@ -302,6 +302,13 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// The web player follows quotes. The recording map serves exact UTF-16
+	// offsets and word timings to clients that need them.
+	for i := range mapping.Segments {
+		seg := &mapping.Segments[i]
+		seg.Words = nil
+		seg.StartOffset, seg.EndOffset = 0, 0
+	}
 	info := map[string]any{
 		"book_id":   book.ID,
 		"audiobook": audio,
@@ -316,7 +323,7 @@ func (s *Server) HandleBookAudioInfo(w http.ResponseWriter, r *http.Request) {
 		"progression": progression,
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	// A full transcript with word timings can be many megabytes.
+	// A book's passage quotes can still span several megabytes.
 	w.Header().Add("Vary", "Accept-Encoding")
 	if mapping.Transcribed && httpguts.HeaderValuesContainsToken(r.Header.Values("Accept-Encoding"), "gzip") {
 		w.Header().Set("Content-Type", "application/json")
