@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -212,6 +213,11 @@ func (s *Server) HandleChanges(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := s.St.Changes(r.Context(), tok.UserID, since, limit)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			slog.Info("changes: client gone", "err", err, "since", since)
+		} else {
+			slog.Error("changes: store failed", "err", err, "since", since)
+		}
 		writeError(w, http.StatusInternalServerError, "changes failed")
 		return
 	}
