@@ -22,7 +22,7 @@ import (
 func (m *mcpService) libraryTools() []mcp.Tool {
 	return []mcp.Tool{
 		{Name: "list_library", Title: "Browse the library", Scope: oauth.ScopeLibrary,
-			Description: "Page through active books newest first. Repeat filters with next_cursor even after an empty page. Reading status requires mcp:reading. Unopened books are ready_to_read.",
+			Description: "Browse active books by displayed metadata, newest first. Combine filters and repeat them with next_cursor even after an empty page. Personal metadata, genre and collection require mcp:library-write.",
 			InputSchema: objectSchema(map[string]any{
 				"cursor":     strProp("next_cursor from the preceding page.", 512),
 				"limit":      intProp("Maximum results (default 25).", 1, 100),
@@ -33,11 +33,11 @@ func (m *mcpService) libraryTools() []mcp.Tool {
 				"language":   strProp("Language tag, e.g. fr.", 35),
 				"year":       intProp("Publication year.", 1, 9999),
 				"format":     strProp("File extension or media type, e.g. epub.", 100),
-				"status":     enumProp("Exact reading status.", "ready_to_read", "reading", "paused", "finished", "want_to_read", "did_not_finish", "unread"),
+				"status":     enumProp("Exact status (requires mcp:reading). Unopened books are ready_to_read.", "ready_to_read", "reading", "paused", "finished", "want_to_read", "did_not_finish", "unread"),
 				"missing":    enumProp("Return books lacking this field.", "title", "author", "description", "publisher", "published_date", "language", "isbn", "series", "subjects"),
 			}), Call: m.listLibrary},
 		{Name: "audit_library", Title: "Check duplicates and series numbering", Scope: oauth.ScopeLibrary,
-			Description: "Find identical files, possible alternate editions by title and author, and series with repeated, missing or unspecified positions. Gaps are suggestions, never evidence to merge or delete books.",
+			Description: "Check for duplicate files, possible alternate editions by title and author, and repeated, missing or unspecified series numbers. Gaps are suggestions, never evidence to merge or delete books.",
 			InputSchema: objectSchema(map[string]any{
 				"cursor": strProp("next_cursor from the preceding page.", 32),
 				"limit":  intProp("Maximum findings (default 50).", 1, 200),

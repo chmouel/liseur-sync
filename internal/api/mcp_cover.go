@@ -28,14 +28,20 @@ import (
 func (m *mcpService) coverTools() []mcp.Tool {
 	return []mcp.Tool{
 		{Name: "lookup_metadata", Title: "Look up a book on Open Library", Scope: oauth.ScopeExternal, Requires: oauth.ScopeLibrary, External: true,
-			Description: "Search Open Library for one ISBN or title and optional author. Returns candidate editions and covers. Only send queries the reader approved. Do not crawl or bulk query.",
+			Description: "Find candidate editions and covers on Open Library by ISBN alone or title with optional author. Send only reader-approved queries. Never crawl or bulk query.",
 			InputSchema: objectSchema(map[string]any{"isbn": strProp("ISBN-10 or ISBN-13.", 32), "title": strProp("Title instead of ISBN.", 512), "author": strProp("Optional author with title.", 512)}), Call: m.lookupMetadata},
 		{Name: "inspect_covers", Title: "Check current book covers", Scope: oauth.ScopeLibrary,
-			Description: "Inspect a single book_id with a thumbnail, or page through the library to detect missing or low resolution covers. Default minimum longest edge is 600 pixels. Personal covers require library editing permission.",
-			InputSchema: objectSchema(map[string]any{"book_id": strProp("Inspect one book.", maxIDLen), "cursor": strProp("next_cursor from preceding page.", 512), "minimum": intProp("Minimum longest edge in pixels.", 1, 1000)}), Call: m.inspectCovers},
+			Description: "Check local covers for missing or low-resolution images. Supply book_id for a thumbnail or omit it to browse eight books per page. Personal covers require mcp:library-write.",
+			InputSchema: objectSchema(map[string]any{"book_id": strProp("Inspect one book.", maxIDLen), "cursor": strProp("next_cursor from preceding page. Omit with book_id.", 512), "minimum": intProp("Minimum longest edge in pixels (default 600).", 1, 1000)}), Call: m.inspectCovers},
 		{Name: "set_book_cover", Title: "Set a personal cover", Scope: oauth.ScopeLibraryWrite, Requires: oauth.ScopeLibrary, External: true, Write: true,
-			Description: "Preview a private cover from a reader-approved public HTTPS image URL (requires mcp:external) or inline base64. Use reset to restore the catalog image. Repeat with confirm after approval. Changes only this reader's copy.",
-			InputSchema: objectSchema(map[string]any{"book_id": strProp("Book ID.", maxIDLen), "url": strProp("Public HTTPS image URL without credentials.", 4096), "image_base64": strProp("Small JPEG, GIF or PNG encoded as base64.", 60000), "reset": map[string]any{"type": "boolean"}, "confirm": strProp("Confirmation digest from the preview.", 64)}, "book_id"), Call: m.setBookCover},
+			Description: "Replace or reset a cover for this reader only. Choose exactly one of url, image_base64 or reset=true. Previewing a URL downloads the image and requires mcp:external.",
+			InputSchema: objectSchema(map[string]any{
+				"book_id":      strProp("Book ID.", maxIDLen),
+				"url":          strProp("Reader-approved public HTTPS image URL without credentials.", 4096),
+				"image_base64": strProp("Small JPEG, GIF or PNG encoded as base64.", 60000),
+				"reset":        map[string]any{"type": "boolean", "description": "Set true to remove the personal cover and restore the catalog image."},
+				"confirm":      confirmProp(),
+			}, "book_id"), Call: m.setBookCover},
 	}
 }
 

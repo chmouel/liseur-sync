@@ -149,24 +149,24 @@ func (m *mcpService) tools() []mcp.Tool {
 	tools := []mcp.Tool{
 		{
 			Name: "search_library", Title: "Search the library", Scope: oauth.ScopeLibrary,
-			Description: "Find books by catalog title, author, series or subject. For private edits use list_library with query. Returns book IDs for the other tools.",
+			Description: "Quickly find book IDs by catalog title, author, series or subject. With mcp:library-write, private titles and authors also match. Use list_library for filters or pagination.",
 			InputSchema: objectSchema(map[string]any{
 				"query": strProp("Words to look for.", 200),
-				"limit": intProp("Most books to return (default 10).", 1, 50),
+				"limit": intProp("Maximum books (default 10). If truncated, narrow the query or raise the limit.", 1, 50),
 			}, "query"),
 			Call: m.searchLibrary,
 		},
 		{
 			Name: "get_book", Title: "Get a book", Scope: oauth.ScopeLibrary,
-			Description: "Metadata for one book: title, authors, series, subjects, description, and the reader's work ID and status for it when they have one.",
+			Description: "Get one book's metadata, including contributors, series, subjects and description. With mcp:reading, also returns the linked work_id, status and progress when available.",
 			InputSchema: objectSchema(map[string]any{"book_id": strProp("Book ID from search_library.", maxIDLen)}, "book_id"),
 			Call:        m.getBook,
 		},
 		{
 			Name: "list_series", Title: "List series", Scope: oauth.ScopeLibrary,
-			Description: "Without series_id, page through the series in the library. With series_id, list the books in that series in order.",
+			Description: "Browse series and book counts, or supply series_id to see its books in order. Both views support pagination.",
 			InputSchema: objectSchema(map[string]any{
-				"series_id": strProp("A series to list the books of.", maxIDLen),
+				"series_id": strProp("List books in this series.", maxIDLen),
 				"cursor":    strProp("next_cursor from a previous call.", 512),
 				"limit":     intProp("Most entries to return (default 50).", 1, 200),
 			}),
@@ -174,10 +174,10 @@ func (m *mcpService) tools() []mcp.Tool {
 		},
 		{
 			Name: "get_reading_status", Title: "Get reading status", Scope: oauth.ScopeReading,
-			Description: "With work_id, the reader's status, progress and recent positions for that work. Without it, every work they have reading state for, newest first, optionally filtered by status.",
+			Description: "Check one work's status, progress and recent positions. Ratings and reviews require mcp:reading-write. Omit work_id to list works by recent activity, optionally filtered by status.",
 			InputSchema: objectSchema(map[string]any{
-				"work_id": strProp("A work ID from get_book or a previous listing.", maxIDLen),
-				"status": enumProp("Only works with this status.",
+				"work_id": strProp("Work ID from a reading list or linked book.", maxIDLen),
+				"status": enumProp("Filter the list when work_id is omitted.",
 					string(reading.StatusReading), string(reading.StatusFinished), string(reading.StatusPaused),
 					string(reading.StatusWantToRead), string(reading.StatusDidNotFinish), string(reading.StatusUnread),
 					string(reading.StatusReadyToRead)),
@@ -187,13 +187,13 @@ func (m *mcpService) tools() []mcp.Tool {
 		},
 		{
 			Name: "list_currently_reading", Title: "List books in progress", Scope: oauth.ScopeReading,
-			Description: "The works the reader is reading now, most recently read first, with progress and the book IDs to read their text.",
+			Description: "Find books in progress, most recently read first. Returns progress and available book IDs. Use get_reading_status for other statuses or position history.",
 			InputSchema: objectSchema(map[string]any{"limit": intProp("Most works to return (default 20).", 1, 100)}),
 			Call:        m.listCurrentlyReading,
 		},
 		{
 			Name: "list_annotations", Title: "List highlights, notes and bookmarks", Scope: oauth.ScopeReading,
-			Description: "The reader's highlights, notes and bookmarks in one work, in reading order. Pass an annotation's id to read_at to read the text around it.",
+			Description: "Review highlights, notes and bookmarks for one work in reading order. With mcp:text, pass annotation_id to read_at for context.",
 			InputSchema: objectSchema(map[string]any{
 				"work_id": strProp("The work.", maxIDLen),
 				"kind":    enumProp("Only this kind.", string(store.AnnotationHighlight), string(store.AnnotationNote), string(store.AnnotationBookmark)),
@@ -204,26 +204,26 @@ func (m *mcpService) tools() []mcp.Tool {
 		},
 		{
 			Name: "get_stats_summary", Title: "Reading statistics summary", Scope: oauth.ScopeInsights,
-			Description: "Total reading time, pages, sessions, streak and speed over a range of days, in the reader's own timezone.",
+			Description: "Get overall reading time, pages, sessions, streak and speed across all works in the reader's timezone. Choose a relative range or inclusive dates.",
 			InputSchema: objectSchema(map[string]any{
-				"range": strProp("Last N days as \"Nd\" (for example \"30d\"), or \"all\". Default 30d.", 8),
-				"from":  strProp("First day, YYYY-MM-DD. Use with to instead of range.", 10),
+				"range": strProp("Last N days, e.g. 7d (default 30d), or all.", 8),
+				"from":  strProp("First day (YYYY-MM-DD), e.g. 2026-01-01. Pair with to instead of range.", 10),
 				"to":    strProp("Last day, YYYY-MM-DD.", 10),
 			}),
 			Call: m.statsSummary,
 		},
 		{
 			Name: "get_work_stats", Title: "Statistics for one work", Scope: oauth.ScopeInsights,
-			Description: "Reading time, pages and sessions for one work. Progress and estimated time left require the reading scope. Without work_id, returns every work read in the range.",
+			Description: "Compare reading time, pages and sessions by work or supply work_id for just one. Progress and estimated time remaining require mcp:reading.",
 			InputSchema: objectSchema(map[string]any{
-				"work_id": strProp("The work.", maxIDLen),
-				"range":   strProp("Last N days as \"Nd\", or \"all\" (default).", 8),
+				"work_id": strProp("Omit to include every work read in the range.", maxIDLen),
+				"range":   strProp("Last N days, e.g. 7d, or all (default).", 8),
 			}),
 			Call: m.workStats,
 		},
 		{
 			Name: "get_reading_calendar", Title: "Reading calendar", Scope: oauth.ScopeInsights,
-			Description: "Minutes, pages and sessions per day between two dates (at most 400 days).",
+			Description: "See daily reading activity between two dates (inclusive, up to 400 days). Returns minutes, pages and sessions for active days only.",
 			InputSchema: objectSchema(map[string]any{
 				"from": strProp("First day, YYYY-MM-DD.", 10),
 				"to":   strProp("Last day, YYYY-MM-DD.", 10),
@@ -232,10 +232,10 @@ func (m *mcpService) tools() []mcp.Tool {
 		},
 		{
 			Name: "list_vocabulary", Title: "List vocabulary", Scope: oauth.ScopeVocabulary,
-			Description: "Words the reader saved while reading, with definitions, notes and the sentences they met them in. Follow next_cursor even if a page has no matching words.",
+			Description: "Review saved words, definitions, notes and example sentences. Follow next_cursor even when a filtered page is empty.",
 			InputSchema: objectSchema(map[string]any{
 				"work_id":  strProp("Only words met in this work.", maxIDLen),
-				"language": strProp("Only words in this language (BCP 47 tag).", 35),
+				"language": strProp("BCP 47 language tag, e.g. en-GB.", 35),
 				"cursor":   strProp("next_cursor from a previous call.", 32),
 				"limit":    intProp("Most words to return (default 100).", 1, 500),
 			}),

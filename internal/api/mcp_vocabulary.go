@@ -13,16 +13,16 @@ import (
 
 func (m *mcpService) vocabularyTool() mcp.Tool {
 	return mcp.Tool{Name: "edit_vocabulary", Title: "Edit saved words", Scope: oauth.ScopeVocabularyWrite, Requires: oauth.ScopeVocabulary, Write: true,
-		Description: "Add a word, edit its definition or notes, or delete it together with its examples and reviews. Use the exact language and normalized key from list_vocabulary. Omit unchanged fields and use an empty string to clear a definition or notes. Preview before applying.",
+		Description: "Add, edit or delete a personal vocabulary entry. Deleting a word also removes its examples and reviews. For edits and deletions copy language and normalized from list_vocabulary. Omit unchanged fields. An empty string clears a definition or notes. Preview first.",
 		InputSchema: objectSchema(map[string]any{
 			"action":               enumProp("Operation.", "add", "edit", "delete"),
-			"language":             strProp("Language of the word.", 80),
+			"language":             strProp("Language of the word, e.g. fr.", 80),
 			"normalized":           strProp("Word key in this language.", 512),
 			"word":                 strProp("Display spelling. Required for add.", 512),
 			"definition":           strProp("Meaning or translation.", 24576),
 			"translation_language": strProp("Language of the translation.", 80),
 			"notes":                strProp("Personal notes.", 12288),
-			"confirm":              strProp("Omit to preview. Repeat with the returned digest after approval.", 64),
+			"confirm":              confirmProp(),
 		}, "action", "language", "normalized"), Call: m.editVocabulary}
 }
 

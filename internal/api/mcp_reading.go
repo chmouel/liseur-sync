@@ -11,22 +11,30 @@ import (
 )
 
 func (m *mcpService) readingTools() []mcp.Tool {
-	confirm := strProp("Omit to preview. Repeat with the returned digest after approval.", 64)
+	confirm := confirmProp()
 	return []mcp.Tool{
 		{Name: "edit_reading", Title: "Update reading status, rating or review", Scope: oauth.ScopeReadingWrite, Requires: oauth.ScopeReading, Write: true,
-			Description: "Change one field privately. Supply work_id or a library book_id. Status choices preserve the reading position. A rating of 9 means 4.5 stars. Clear a rating or review with null. Preview before applying.",
+			Description: "Update the reader's status, rating or review without moving their reading position. Choose exactly one of work_id or book_id. Preview one field at a time.",
 			InputSchema: objectSchema(map[string]any{
 				"work_id": strProp("Work ID.", maxIDLen), "book_id": strProp("Catalog book instead of work_id. Requires library access.", maxIDLen),
-				"field":   enumProp("Field to change.", "status", "rating", "review"),
-				"value":   map[string]any{"anyOf": []any{enumProp("Reading status.", "finished", "reading", "paused", "did_not_finish", "want_to_read", "automatic"), intProp("Rating in half-stars.", 2, 10), strProp("Review.", 8192), map[string]any{"type": "null"}}},
+				"field": enumProp("Field to change.", "status", "rating", "review"),
+				"value": map[string]any{
+					"description": "For status use a listed choice or automatic to infer it. For rating use 2–10 half-stars (9 means 4.5 stars). For review use nonempty text. Only rating and review accept null to clear.",
+					"anyOf": []any{
+						enumProp("Reading status.", "finished", "reading", "paused", "did_not_finish", "want_to_read", "automatic"),
+						intProp("Rating in half-stars.", 2, 10),
+						strProp("Review.", 8192),
+						map[string]any{"type": "null"},
+					},
+				},
 				"confirm": confirm}, "field", "value"), Call: m.editReading},
 		{Name: "edit_annotation", Title: "Create, edit or delete an annotation", Scope: oauth.ScopeReadingWrite, Requires: oauth.ScopeReading, Write: true,
-			Description: "Create a note with body or a highlight/bookmark with an actual reader locator. Edit or delete by annotation_id. Omitted fields are preserved. Preview before applying.",
+			Description: "Create, edit or delete a private annotation. Notes need body. Highlights and bookmarks need a real reader locator. Edit by annotation_id, omitting unchanged fields. Delete by ID without edits. Preview first.",
 			InputSchema: objectSchema(map[string]any{"action": enumProp("Operation.", "create", "edit", "delete"), "work_id": strProp("Work ID.", maxIDLen),
-				"annotation_id": strProp("Required to edit or delete.", 64), "kind": enumProp("Required for creation.", "highlight", "note", "bookmark"),
+				"annotation_id": strProp("Required for edit or delete. Omit on creation.", 64), "kind": enumProp("Required for creation.", "highlight", "note", "bookmark"),
 				"locator":     map[string]any{"type": "object", "description": "Reader locator for a highlight or bookmark."},
-				"progression": map[string]any{"type": "number", "minimum": 0, "maximum": 1},
-				"edition_sha": strProp("Edition on creation.", 128), "excerpt": strProp("Quoted text.", m.s.Cfg.Ops.AnnotationMaxExcerptBytes),
+				"progression": numProp("Fraction of the book from 0 to 1, e.g. 0.5 for halfway.", 0, 1),
+				"edition_sha": strProp("Edition digest for creation only.", 128), "excerpt": strProp("Quoted text.", m.s.Cfg.Ops.AnnotationMaxExcerptBytes),
 				"body": strProp("Note text.", m.s.Cfg.Ops.AnnotationMaxBodyBytes), "color": strProp("Highlight color token.", 32), "confirm": confirm}, "action", "work_id"), Call: m.editAnnotation},
 	}
 }

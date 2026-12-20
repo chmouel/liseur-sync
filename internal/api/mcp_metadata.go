@@ -119,16 +119,33 @@ func (h *undoHistory) lookup(id, grant string, now time.Time) (undoBatch, error)
 
 func (m *mcpService) metadataTool() mcp.Tool {
 	fields := map[string]any{}
-	for _, field := range []string{"title", "subtitle", "author", "description", "publisher", "published_date", "language", "isbn", "tags", "genres", "collections"} {
+	for field, desc := range map[string]string{
+		"title":          "Main book title.",
+		"subtitle":       "Subtitle shown separately from the title.",
+		"author":         "Author display name. Use consistent spelling across books.",
+		"description":    "Book synopsis or blurb.",
+		"publisher":      "Publisher or imprint.",
+		"published_date": "Publication date, e.g. 2022-10-04.",
+		"language":       "Language tags, one per line, e.g. fr or en-GB.",
+		"isbn":           "ISBN for this edition.",
+		"tags":           "Subject tags, one per line.",
+		"genres":         "Personal genres, one per line.",
+		"collections":    "Personal collection names, one per line.",
+	} {
 		limit, _ := metadataFieldLimit(field)
-		fields[field] = map[string]any{"type": []string{"string", "null"}, "maxLength": limit}
+		fields[field] = map[string]any{"type": []string{"string", "null"}, "description": desc, "maxLength": limit}
 	}
+	changes := objectSchema(fields)
+	changes["description"] = "Supply only changed fields. Set a field to null to restore its inherited value."
 	return mcp.Tool{Name: "edit_books", Title: "Edit private book details", Scope: oauth.ScopeLibraryWrite, Requires: oauth.ScopeLibrary, Write: true,
-		Description: "Preview and apply private metadata edits atomically to 1–25 books. Supply only changed fields. Use null to restore the catalog value. Separate tags, genres, collections and languages with newlines. Use one consistent author spelling across books to normalize names. To undo, supply undo_id instead of edits. Preview first, then repeat with confirm after approval.",
+		Description: "Correct private book metadata in one atomic batch or undo a recent batch. Supply exactly one of edits or undo_id. Preview either operation before applying.",
 		InputSchema: objectSchema(map[string]any{
-			"edits":   arrayProp(objectSchema(map[string]any{"book_id": strProp("Book ID.", maxIDLen), "fields": objectSchema(fields)}, "book_id", "fields"), 25),
-			"undo_id": strProp("Receipt from a previous batch on this connection.", 32),
-			"confirm": strProp("Confirmation digest from the preview.", 64),
+			"edits": arrayProp("Changes for 1–25 books. Include each work only once.", objectSchema(map[string]any{
+				"book_id": strProp("Book ID.", maxIDLen),
+				"fields":  changes,
+			}, "book_id", "fields"), 25),
+			"undo_id": strProp("Receipt from this connection, valid for up to 30 minutes.", 32),
+			"confirm": confirmProp(),
 		}), Call: m.editBooks}
 }
 

@@ -14,8 +14,12 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
-func arrayProp(item map[string]any, maximum int) map[string]any {
-	return map[string]any{"type": "array", "maxItems": maximum, "items": item}
+func arrayProp(desc string, item map[string]any, maximum int) map[string]any {
+	return map[string]any{"type": "array", "description": desc, "maxItems": maximum, "items": item}
+}
+
+func confirmProp() map[string]any {
+	return strProp("Omit to preview. Repeat the same request with the returned digest only after the reader approves.", 64)
 }
 
 // Bind a preview to the connection, target, proposed change and observed
@@ -47,29 +51,34 @@ func editError(err error) error {
 func (m *mcpService) seriesTool(shared bool) mcp.Tool {
 	actions := []string{"set", "reset", "rename", "reset_name", "reorder"}
 	scope, name, title := oauth.ScopeLibraryWrite, "edit_series", "Edit your series"
+	desc := "Change series membership, order or names for this reader only."
 	props := map[string]any{
 		"book_id": strProp("For set or reset.", maxIDLen),
-		"series": arrayProp(objectSchema(map[string]any{
+		"series": arrayProp("For set, replace all memberships on this book. Use [] for none.", objectSchema(map[string]any{
 			"series_id": strProp("Existing visible series ID.", maxIDLen),
 			"name":      strProp("Create or reuse by name instead of series_id.", maxSeriesNameBytes),
-			"position":  map[string]any{"type": "number"},
+			"position":  map[string]any{"type": "number", "description": "Volume number, e.g. 1 or 1.5. Omit for an unnumbered book."},
 		}), maxSeriesClaimItems),
 		"series_id": strProp("Series for all actions except set and reset.", maxIDLen),
-		"name":      strProp("New name.", maxSeriesNameBytes),
-		"order":     arrayProp(objectSchema(map[string]any{"book_id": strProp("Book ID.", maxIDLen), "position": map[string]any{"type": "number"}}, "book_id", "position"), maxSeriesReorderItems),
-		"confirm":   strProp("Omit to preview. To apply, repeat with the returned confirm value after the user approves.", 64),
+		"name":      strProp("New series name.", maxSeriesNameBytes),
+		"order": arrayProp("For reorder, place each book once in this series, preserving other memberships.", objectSchema(map[string]any{
+			"book_id":  strProp("Book ID.", maxIDLen),
+			"position": map[string]any{"type": "number", "description": "New volume number, e.g. 2.5 between 2 and 3."},
+		}, "book_id", "position"), maxSeriesReorderItems),
+		"confirm": confirmProp(),
 	}
 	layer := store.SeriesSourcePersonal
 	if shared {
 		layer = store.SeriesSourceShared
 		scope, name, title = oauth.ScopeSharedWrite, "edit_shared_series", "Change series for everyone"
+		desc = "Change shared series for everyone as an administrator. Merge moves memberships to the surviving series and removes the source series. Split moves one folder's books to a new series."
 		actions = append(actions, "merge", "split")
 		props["into"] = strProp("For merge, the surviving series ID.", maxIDLen)
 		props["folder_id"] = strProp("For split, move this folder's books into a newly named series.", maxIDLen)
 	}
 	props["action"] = enumProp("Operation.", actions...)
 	return mcp.Tool{Name: name, Title: title, Scope: scope, Requires: oauth.ScopeLibrary, Write: true,
-		Description: title + ". Preview first. Set replaces all memberships on a book (empty array for none). Reset restores inherited memberships. Reorder places books in one series and keeps other memberships. Rename or reset_name changes the display name.",
+		Description: desc + " Reset restores inherited memberships. Rename changes the display name and reset_name restores it. Preview before applying.",
 		InputSchema: objectSchema(props, "action"),
 		Call:        func(ctx context.Context, raw json.RawMessage) (any, error) { return m.editSeries(ctx, layer, raw) }}
 }

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/auth"
 	"github.com/chmouel/liseur-sync/internal/booktext"
 	"github.com/chmouel/liseur-sync/internal/config"
@@ -227,6 +228,106 @@ func TestMCPToolsFollowGrantedScopes(t *testing.T) {
 	_, errText := f.call(t, access, "read_at", map[string]any{"book_id": bookID, "at": "current"})
 	if !strings.Contains(errText, oauth.ScopeReading) {
 		t.Errorf("the reader's position without the reading scope: %q", errText)
+	}
+}
+
+type mcpInputSchema struct {
+	Description string
+	Properties  map[string]mcpInputSchema
+	Items       *mcpInputSchema
+	AnyOf       []mcpInputSchema
+}
+
+type mcpListedTool struct {
+	Name, Description string
+	InputSchema       mcpInputSchema
+	Annotations       map[string]any
+}
+
+func mcpDiscoveryFixture(t *testing.T) *folderFixture {
+	t.Helper()
+	f := newFolderFixture(t)
+	if err := f.st.SetUserAdmin(t.Context(), f.user.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.srv.Audiobookshelf = audiobookshelf.NewService(f.st, config.AudiobookshelfConfig{Enabled: true, Account: f.user.Name})
+	f.enableMCP(t, nil)
+	return f
+}
+
+func (f *folderFixture) listMCPTools(t *testing.T, scopes []string) []mcpListedTool {
+	t.Helper()
+	token := f.assistantToken(t, f.user.ID, scopes...)
+	status, body := f.rpc(t, token, "tools/list", nil)
+	var out struct {
+		Result struct{ Tools []mcpListedTool }
+	}
+	if err := json.Unmarshal(body, &out); err != nil || status != http.StatusOK || len(out.Result.Tools) == 0 {
+		t.Fatalf("tools/list: %d %s", status, body)
+	}
+	return out.Result.Tools
+}
+
+func (schema mcpInputSchema) checkDescriptions(t *testing.T, path string) {
+	t.Helper()
+	for name, prop := range schema.Properties {
+		key := path + "." + name
+		if strings.TrimSpace(prop.Description) == "" {
+			t.Errorf("%s has no description", key)
+		}
+		prop.checkDescriptions(t, key)
+	}
+	if schema.Items != nil {
+		schema.Items.checkDescriptions(t, path+"[]")
+	}
+	for _, variant := range schema.AnyOf {
+		variant.checkDescriptions(t, path)
+	}
+}
+
+func TestMCPToolDescriptions(t *testing.T) {
+	tools := mcpDiscoveryFixture(t).listMCPTools(t, oauth.AllScopes())
+	if len(tools) != 29 {
+		t.Fatalf("got %d tools, want 29", len(tools))
+	}
+	for _, tool := range tools {
+		if desc := strings.TrimSpace(tool.Description); desc == "" || desc == tool.Name {
+			t.Errorf("%s lacks a tool description", tool.Name)
+		}
+		tool.InputSchema.checkDescriptions(t, tool.Name)
+	}
+}
+
+func TestMCPToolSafetyAnnotations(t *testing.T) {
+	f := mcpDiscoveryFixture(t)
+	writes := map[string]bool{
+		"edit_series": true, "edit_shared_series": true, "edit_books": true, "set_book_cover": true,
+		"edit_reading": true, "edit_annotation": true, "edit_vocabulary": true, "link_audiobook": true,
+	}
+	external := map[string]bool{
+		"lookup_metadata": true, "set_book_cover": true, "search_audiobooks": true, "link_audiobook": true,
+	}
+	for _, tool := range f.listMCPTools(t, oauth.AllScopes()) {
+		write := writes[tool.Name]
+		for hint, want := range map[string]bool{
+			"readOnlyHint": !write, "destructiveHint": write,
+			"idempotentHint": !write, "openWorldHint": external[tool.Name],
+		} {
+			if got := tool.Annotations[hint]; got != want {
+				t.Errorf("%s.%s = %v, want %v", tool.Name, hint, got, want)
+			}
+		}
+	}
+	var defaults []string
+	for _, scope := range oauth.Scopes {
+		if !scope.OptIn() {
+			defaults = append(defaults, scope.Name)
+		}
+	}
+	for _, tool := range f.listMCPTools(t, defaults) {
+		if writes[tool.Name] || tool.Annotations["readOnlyHint"] != true {
+			t.Errorf("default grant exposes write tool %s", tool.Name)
+		}
 	}
 }
 

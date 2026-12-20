@@ -57,47 +57,47 @@ func callWithBookTextWork(ctx context.Context, raw json.RawMessage, call func(co
 }
 
 func (m *mcpService) textTools() []mcp.Tool {
-	bookID := strProp("Book ID from search_library, get_book or a reading-status listing.", maxIDLen)
+	bookID := strProp("Catalog book ID.", maxIDLen)
 	tools := []mcp.Tool{
 		{
 			Name: "list_chapters", Title: "List a book's chapters", Scope: oauth.ScopeText,
-			Description: "The chapters of a book in reading order, with titles, lengths in bytes and where each starts and ends as a fraction of the book.",
+			Description: "Navigate a book by chapter index, title, byte length and start/end fractions when known. Use book_outline if titles alone are unclear. A truncated list omits later chapters.",
 			InputSchema: objectSchema(map[string]any{"book_id": bookID}, "book_id"),
 			Call:        m.listChapters,
 		},
 		{
 			Name: "book_outline", Title: "Outline a book", Scope: oauth.ScopeText,
-			Description: "Like list_chapters, plus the opening sentence of each chapter, to find your way around a book cheaply. openings_truncated indicates openings shortened or omitted by the allowance.",
+			Description: "Identify chapters by their opening sentences. Includes the chapter list. openings_truncated means the text allowance shortened or omitted openings.",
 			InputSchema: objectSchema(map[string]any{"book_id": bookID}, "book_id"),
 			Call:        m.bookOutline,
 		},
 		{
 			Name: "read_chapter", Title: "Read a chapter", Scope: oauth.ScopeText,
-			Description: "Read a chapter's text page by page. Pass next_cursor back to continue; pages neither overlap nor skip text.",
+			Description: "Read a chapter sequentially. Pass next_cursor back with the same book and chapter for continuous text. Use read_at for context around a position.",
 			InputSchema: objectSchema(map[string]any{
 				"book_id":   bookID,
 				"chapter":   intProp("Chapter index from list_chapters.", 0, 100000),
 				"cursor":    strProp("next_cursor from a previous call.", 16),
-				"max_bytes": intProp("Most bytes of text to return.", 256, 1<<20),
+				"max_bytes": intProp("Maximum page size in bytes. Defaults to the available text allowance.", 256, 1<<20),
 			}, "book_id", "chapter"),
 			Call: m.readChapter,
 		},
 		{
 			Name: "read_at", Title: "Read around a place in a book", Scope: oauth.ScopeText,
-			Description: "The text around one place in a book. Give exactly one of: at (\"current\" or \"furthest\", the reader's own position, which needs reading access), progression (a fraction of the whole book), or annotation_id (a highlight, note or bookmark from list_annotations). located_by says how the place was found: anchor and kosync_xpath are the reader's exact paragraph, chapter_fraction and book_fraction are estimates.",
+			Description: "Read context around a position. Supply exactly one of at, progression or annotation_id. Both at and annotation_id require mcp:reading. In located_by, anchor and kosync_xpath identify the exact paragraph. chapter_fraction and book_fraction are estimates.",
 			InputSchema: objectSchema(map[string]any{
 				"book_id":       bookID,
 				"at":            enumProp("The reader's position.", "current", "furthest"),
-				"progression":   numProp("A fraction of the whole book.", 0, 1),
-				"annotation_id": strProp("An annotation from list_annotations.", maxIDLen),
+				"progression":   numProp("Fraction of the book from 0 to 1, e.g. 0.5 for halfway.", 0, 1),
+				"annotation_id": strProp("ID of a highlight, note or bookmark.", maxIDLen),
 				"before":        intProp("Bytes of text before the place (default 1500).", 0, maxWindowBytes),
-				"after":         intProp("Bytes of text from the place on (default 3000).", 0, maxWindowBytes),
+				"after":         intProp("Bytes from the position onward (default 3000). Set to 0 to avoid reading ahead.", 0, maxWindowBytes),
 			}, "book_id"),
 			Call: m.readAt,
 		},
 		{
 			Name: "search_text", Title: "Search a book's text", Scope: oauth.ScopeText,
-			Description: "Find a phrase in a book, ignoring case and accents. Returns short snippets with the chapter and, when known, progression of each. book_truncated indicates that later chapters were not searched.",
+			Description: "Find a quotation or phrase in a book. For characters and aliases use find_mentions. Matches ignore case and accents. Returns snippets with chapter and progression when known. book_truncated means later chapters were not searched.",
 			InputSchema: objectSchema(map[string]any{
 				"book_id": bookID,
 				"query":   strProp("Text to find.", 200),
@@ -107,12 +107,12 @@ func (m *mcpService) textTools() []mcp.Tool {
 		},
 		{
 			Name: "find_mentions", Title: "Follow a character or place through a book", Scope: oauth.ScopeText,
-			Description: "Every place a name occurs in a book, in reading order, with the text around it. Give a name and its other forms together (for example [\"Raskolnikov\", \"Rodya\", \"Rodion Romanovich\"]); they count as one. Matches whole words, ignoring case and accents. Also returns counts per chapter and the first and last occurrence. up_to_current (needs reading access) or up_to_progression limit this search to a position, which may be estimated. Other text tools can access the rest of the book. book_truncated indicates missing later chapters; counts_truncated indicates incomplete counts.",
+			Description: "Track a character or place across aliases in reading order. Matches whole words regardless of case or accents. Returns context, counts by chapter and alias, and first and last occurrences. By default the whole book is searched. To limit spoilers, set either up_to_current or up_to_progression. The cutoff may be estimated and applies only to this search. Other text tools can reveal later passages. book_truncated means later chapters are missing. counts_truncated means counts are incomplete.",
 			InputSchema: objectSchema(map[string]any{
 				"book_id":           bookID,
-				"names":             map[string]any{"type": "array", "description": "A name and its other forms.", "items": strProp("A name.", maxNameBytes), "minItems": 1, "maxItems": maxMentionNames},
-				"up_to_current":     map[string]any{"type": "boolean", "description": "Stop at the reader's current position."},
-				"up_to_progression": numProp("Stop at this fraction of the book.", 0, 1),
+				"names":             map[string]any{"type": "array", "description": "Aliases for one subject, e.g. [\"Raskolnikov\", \"Rodya\"].", "items": strProp("A name.", maxNameBytes), "minItems": 1, "maxItems": maxMentionNames},
+				"up_to_current":     map[string]any{"type": "boolean", "description": "Stop at the reader's current position (requires mcp:reading)."},
+				"up_to_progression": numProp("Stop at this fraction of the book, e.g. 0.5 for halfway.", 0, 1),
 				"cursor":            strProp("next_cursor from a previous call.", 16),
 				"limit":             intProp("Most occurrences to return (default 40).", 1, 100),
 				"window":            intProp("Bytes of text around each occurrence (default 300).", 50, 600),

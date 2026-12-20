@@ -15,11 +15,11 @@ import (
 func (m *mcpService) audioTools() []mcp.Tool {
 	return []mcp.Tool{
 		{Name: "search_audiobooks", Title: "Find a recording on Audiobookshelf", Scope: oauth.ScopeAudio, Requires: oauth.ScopeLibrary, External: true,
-			Description: "Search the configured reader's Audiobookshelf account for up to 25 unlinked recordings by title, author or narrator.",
-			InputSchema: objectSchema(map[string]any{"query": strProp("Title or credits.", 200)}, "query"), Call: m.searchAudiobooks},
+			Description: "Find up to 25 unlinked recordings in the configured reader's Audiobookshelf account. Use the returned item_id to preview a link.",
+			InputSchema: objectSchema(map[string]any{"query": strProp("Title, author or narrator.", 200)}, "query"), Call: m.searchAudiobooks},
 		{Name: "link_audiobook", Title: "Link an Audiobookshelf recording", Scope: oauth.ScopeAudio, Requires: oauth.ScopeLibrary, External: true, Write: true,
-			Description: "Preview a new link between an existing EPUB and an unlinked Audiobookshelf recording. Confirm only after the reader approves progress sync. Generate or upload a transcript on the book page to start syncing. Existing links cannot be replaced here.",
-			InputSchema: objectSchema(map[string]any{"book_id": strProp("Library EPUB.", maxIDLen), "item_id": strProp("Recording from search_audiobooks.", maxIDLen), "confirm": strProp("Confirmation digest from the preview.", 64)}, "book_id", "item_id"), Call: m.linkAudiobook},
+			Description: "Link an available EPUB to an unlinked Audiobookshelf recording. Existing links cannot be replaced. Confirm only after the reader approves progress sync. Generate or upload a transcript on the book page to start syncing.",
+			InputSchema: objectSchema(map[string]any{"book_id": strProp("Library EPUB.", maxIDLen), "item_id": strProp("Recording from search_audiobooks.", maxIDLen), "confirm": confirmProp()}, "book_id", "item_id"), Call: m.linkAudiobook},
 	}
 }
 
