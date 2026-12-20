@@ -82,7 +82,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, a stor
 		return
 	}
 	const maxBytes = 128 << 20
-	const chooseFile = "Choose a .transcribe or .zst file."
+	const chooseFile = "Choose a .narrate or .zst file."
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
 	parts, err := r.MultipartReader()
 	if err != nil {
@@ -96,7 +96,7 @@ func (s *Server) handleTranscript(w http.ResponseWriter, r *http.Request, a stor
 	}
 	var transcript io.Reader = file
 	switch strings.ToLower(path.Ext(file.FileName())) {
-	case ".transcribe":
+	case ".narrate":
 	case ".zst":
 		decoder, err := zstd.NewReader(file, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(maxBytes))
 		if err != nil {

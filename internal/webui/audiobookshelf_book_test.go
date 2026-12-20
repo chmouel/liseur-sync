@@ -208,7 +208,7 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 		"Needs transcript",
 		`data-transcript-upload="audiobookshelf"`,
 		"Change recording",
-		"Upload a Liseur Transcribe transcript",
+		"Upload a Liseur Narrate transcript",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("book page missing %q", want)

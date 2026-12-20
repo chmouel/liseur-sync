@@ -1518,7 +1518,7 @@ All times are absolute milliseconds, end exclusive. Subtract the track
 start to seek within a track. Leave gaps unmarked. Use the passage alone
 when no verified word is present.
 
-Allow in-progress Audiobookshelf transcription jobs to finish before upgrading
+Allow in-progress Audiobookshelf narration jobs to finish before upgrading
 Sync. Job validation now includes track durations, so an older job can report
 that its pairing changed. For split recordings, Sync checks durations per
 file and uses the transcript's track boundaries and final end for playback.

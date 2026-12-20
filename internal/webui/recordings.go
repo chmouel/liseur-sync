@@ -11,8 +11,8 @@ import (
 
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/content"
+	"github.com/chmouel/liseur-sync/internal/narrate"
 	"github.com/chmouel/liseur-sync/internal/store"
-	"github.com/chmouel/liseur-sync/internal/transcribe"
 )
 
 type recordingEntry struct {
@@ -27,7 +27,7 @@ type recordingListing struct {
 // A selected folder replaces the shared parent, preserving disc directories
 // when several tracks have the same filename.
 func trackPaths(files []audiobookshelf.AudioFile) []string {
-	if len(files) == 0 || len(files) > transcribe.MaxTracks {
+	if len(files) == 0 || len(files) > narrate.MaxTracks {
 		return nil
 	}
 	base := filepath.Dir(files[0].Metadata.Path)
@@ -84,7 +84,7 @@ func (s *Server) handleRecordingBrowser(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var roots []string
-	for _, mapping := range s.Cfg.Transcribe.Paths {
+	for _, mapping := range s.Cfg.Narrate.Paths {
 		roots = append(roots, filepath.Clean(mapping.To))
 	}
 	if admin {
@@ -110,7 +110,7 @@ func (s *Server) handleRecordingBrowser(w http.ResponseWriter, r *http.Request, 
 		if admin {
 			return roots[i]
 		}
-		return fmt.Sprintf("Audiobookshelf %d · %s", i+1, filepath.Base(s.Cfg.Transcribe.Paths[i].From))
+		return fmt.Sprintf("Audiobookshelf %d · %s", i+1, filepath.Base(s.Cfg.Narrate.Paths[i].From))
 	}
 	v := recordingListing{Location: "Server folders"}
 	if q.Get("root") == "" {
@@ -118,7 +118,7 @@ func (s *Server) handleRecordingBrowser(w http.ResponseWriter, r *http.Request, 
 			v.Entries = append(v.Entries, recordingEntry{Name: label(i), FolderURL: base + "&root=" + strconv.Itoa(i)})
 		}
 		if len(roots) == 0 {
-			v.Problem = "No shared folders. Add an Audiobookshelf folder mapping in Transcription settings."
+			v.Problem = "No shared folders. Add an Audiobookshelf folder mapping in Narration settings."
 		}
 	} else {
 		i, err := strconv.Atoi(q.Get("root"))

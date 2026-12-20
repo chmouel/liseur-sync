@@ -1,6 +1,6 @@
 # 77. Authorize integration settings with the admin session
 
-Accepted. Applies to mirrors, Audiobookshelf, Spotify and Transcribe.
+Accepted. Applies to mirrors, Audiobookshelf, Spotify and Narrate.
 
 Testing and saving an integration can take several attempts. A signed-in
 administrator may test, save or remove an integration without entering

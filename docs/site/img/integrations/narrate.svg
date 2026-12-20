@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Liseur Narrate</title>
+  <desc>An open book whose highlighted word sends sound waves upward, in white and gold on Liseur blue.</desc>
+  <rect width="512" height="512" rx="112" fill="#1b6ca8"/>
+  <g fill="none" stroke="#f4f8fc" stroke-linecap="round" stroke-width="22">
+    <path d="M206 222a72 72 0 0 1 100 0"/>
+    <path d="M168 184a124 124 0 0 1 176 0" stroke-opacity=".72"/>
+    <path d="M130 146a176 176 0 0 1 252 0" stroke-opacity=".44"/>
+  </g>
+  <path d="M256 306c-44-30-112-40-196-30v128c84-10 152 0 196 30z" fill="#f4f8fc"/>
+  <path d="M256 306c44-30 112-40 196-30v128c-84-10-152 0-196 30z" fill="#e3eef8"/>
+  <path d="M256 444c-46-28-116-36-204-26 6 12 14 20 24 24 74-8 132 0 180 24 48-24 106-32 180-24 10-4 18-12 24-24-88-10-158-2-204 26z" fill="#f4f8fc"/>
+  <g stroke-linecap="round" stroke-width="12" fill="none">
+    <path d="M94 314c42-4 84 0 124 14M94 346c42-4 84 0 124 14M94 378c42-4 84 0 124 14" stroke="#a9c8e4"/>
+    <path d="M294 328c40-14 82-18 124-14M294 392c40-14 82-18 124-14" stroke="#a9c8e4"/>
+    <path d="M294 360c22-8 44-12 66-14" stroke="#f2b632" stroke-width="16"/>
+    <path d="M380 344c12 0 26 0 38 2" stroke="#a9c8e4"/>
+  </g>
+</svg>

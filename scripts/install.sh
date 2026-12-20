@@ -5,7 +5,7 @@
 #
 # Runs liseur-sync with Docker Compose: picks a database (SQLite or
 # bundled PostgreSQL), mounts your books folder, starts the server with
-# the bundled audiobook transcriber, and creates the first account with
+# the bundled audiobook narration server, and creates the first account with
 # that folder already in its library. Safe to re-run; existing installs
 # are detected.
 #
@@ -208,7 +208,7 @@ rand_hex() { # url-safe random secret
 # ---------------------------------------------------------------- CLI args
 
 ASSUME_YES=0
-ARG_DB="" ARG_PORT="" ARG_DIR="" ARG_BOOKS="" ARG_ACCESS="" ARG_TRANSCRIBE=""
+ARG_DB="" ARG_PORT="" ARG_DIR="" ARG_BOOKS="" ARG_ACCESS="" ARG_NARRATE=""
 
 usage() {
 	cat <<EOF
@@ -223,7 +223,7 @@ usage: install.sh [options]
   --books=PATH         books folder to mount and add to the library
   --access=local|proxy local/LAN over plain HTTP, or behind an HTTPS
                        reverse proxy           (default: local)
-  --no-transcribe      do not run the bundled audiobook transcriber
+  --no-narrate         do not run the bundled audiobook narration server
   -h, --help           this help
 
 env: LISEUR_VERSION (image tag, default latest), LISEUR_REF (compose source, default main)
@@ -237,7 +237,7 @@ while [ $# -gt 0 ]; do
 	--db=*) ARG_DB="${1#*=}" ;;
 	--books=*) ARG_BOOKS="${1#*=}" ;;
 	--access=*) ARG_ACCESS="${1#*=}" ;;
-	--no-transcribe) ARG_TRANSCRIBE=no ;;
+	--no-narrate) ARG_NARRATE=no ;;
 	--port=*) ARG_PORT="${1#*=}" ;;
 	--install-dir=*) ARG_DIR="${1#*=}" ;;
 	-h | --help)
@@ -260,7 +260,7 @@ asked() { [ "$ASSUME_YES" = 0 ] && [ -t 0 ]; }
 # ---------------------------------------------------------------- phases
 
 OS="" DISTRO="" PORT="" BIND="" DB="" INSTALL_DIR=""
-BOOKS="" UPLOADS=0 ACCESS="" TRANSCRIBE=1 FOLDER_ADDED=0
+BOOKS="" UPLOADS=0 ACCESS="" NARRATE=1 FOLDER_ADDED=0
 
 preflight() {
 	ui_phase "1/6" "Preflight"
@@ -374,14 +374,14 @@ ask_library() {
 		ui_dim "no books folder — add one later in Settings → Administration → Folders."
 	fi
 
-	if [ "$ARG_TRANSCRIBE" = no ]; then
-		TRANSCRIBE=0
+	if [ "$ARG_NARRATE" = no ]; then
+		NARRATE=0
 	elif asked; then
-		ui_dim "Transcription syncs audiobooks to the text, word by word. It runs"
+		ui_dim "Narration syncs audiobooks to the text, word by word. It runs"
 		ui_dim "locally and downloads each language model (~76 MB) on first use."
-		ui_confirm "Enable audiobook transcription?" 1 || TRANSCRIBE=0
+		ui_confirm "Enable audiobook narration?" 1 || NARRATE=0
 	fi
-	ui_ok "transcription: $([ "$TRANSCRIBE" = 1 ] && echo on || echo off)"
+	ui_ok "narration: $([ "$NARRATE" = 1 ] && echo on || echo off)"
 }
 
 # COMPOSE_CMD: resolved once (array) so ui_spin/gum can exec it directly
@@ -450,11 +450,11 @@ write_override() {
 			echo "    volumes:"
 			echo "      - \"$books:$books$([ "$UPLOADS" = 1 ] || echo ":ro")\""
 		fi
-		echo "  liseur-transcribe:"
-		if [ "$TRANSCRIBE" = 0 ]; then
+		echo "  liseur-narrate:"
+		if [ "$NARRATE" = 0 ]; then
 			echo '    profiles: ["disabled"]'
 		elif [ -n "$BOOKS" ]; then
-			# Same path in both containers: the transcriber reads the
+			# Same path in both containers: the narration server reads the
 			# file in place instead of receiving it over HTTP.
 			echo "    volumes:"
 			echo "      - \"$books:$books:ro\""
@@ -545,8 +545,8 @@ install_docker() {
 		ui_spin "starting liseur-sync ($DB profile)" \
 			"${COMPOSE_CMD[@]}" --profile "$DB" up -d) ||
 		die "docker compose up failed"
-	if [ "$TRANSCRIBE" = 0 ]; then
-		(cd "$INSTALL_DIR" && compose rm -sf liseur-transcribe >/dev/null 2>&1) || true
+	if [ "$NARRATE" = 0 ]; then
+		(cd "$INSTALL_DIR" && compose rm -sf liseur-narrate >/dev/null 2>&1) || true
 	fi
 
 	if ! wait_healthz; then
@@ -657,9 +657,9 @@ summary() {
     X-Forwarded-Proto. Logins only work through the proxy."
 	fi
 
-	local transcribe_note="  · Transcription: off. Re-run without --no-transcribe to enable."
-	if [ "$TRANSCRIBE" = 1 ]; then
-		transcribe_note="  · Transcription: language models download on demand on first use;
+	local narrate_note="  · Narration: off. Re-run without --no-narrate to enable."
+	if [ "$NARRATE" = 1 ]; then
+		narrate_note="  · Narration: language models download on demand on first use;
     open a book with its audiobook → Generate transcript."
 	fi
 
@@ -679,7 +679,7 @@ ${open_lines}
 
   Next steps
 ${access_note}
-${transcribe_note}
+${narrate_note}
   · Readers: Settings → Devices sets up Liseur, KOReader and CrossPoint.
   · Backups: docs/deployment.md#backup
 SUMMARY

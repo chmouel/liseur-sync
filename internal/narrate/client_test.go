@@ -1,4 +1,4 @@
-package transcribe
+package narrate
 
 import (
 	"context"
@@ -37,7 +37,7 @@ func TestVerifiedSocketOrUpload(t *testing.T) {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					switch {
 					case r.URL.Path == "/healthz":
-						fmt.Fprintf(w, `{"service":"liseur-transcribe","api_version":1,"status":"ok","instance_id":%q,"transfers":["local","upload","tracks"]}`, instance)
+						fmt.Fprintf(w, `{"service":"liseur-narrate","api_version":1,"status":"ok","instance_id":%q,"transfers":["local","upload","tracks"]}`, instance)
 					case unix && r.URL.Path == "/jobs/local":
 						if local.Add(1) == 2 {
 							var payload struct{ Tracks []string }
@@ -90,7 +90,7 @@ func TestVerifiedSocketOrUpload(t *testing.T) {
 			}
 			unix.Start()
 			defer unix.Close()
-			server, err := Discover(t.Context(), config.TranscribeConfig{URL: tcp.URL, Socket: socket}, nil)
+			server, err := Discover(t.Context(), config.NarrateConfig{URL: tcp.URL, Socket: socket}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -144,14 +144,14 @@ func TestTrackSourceError(t *testing.T) {
 
 type memTokens map[string]string
 
-func (m memTokens) TranscribeToken(_ context.Context, url string) (string, error) {
+func (m memTokens) NarrateToken(_ context.Context, url string) (string, error) {
 	if tok, ok := m[url]; ok {
 		return tok, nil
 	}
 	return "", store.ErrNotFound
 }
 
-func (m memTokens) PutTranscribeToken(_ context.Context, url, token string) error {
+func (m memTokens) PutNarrateToken(_ context.Context, url, token string) error {
 	m[url] = token
 	return nil
 }
@@ -162,7 +162,7 @@ func TestDiscoverPairsOnFirstContact(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/healthz":
-			fmt.Fprintf(w, `{"service":"liseur-transcribe","status":"ok","api_version":1,"instance_id":"x","transfers":["upload"],"paired":%t}`, paired.Load())
+			fmt.Fprintf(w, `{"service":"liseur-narrate","status":"ok","api_version":1,"instance_id":"x","transfers":["upload"],"paired":%t}`, paired.Load())
 		case r.URL.Path == "/pair":
 			if !paired.CompareAndSwap(false, true) {
 				w.WriteHeader(http.StatusConflict)
@@ -178,7 +178,7 @@ func TestDiscoverPairsOnFirstContact(t *testing.T) {
 		}
 	}))
 	defer ts.Close()
-	cfg := config.TranscribeConfig{URL: ts.URL}
+	cfg := config.NarrateConfig{URL: ts.URL}
 
 	tokens := memTokens{}
 	server, err := Discover(t.Context(), cfg, tokens)
@@ -209,14 +209,14 @@ func TestDiscoverPairsOnFirstContact(t *testing.T) {
 func TestDiscoverWorksWithServersThatPredatePairing(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
-			fmt.Fprint(w, `{"service":"liseur-transcribe","status":"ok","api_version":1,"instance_id":"x","transfers":["upload"]}`)
+			fmt.Fprint(w, `{"service":"liseur-narrate","status":"ok","api_version":1,"instance_id":"x","transfers":["upload"]}`)
 			return
 		}
 		http.NotFound(w, r)
 	}))
 	defer ts.Close()
 	tokens := memTokens{}
-	server, err := Discover(t.Context(), config.TranscribeConfig{URL: ts.URL}, tokens)
+	server, err := Discover(t.Context(), config.NarrateConfig{URL: ts.URL}, tokens)
 	if err != nil || server.Token != "" || len(tokens) != 0 {
 		t.Fatalf("an old server must be used without a token: %+v %v %v", server, tokens, err)
 	}

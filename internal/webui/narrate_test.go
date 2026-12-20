@@ -18,24 +18,24 @@ import (
 
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/narrate"
 	"github.com/chmouel/liseur-sync/internal/store"
-	"github.com/chmouel/liseur-sync/internal/transcribe"
 )
 
-func TestForgedTranscribeSaveIsAudited(t *testing.T) {
-	ts, cookie, path, _ := transcribeAdminWithFile(t, transcribeAdminFile)
+func TestForgedNarrateSaveIsAudited(t *testing.T) {
+	ts, cookie, path, _ := narrateAdminWithFile(t, narrateAdminFile)
 	var logs bytes.Buffer
 	old := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(old) })
-	code, _ := postForm(t, ts, cookie, "/ui/admin/transcribe", transcribeForm("forged-token", nil))
-	if code != http.StatusForbidden || !strings.Contains(logs.String(), `"action":"transcribe.save"`) || !strings.Contains(logs.String(), errForgedCSRF.Error()) || strings.Contains(logs.String(), "forged-token") {
+	code, _ := postForm(t, ts, cookie, "/ui/admin/narrate", narrateForm("forged-token", nil))
+	if code != http.StatusForbidden || !strings.Contains(logs.String(), `"action":"narrate.save"`) || !strings.Contains(logs.String(), errForgedCSRF.Error()) || strings.Contains(logs.String(), "forged-token") {
 		t.Fatal("expected audited CSRF refusal")
 	}
-	fileUnchanged(t, path, transcribeAdminFile)
+	fileUnchanged(t, path, narrateAdminFile)
 }
 
-func TestTranscribeAdminSettings(t *testing.T) {
+func TestNarrateAdminSettings(t *testing.T) {
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/pair" {
 			http.NotFound(w, r) // a server that predates pairing
@@ -44,7 +44,7 @@ func TestTranscribeAdminSettings(t *testing.T) {
 		if r.URL.Path != "/healthz" {
 			t.Error("unexpected request", r.URL)
 		}
-		fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"instance_id":"test","transfers":["upload"],"status":"ok","queued":3}`)
+		fmt.Fprint(w, `{"service":"liseur-narrate","api_version":1,"instance_id":"test","transfers":["upload"],"status":"ok","queued":3}`)
 	}))
 	defer peer.Close()
 	var calls atomic.Int32
@@ -54,52 +54,52 @@ func TestTranscribeAdminSettings(t *testing.T) {
 	}))
 	defer down.Close()
 	urls := down.URL + "/, " + peer.URL + "/"
-	ts, cookie, path, csrf := transcribeAdminWithFile(t, transcribeAdminFile)
-	_, body := page(t, ts, cookie, "/ui/settings?section=admin&view=transcribe")
+	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
+	_, body := page(t, ts, cookie, "/ui/settings?section=admin&view=narrate")
 	if strings.Contains(body, `name="admin_password"`) {
-		t.Fatal("transcription settings require a second password")
+		t.Fatal("narration settings require a second password")
 	}
 	if !strings.Contains(body, "Test connection") {
 		t.Fatal("missing connection test")
 	}
-	form := transcribeForm(csrf, map[string]string{"enabled": "on", "url": urls, "paths": "/media => /books", "action": "test"})
-	code, body := postForm(t, ts, cookie, "/ui/admin/transcribe", form)
+	form := narrateForm(csrf, map[string]string{"enabled": "on", "url": urls, "paths": "/media => /books", "action": "test"})
+	code, body := postForm(t, ts, cookie, "/ui/admin/narrate", form)
 	if code != 200 || calls.Load() != 1 || !strings.Contains(body, "3 queued") {
 		t.Fatalf("connection test %d: %.500s", code, body)
 	}
-	fileUnchanged(t, path, transcribeAdminFile)
+	fileUnchanged(t, path, narrateAdminFile)
 	form["action"] = []string{"save"}
-	code, body = postForm(t, ts, cookie, "/ui/admin/transcribe", form)
-	if code != 200 || !strings.Contains(body, "Transcription settings saved") {
+	code, body = postForm(t, ts, cookie, "/ui/admin/narrate", form)
+	if code != 200 || !strings.Contains(body, "Narration settings saved") {
 		t.Fatalf("save %d: %.500s", code, body)
 	}
 	c, err := config.Load(path)
-	if err != nil || c.Transcribe.URL != urls || c.Transcribe.MappingText() != "/media => /books" {
+	if err != nil || c.Narrate.URL != urls || c.Narrate.MappingText() != "/media => /books" {
 		t.Fatal("wrong settings", err)
 	}
-	_, body = page(t, ts, cookie, "/ui/settings?section=admin&view=transcribe")
+	_, body = page(t, ts, cookie, "/ui/settings?section=admin&view=narrate")
 	if !strings.Contains(body, `type="text" name="url" value="`+urls+`"`) {
 		t.Fatal("the admin form must accept and redisplay comma-separated URLs")
 	}
 	calls.Store(0)
-	c.Transcribe.URL = peer.URL + ", " + down.URL
-	selected, err := transcribe.Discover(t.Context(), c.Transcribe, nil)
+	c.Narrate.URL = peer.URL + ", " + down.URL
+	selected, err := narrate.Discover(t.Context(), c.Narrate, nil)
 	if err != nil || selected.URL != peer.URL || calls.Load() != 0 {
 		t.Fatalf("discovery should stop at the first healthy server: %v, %v", selected.URL, err)
 	}
 	srv := Server{Cfg: c}
-	if !srv.transcribeEndpoint(peer.URL) || !srv.transcribeEndpoint(down.URL) || srv.transcribeEndpoint("http://unlisted") {
+	if !srv.narrateEndpoint(peer.URL) || !srv.narrateEndpoint(down.URL) || srv.narrateEndpoint("http://unlisted") {
 		t.Fatal("restart must resume jobs only on configured servers")
 	}
 }
 
-func TestTranscriptionRestart(t *testing.T) {
+func TestNarrateRestart(t *testing.T) {
 	const id = "0123456789abcdef0123456789abcdef"
 	deleted := make(chan struct{})
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /healthz":
-			fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"instance_id":"test","transfers":["upload"],"status":"ok"}`)
+			fmt.Fprint(w, `{"service":"liseur-narrate","api_version":1,"instance_id":"test","transfers":["upload"],"status":"ok"}`)
 		case "GET /jobs/" + id:
 			fmt.Fprint(w, `{"state":"mismatch"}`)
 		case "DELETE /jobs/" + id:
@@ -111,11 +111,11 @@ func TestTranscriptionRestart(t *testing.T) {
 	}))
 	defer peer.Close()
 	cache := t.TempDir()
-	dir := filepath.Join(cache, "transcribe")
+	dir := filepath.Join(cache, "narrate")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	jobs := transcriptionJobs{dir: dir}
+	jobs := narrateJobs{dir: dir}
 	p := pendingTranscript{Book: "b1", Provider: "local", User: "u1", ID: id, URL: peer.URL}
 	if err := jobs.save(p); err != nil {
 		t.Fatal(err)
@@ -127,13 +127,13 @@ func TestTranscriptionRestart(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"instance_id":"primary","transfers":["upload"],"status":"ok"}`)
+		fmt.Fprint(w, `{"service":"liseur-narrate","api_version":1,"instance_id":"primary","transfers":["upload"],"status":"ok"}`)
 	}))
 	defer primary.Close()
-	s.Cfg.Transcribe.URL = primary.URL + ", " + peer.URL
+	s.Cfg.Narrate.URL = primary.URL + ", " + peer.URL
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	if err := s.StartTranscription(ctx, cache); err != nil {
+	if err := s.StartNarrate(ctx, cache); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -149,13 +149,13 @@ func TestTranscriptionRestart(t *testing.T) {
 func TestGenerationProgress(t *testing.T) {
 	percent, eta := 42.75, 3900
 	for _, tc := range []struct {
-		job            transcribe.Job
+		job            narrate.Job
 		message, value string
 	}{
-		{transcribe.Job{State: "queued", Position: 2}, "Transcription queued · position 2", ""},
-		{transcribe.Job{State: "running", Stage: "transcribing", Progress: &percent, ETA: &eta}, "Transcribing audio · 1 h 5 min remaining", "42.75"},
-		{transcribe.Job{State: "running", Stage: "transcribing", Progress: &percent, WaitReason: "GPU busy"}, "Transcription waiting · GPU busy", "42.75"},
-		{transcribe.Job{State: "running", Stage: "aligning", Progress: &percent}, "Aligning passages", ""},
+		{narrate.Job{State: "queued", Position: 2}, "Narration queued · position 2", ""},
+		{narrate.Job{State: "running", Stage: "transcribing", Progress: &percent, ETA: &eta}, "Transcribing audio · 1 h 5 min remaining", "42.75"},
+		{narrate.Job{State: "running", Stage: "transcribing", Progress: &percent, WaitReason: "GPU busy"}, "Narration waiting · GPU busy", "42.75"},
+		{narrate.Job{State: "running", Stage: "aligning", Progress: &percent}, "Aligning passages", ""},
 	} {
 		var out strings.Builder
 		view := describeJob(tc.job)
@@ -183,7 +183,7 @@ func TestCancelTranscriptSurvivesRestart(t *testing.T) {
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /healthz":
-			fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"instance_id":"test","transfers":["upload"],"status":"ok"}`)
+			fmt.Fprint(w, `{"service":"liseur-narrate","api_version":1,"instance_id":"test","transfers":["upload"],"status":"ok"}`)
 		case "GET /jobs/" + id:
 			if paused.Load() {
 				fmt.Fprint(w, `{"state":"paused"}`)
@@ -205,14 +205,14 @@ func TestCancelTranscriptSurvivesRestart(t *testing.T) {
 	}))
 	defer peer.Close()
 	cache := t.TempDir()
-	dir := filepath.Join(cache, "transcribe")
+	dir := filepath.Join(cache, "narrate")
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	s := Server{Cfg: config.Default(), jobs: &transcriptionJobs{dir: dir, views: make(map[string]generationView)}}
-	s.Cfg.Transcribe.URL = peer.URL
+	s := Server{Cfg: config.Default(), jobs: &narrateJobs{dir: dir, views: make(map[string]generationView)}}
+	s.Cfg.Narrate.URL = peer.URL
 	p := pendingTranscript{Book: "b1", Provider: "local", User: "u1", ID: id, URL: peer.URL}
-	s.jobs.update(p, describeJob(transcribe.Job{State: "running"}))
+	s.jobs.update(p, describeJob(narrate.Job{State: "running"}))
 	token := s.generation("u1", p.Book, p.Provider).token()
 	other := p
 	other.User = "u2"
@@ -226,7 +226,7 @@ func TestCancelTranscriptSurvivesRestart(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	if err := s.StartTranscription(ctx, cache); err != nil {
+	if err := s.StartNarrate(ctx, cache); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -234,7 +234,7 @@ func TestCancelTranscriptSurvivesRestart(t *testing.T) {
 	case <-time.After(8 * time.Second):
 		t.Fatal("cancel did not pause and remove the job")
 	}
-	if v := s.generation("u1", p.Book, p.Provider); v.Running || v.Message != "Transcription cancelled." {
+	if v := s.generation("u1", p.Book, p.Provider); v.Running || v.Message != "Narration cancelled." {
 		t.Fatal(v)
 	}
 }
@@ -455,14 +455,14 @@ func TestLocalRecordingUsesCatalogOrderAndSnapshot(t *testing.T) {
 	}
 }
 
-// transcribeAdminFile is a deployment the transcription page can edit.
-const transcribeAdminFile = `insecure_http = true
+// narrateAdminFile is a deployment the narration page can edit.
+const narrateAdminFile = `insecure_http = true
 
 [content]
 cache_dir = "covers"
 `
 
-func transcribeAdminWithFile(t *testing.T, body string) (*httptest.Server, *http.Cookie, string, string) {
+func narrateAdminWithFile(t *testing.T, body string) (*httptest.Server, *http.Cookie, string, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "liseur-sync.toml")
 	if body != "" {
@@ -477,11 +477,11 @@ func transcribeAdminWithFile(t *testing.T, body string) (*httptest.Server, *http
 		t.Fatal(err)
 	}
 	cookie := loginCookie(t, ts)
-	_, page := page(t, ts, cookie, "/ui/settings?section=admin&view=transcribe")
+	_, page := page(t, ts, cookie, "/ui/settings?section=admin&view=narrate")
 	return ts, cookie, path, extractCSRF(t, page)
 }
 
-func transcribeForm(csrf string, fields map[string]string) map[string][]string {
+func narrateForm(csrf string, fields map[string]string) map[string][]string {
 	form := map[string][]string{"csrf": {csrf}}
 	for k, v := range fields {
 		form[k] = []string{v}

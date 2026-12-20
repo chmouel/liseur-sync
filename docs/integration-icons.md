@@ -6,6 +6,7 @@ belong to their respective owners.
 | File in `site/img/integrations` | Source |
 | --- | --- |
 | liseur.png | [Liseur](https://github.com/chmouel/liseur/blob/main/docs/brand/icon.png) |
+| narrate.svg | [Liseur Narrate](https://github.com/chmouel/liseur-narrate/blob/main/docs/brand/icon.svg) |
 | koreader.png | [KOReader](https://github.com/koreader/koreader/blob/HEAD/platform/linux/icons/256x256/koreader.png) |
 | crosspoint.png | [CrossPoint](https://github.com/crosspoint-reader/crosspoint-reader/blob/HEAD/src/images/Logo120.png) |
 | spotify.svg | [Spotify](https://developer.spotify.com/documentation/design), same path as the [web app](../internal/webui/spotify.templ) |
@@ -16,5 +17,4 @@ belong to their respective owners.
 | koinsight.png | [KoInsight](https://github.com/Ko-Insight/KoInsight/blob/HEAD/apps/web/public/favicon.png) |
 | bookorbit.png | [BookOrbit](https://github.com/bookorbit/bookorbit/blob/HEAD/client/public/apple-touch-icon-180x180.png) |
 
-The waveform is a generic transcription symbol. The web reader uses
-LiseurSync’s own icon.
+The web reader uses LiseurSync’s own icon.

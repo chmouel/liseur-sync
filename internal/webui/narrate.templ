@@ -3,15 +3,15 @@ package webui
 import "net/url"
 
 templ generationStatus(prefix, csrf, book, provider string, v generationView) {
-	<div class="transcription-job">
-		<div class="transcription-progress" role="status" hx-get={ prefix + "books/" + book + "/generate?provider=" + provider } hx-trigger="every 3s" hx-target="closest .transcription-job" hx-swap="outerHTML">
+	<div class="narrate-job">
+		<div class="narrate-progress" role="status" hx-get={ prefix + "books/" + book + "/generate?provider=" + provider } hx-trigger="every 3s" hx-target="closest .narrate-job" hx-swap="outerHTML">
 			<span>{ v.Message }</span>
 			if v.Percent != "" {
 				<strong>{ v.Percent }%</strong>
 			}
 			if v.Percent != "" || v.State != "failed" && v.State != "paused" {
 				<progress
-					aria-label="Transcription progress"
+					aria-label="Narration progress"
 					max="100"
 					if v.Percent != "" {
 						value={ v.Percent }
@@ -33,7 +33,7 @@ templ generationStatus(prefix, csrf, book, provider string, v generationView) {
 					case "failed":
 						<button type="submit" name="action" value="resume">Retry</button>
 				}
-				<button class="danger" type="submit" name="action" value="cancel" hx-confirm="Cancel transcription and discard its progress? Your book and recording will stay intact.">Cancel</button>
+				<button class="danger" type="submit" name="action" value="cancel" hx-confirm="Cancel narration and discard its progress? Your book and recording will stay intact.">Cancel</button>
 				if v.Deadline != "" {
 					<small class="muted">Saved progress expires { v.Deadline }.</small>
 				}
@@ -121,8 +121,8 @@ templ recordingFiles(v recordingListing) {
 	}
 }
 
-templ adminTranscribe(prefix, csrf string, v transcribeAdminView, flash Flash) {
-	<h2>Transcription</h2>
+templ adminNarrate(prefix, csrf string, v narrateAdminView, flash Flash) {
+	<h2>Narration</h2>
 	<p>Generate passage timings for a local audiobook or an Audiobookshelf recording from the book page.</p>
 	@adminFlash(flash)
 	<section class="card">
@@ -134,11 +134,11 @@ templ adminTranscribe(prefix, csrf string, v transcribeAdminView, flash Flash) {
 		if v.ReadOnly != "" {
 			<p class="muted">{ v.ReadOnly }</p>
 		} else {
-			<form method="post" action={ prefix + "admin/transcribe" }>
+			<form method="post" action={ prefix + "admin/narrate" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
 				<label class="check">
 					<input type="checkbox" name="enabled" checked?={ v.Config.Enabled }/>
-					Enable full-book transcription
+					Enable full-book narration
 				</label>
 				<label>Server URLs
 					<input type="text" name="url" value={ v.Config.URL } placeholder="http://192.168.1.20:8765"/>

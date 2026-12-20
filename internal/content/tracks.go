@@ -50,7 +50,7 @@ func readRecording(ctx context.Context, root string, recording ScannedAudiobook,
 		} else if err := readTrack(ctx, root, file.RelativePath, &track); err != nil {
 			return store.ObservedAudiobook{}, err
 		}
-		// Transcribe identifies a recording by hashing the ordered binary digests.
+		// Narrate identifies a recording by hashing the ordered binary digests.
 		hash, err := hex.DecodeString(track.SHA256)
 		if err != nil {
 			return store.ObservedAudiobook{}, err
@@ -114,7 +114,7 @@ func readTrack(ctx context.Context, root, relative string, track *store.Audioboo
 }
 
 // RecordingFiles returns the individual file snapshots used for both
-// playback and transcription, in the same order as the recording digest.
+// playback and narration, in the same order as the recording digest.
 func RecordingFiles(ab store.CatalogAudiobook) ([]store.CatalogAudiobook, error) {
 	if !ab.Split() {
 		return []store.CatalogAudiobook{ab}, nil

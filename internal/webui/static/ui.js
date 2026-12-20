@@ -587,14 +587,14 @@
       }
     });
 
-    // Mirror the same recording and transcription fragments the tabs receive.
+    // Mirror the same recording and narration fragments the tabs receive.
     function updateAudioLinks() {
       document.querySelectorAll('.book-audio-links a').forEach(link => {
         const panel = document.getElementById('audiobook-panel-' + link.dataset.audiobookSelect);
         const recording = panel.querySelector('.audiobook-recording-info');
         link.hidden = !recording;
         if (!recording) return;
-        const progress = panel.querySelector('.transcription-progress');
+        const progress = panel.querySelector('.narrate-progress');
         const status = recording.querySelector('.abs-warning, .audiobook-linked-badge');
         let summary = status.textContent.trim();
         if (progress) {

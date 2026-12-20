@@ -145,11 +145,11 @@ templ transcriptPanel(prefix, csrf, bookID, provider, generation string, passage
 							<strong>Transcript</strong>
 						}
 						if provider == "local" {
-							<p class="muted">Liseur Transcribe generates shared timings for everyone with access to this audiobook.</p>
+							<p class="muted">Liseur Narrate generates shared timings for everyone with access to this audiobook.</p>
 						} else if job.Tracks > 1 {
-							<p class="muted">Liseur Transcribe uses { strconv.Itoa(job.Tracks) } tracks in Audiobookshelf order.</p>
+							<p class="muted">Liseur Narrate uses { strconv.Itoa(job.Tracks) } tracks in Audiobookshelf order.</p>
 						} else {
-							<p class="muted">Generate a transcript with Liseur Transcribe to sync your reading and listening positions.</p>
+							<p class="muted">Generate a transcript with Liseur Narrate to sync your reading and listening positions.</p>
 						}
 					</div>
 				</div>
@@ -196,7 +196,7 @@ templ transcriptForm(prefix, csrf, bookID, provider, generation string, passages
 				if provider == "local" {
 					<p class="muted">Timings apply to everyone with access to this audiobook.</p>
 				} else {
-					<p class="muted">Upload a Liseur Transcribe transcript to sync your reading and listening positions.</p>
+					<p class="muted">Upload a Liseur Narrate transcript to sync your reading and listening positions.</p>
 				}
 			</div>
 		</div>
@@ -224,9 +224,9 @@ templ regenerateTranscriptAction(prefix, csrf, bookID, provider, generation stri
 
 templ transcriptUpload(prefix, csrf, bookID, provider, generation string) {
 	<form class="upload audiobook-upload" method="post" enctype="multipart/form-data" action={ prefix + "books/" + bookID + "/transcript?provider=" + provider + "&generation=" + generation + "&csrf=" + csrf } data-transcript-upload={ provider }>
-		<input id={ "transcript-" + provider } type="file" aria-label="Transcript file" name="file" accept=".transcribe,.zst" aria-describedby={ "formats-" + provider } required/>
+		<input id={ "transcript-" + provider } type="file" aria-label="Transcript file" name="file" accept=".narrate,.zst" aria-describedby={ "formats-" + provider } required/>
 		<button class="btn primary" type="submit">@uiIcon("Upload") Upload transcript</button>
-		<span class="muted transcript-formats" id={ "formats-" + provider }>.transcribe or .zst · 128 MiB max</span>
+		<span class="muted transcript-formats" id={ "formats-" + provider }>.narrate or .zst · 128 MiB max</span>
 		<progress max="100" value="0" hidden data-upload-progress aria-label="Transcript upload"></progress>
 		<span class="uploadstatus" role="status"></span>
 	</form>

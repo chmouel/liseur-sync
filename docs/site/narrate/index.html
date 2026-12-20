@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Read along with your audiobook · LiseurSync</title>
-<meta name="description" content="Match an audiobook to your ebook with Liseur Transcribe. Follow the narrator in the web reader or pick up reading where you stopped listening.">
+<meta name="description" content="Match an audiobook to your ebook with Liseur Narrate. Follow the narrator in the web reader or pick up reading where you stopped listening.">
 <link rel="icon" href="../img/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../site.css">
 </head>
@@ -27,16 +27,17 @@
 <section class="hero">
   <div class="wrap">
     <div>
+      <img class="product-mark" src="../img/integrations/narrate.svg" width="64" height="64" alt="Liseur Narrate">
       <h1>Read along with your audiobook</h1>
       <p class="lede">Pause halfway through a chapter and pick up reading where you stopped listening.</p>
-      <p><a href="https://github.com/chmouel/liseur-transcribe">Liseur Transcribe</a> listens to the narrator and finds the same words in your ebook. It saves a transcript that pairs each matching passage with the time you hear it.</p>
+      <p><a href="https://github.com/chmouel/liseur-narrate">Liseur Narrate</a> listens to the narrator and finds the same words in your ebook. It saves a transcript that pairs each matching passage with the time you hear it.</p>
       <div class="actions">
         <a class="button" href="#start">Try it with a book</a>
         <a class="button ghost" href="../storyteller/">Compare with Storyteller</a>
       </div>
     </div>
     <figure class="browser">
-      <img src="../img/transcribe/reader.png" width="1020" height="984" alt="Four seconds into Pride and Prejudice, the web reader highlights the opening sentence in yellow.">
+      <img src="../img/narrate/reader.png" width="1020" height="984" alt="Four seconds into Pride and Prejudice, the web reader highlights the opening sentence in yellow.">
       <figcaption>With a local audiobook, the highlight follows the narrator as you listen in the web reader.</figcaption>
     </figure>
   </div>
@@ -52,7 +53,7 @@
       </div>
       <span class="resource-link" aria-hidden="true">↔</span>
       <div class="resource-card map-card">
-        <h3><code>.transcribe</code></h3>
+        <h3><code>.narrate</code></h3>
         <p>A map from a place in the book to a moment in the recording.</p>
       </div>
       <span class="resource-link" aria-hidden="true">↔</span>
@@ -104,7 +105,7 @@
       </ol>
     </div>
     <figure class="browser">
-      <img src="../img/transcribe/setup.png" loading="lazy" width="1200" height="868" alt="The Local audio tab showing Pride and Prejudice with a Generate transcript button.">
+      <img src="../img/narrate/setup.png" loading="lazy" width="1200" height="868" alt="The Local audio tab showing Pride and Prejudice with a Generate transcript button.">
     </figure>
   </div>
 </section>
@@ -114,17 +115,17 @@
     <div class="features">
       <article>
         <h3>On your usual server</h3>
-        <p>The standard setup starts Liseur Transcribe alongside LiseurSync. LiseurSync finds it automatically and uses it whenever you choose <b>Generate transcript</b>.</p>
+        <p>The standard setup starts Liseur Narrate alongside LiseurSync. LiseurSync finds it automatically and uses it whenever you choose <b>Generate transcript</b>.</p>
       </article>
       <article>
         <h3>On a faster computer</h3>
-        <p>Long books can take a while. To speed things up, run Liseur Transcribe on a more powerful computer on your home network. LiseurSync sends it the ebook and recording and saves the results in your library.</p>
+        <p>Long books can take a while. To speed things up, run Liseur Narrate on a more powerful computer on your home network. LiseurSync sends it the ebook and recording and saves the results in your library.</p>
       </article>
     </div>
     <details>
       <summary>How do I choose another computer?</summary>
-      <p>Once Liseur Transcribe is running on that computer, open <b>Settings → Administration → Transcription</b> in LiseurSync. Enter its address under <b>Server URL</b>, save and restart LiseurSync. Use a private network you trust.</p>
-      <p><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#transcription-server">Server setup instructions</a></p>
+      <p>Once Liseur Narrate is running on that computer, open <b>Settings → Administration → Narration</b> in LiseurSync. Enter its address under <b>Server URL</b>, save and restart LiseurSync. Use a private network you trust.</p>
+      <p><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#narration-server">Server setup instructions</a></p>
     </details>
   </div>
 </section>
@@ -133,25 +134,25 @@
     <div>
       <h2 id="deploy-title">Run it on its own computer</h2>
       <p>You only need Docker. Download the Compose file, start it, and tell LiseurSync where it is. The first book downloads a speech model of about 76&nbsp;MB, then everything runs on your own hardware.</p>
-      <p>If you installed LiseurSync with its installer, Transcribe is already running and you can skip this.</p>
+      <p>If you installed LiseurSync with its installer, Narrate is already running and you can skip this.</p>
       <div class="actions">
-        <a class="button" href="https://github.com/chmouel/liseur-transcribe#deploy-with-docker-compose">Deployment steps</a>
-        <a class="button ghost" href="https://github.com/chmouel/liseur-transcribe">Liseur Transcribe on GitHub</a>
+        <a class="button" href="https://github.com/chmouel/liseur-narrate#deploy-with-docker-compose">Deployment steps</a>
+        <a class="button ghost" href="https://github.com/chmouel/liseur-narrate">Liseur Narrate on GitHub</a>
       </div>
     </div>
     <div>
       <pre class="cmd"><span class="c"># on the faster computer</span>
-curl -fsSLO https://raw.githubusercontent.com/chmouel/liseur-transcribe/main/compose.yaml
-LISEUR_TRANSCRIBE_BIND=0.0.0.0 docker compose up -d
+curl -fsSLO https://raw.githubusercontent.com/chmouel/liseur-narrate/main/compose.yaml
+LISEUR_NARRATE_BIND=0.0.0.0 docker compose up -d
 
 <span class="c"># then in LiseurSync: Settings → Administration →</span>
-<span class="c"># Transcription → http://that-computer:8765</span></pre>
+<span class="c"># Narration → http://that-computer:8765</span></pre>
     </div>
   </div>
 </section>
 </main>
 <footer>
-  <div class="wrap"><p><a href="../#integrations">All integrations</a> · <a href="../storyteller/">Transcribe vs. Storyteller</a> · <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#audiobook-transcripts">Text-synced audiobooks</a> · <a href="https://github.com/chmouel/liseur-transcribe">Liseur Transcribe on GitHub</a></p></div>
+  <div class="wrap"><p><a href="../#integrations">All integrations</a> · <a href="../storyteller/">Narrate vs. Storyteller</a> · <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#audiobook-transcripts">Text-synced audiobooks</a> · <a href="https://github.com/chmouel/liseur-narrate">Liseur Narrate on GitHub</a></p></div>
 </footer>
 </body>
 </html>

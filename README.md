@@ -46,7 +46,7 @@ LiseurSync keeps books, reading positions, and reading statistics together acros
 - Play audiobooks stored beside EPUBs. The page follows the narration, with optional sentence highlighting.
 - Play M4Bs and [folders of MP3, OGG or Opus tracks](docs/deployment.md#local-audiobooks) alongside an EPUB.
 - Generate or upload [transcripts](docs/deployment.md#audiobook-transcripts) for local audiobooks and Audiobookshelf recordings. The library’s **Transcribed** filter shows books with saved transcripts across your folders.
-  See [why Liseur keeps them separate](https://chmouel.github.io/liseur-sync/transcribe/#why-separate).
+  See [why Liseur keeps them separate](https://chmouel.github.io/liseur-sync/narrate/#why-separate).
 - Sync reading and listening positions through transcribed passages with [Audiobookshelf](docs/deployment.md#following-an-audiobook-on-audiobookshelf).
 - Switch between EPUBs and [Spotify audiobooks](docs/deployment.md#resuming-an-ebook-from-spotify) with hourly sync and manual alignment.
 - Save vocabulary words and sync their reviews across devices.
@@ -77,7 +77,7 @@ For CrossPoint, the Devices page provides a pairing code for positions, an OPDS 
 
 ## Install
 
-You need Docker. The installer asks for your books folder, starts the server with audiobook transcription, and creates your account with those books already in the library.
+You need Docker. The installer asks for your books folder, starts the server with audiobook narration, and creates your account with those books already in the library.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/chmouel/liseur-sync/main/scripts/install.sh | bash

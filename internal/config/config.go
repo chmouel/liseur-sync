@@ -193,7 +193,7 @@ type Config struct {
 	// (ADR-0055). Disabled by default; independent of the mirror.
 	Audiobookshelf AudiobookshelfConfig `toml:"audiobookshelf"`
 
-	Transcribe TranscribeConfig `toml:"transcribe"`
+	Narrate NarrateConfig `toml:"narrate"`
 	// RetiredSpeechToText only absorbs a [speech_to_text] table a
 	// deployment still carries. Live speech-to-text was removed
 	// (ADR-0075) and nothing reads these values.
@@ -685,7 +685,7 @@ func Default() Config {
 	c.Audiobookshelf.Timeout = Duration(20 * time.Second)
 	c.Audiobookshelf.SessionOverlap = Duration(10 * time.Minute)
 	c.Audiobookshelf.ActiveDays = 30
-	c.Transcribe.Enabled = true
+	c.Narrate.Enabled = true
 	c.MCP.AccessTokenTTL = Duration(time.Hour)
 	c.MCP.RefreshTokenTTL = Duration(30 * 24 * time.Hour)
 	c.MCP.TextBytesPerCall = 16 << 10
@@ -732,11 +732,11 @@ func (c *Config) applyEnv() {
 
 	c.ApplyAudiobookshelfEnvironment()
 
-	setBool(&c.Transcribe.Enabled, "LISEUR_TRANSCRIBE_ENABLED")
-	setStr(&c.Transcribe.URL, "LISEUR_TRANSCRIBE_URL")
-	setStr(&c.Transcribe.Socket, "LISEUR_TRANSCRIBE_SOCKET")
-	if paths, ok := os.LookupEnv("LISEUR_TRANSCRIBE_AUDIOBOOKSHELF_PATHS"); ok {
-		c.Transcribe.SetMappings(paths)
+	setBool(&c.Narrate.Enabled, "LISEUR_NARRATE_ENABLED")
+	setStr(&c.Narrate.URL, "LISEUR_NARRATE_URL")
+	setStr(&c.Narrate.Socket, "LISEUR_NARRATE_SOCKET")
+	if paths, ok := os.LookupEnv("LISEUR_NARRATE_AUDIOBOOKSHELF_PATHS"); ok {
+		c.Narrate.SetMappings(paths)
 	}
 	c.ApplySpotifyEnvironment()
 }
@@ -939,7 +939,7 @@ func (c *Config) Validate() error {
 	if err := c.validateAudiobookshelf(); err != nil {
 		return err
 	}
-	if err := c.Transcribe.Validate(); err != nil {
+	if err := c.Narrate.Validate(); err != nil {
 		return err
 	}
 	return c.validateSpotify()

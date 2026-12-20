@@ -677,16 +677,16 @@ page. Changes take effect on restart
 
 ### 7.5 Audiobook transcripts
 
-Readers can upload a liseur-transcribe v1 file or start a job from the
+Readers can upload a liseur-narrate v1 file or start a job from the
 book page. Sync sends paths over a Unix socket only when its `/healthz`
 instance ID matches the HTTP server’s. Otherwise it streams the files.
 For a split local or Audiobookshelf recording, Sync sends an ordered list of
 playable tracks, either as paths or as individual multipart fields.
-Transcribe returns one timeline for the whole recording.
+Narrate returns one timeline for the whole recording.
 
-Over HTTP, Sync pairs with a Transcribe server on first contact: when
+Over HTTP, Sync pairs with a Narrate server on first contact: when
 `/healthz` reports `paired: false` it calls `POST /pair`, stores the
-returned token in `transcribe_pairings` keyed by base URL and sends it as
+returned token in `narrate_pairings` keyed by base URL and sends it as
 a Bearer token from then on. Socket requests need no token, and a server
 without `/pair` is used as before.
 

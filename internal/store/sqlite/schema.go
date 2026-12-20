@@ -1835,7 +1835,7 @@ var migrations = []string{
 	extendedMetadata,
 	"ALTER TABLE catalog_audiobooks ADD COLUMN tracks_json TEXT NOT NULL DEFAULT '[]';",
 	catalogAudioChanges,
-	store.TranscribePairingSchema,
+	store.NarratePairingSchema,
 }
 
 // migrationsThrough returns the migrations up to but not including the

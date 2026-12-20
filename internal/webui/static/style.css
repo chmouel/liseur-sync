@@ -3363,19 +3363,19 @@ details[open] > .audiobook-status-row { margin-bottom: 1rem; }
 	font-size: .8rem;
 }
 .audio-transcript progress { width: 100%; accent-color: var(--primary); }
-.transcription-progress {
+.narrate-progress {
 	display: grid;
 	grid-template-columns: 1fr auto;
 	gap: .25rem .75rem;
 	margin-top: 1rem;
 	font-variant-numeric: tabular-nums;
 }
-.transcription-progress strong { color: var(--primary); }
-.transcription-progress progress { grid-column: 1 / -1; }
+.narrate-progress strong { color: var(--primary); }
+.narrate-progress progress { grid-column: 1 / -1; }
 .transcript-row .uploadstatus:empty { display: none; }
 .transcript-actions { flex: 1 1 auto; justify-content: flex-end; align-items: end; min-width: 0; }
 .transcript-actions .audio-generation { margin: 0; min-width: 0; justify-content: flex-end; }
-.transcript-actions .transcription-job { flex: 1; }
+.transcript-actions .narrate-job { flex: 1; }
 .bookmenu .transcript-menu { width: min(25rem, 80vw); padding: 1rem; }
 .transcript-row .transcript-menu .audiobook-upload {
 	display: grid;

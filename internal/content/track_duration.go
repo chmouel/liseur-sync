@@ -137,7 +137,7 @@ func oggDuration(ctx context.Context, r *bufio.Reader) (float64, error) {
 			}
 			switch {
 			case bytes.HasPrefix(id, []byte("OpusHead")) && size >= 19:
-				// Transcribe uses ffprobe format.duration, which includes
+				// Narrate uses ffprobe format.duration, which includes
 				// pre-skip in the final granule position.
 				rate = 48000
 			case bytes.HasPrefix(id, []byte("\x01vorbis")):

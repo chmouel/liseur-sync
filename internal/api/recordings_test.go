@@ -65,7 +65,7 @@ func TestRecordingSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pub.Close()
-	transcript := fmt.Sprintf(`{"format":"liseur-transcribe","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":120000,"alignment":{"passages":1}}
+	transcript := fmt.Sprintf(`{"format":"liseur-narrate","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":120000,"alignment":{"passages":1}}
 {"start_ms":0,"end_ms":120000,"passages":[{"href":"OEBPS/ch1.xhtml","start_offset":4,"end_offset":7,"text":"Go.","start_ms":21000,"end_ms":22000,"match":1,"words":[[4,7,21000,21700]]}]}`, sha, ab.ContentSHA256)
 	read := func(data string) (audiomap.Mapping, error) {
 		return audiomap.ReadTranscript(ctx, strings.NewReader(data), pub, sha, ab.ContentSHA256, 120)

@@ -203,8 +203,8 @@ func TestARetiredSpeechToTextSectionStillLoads(t *testing.T) {
 	}
 	// Decoded only so the decoder does not call the table an unknown key;
 	// nothing reads it, and no live setting moved.
-	if cfg.Transcribe.Enabled != true || cfg.RetiredSpeechToText["model"] != "whisper-small" {
-		t.Fatalf("unexpected configuration: %+v %+v", cfg.Transcribe, cfg.RetiredSpeechToText)
+	if cfg.Narrate.Enabled != true || cfg.RetiredSpeechToText["model"] != "whisper-small" {
+		t.Fatalf("unexpected configuration: %+v %+v", cfg.Narrate, cfg.RetiredSpeechToText)
 	}
 }
 

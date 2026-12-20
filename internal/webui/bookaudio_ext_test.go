@@ -221,7 +221,7 @@ func TestBookTranscriptUpload(t *testing.T) {
 	}
 	csrf := csrfOnLibrary(t, f)
 	target := "local"
-	filename := "book.transcribe"
+	filename := "book.narrate"
 	var encoder *zstd.Encoder
 	upload := func(hash, quote string, omit ...string) string {
 		t.Helper()
@@ -231,7 +231,7 @@ func TestBookTranscriptUpload(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		data := fmt.Sprintf(`{"format":"liseur-transcribe","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":60000,"alignment":{"passages":1}}
+		data := fmt.Sprintf(`{"format":"liseur-narrate","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":60000,"alignment":{"passages":1}}
 {"start_ms":0,"end_ms":60000,"passages":[{"href":"OEBPS/pagetitre.xhtml","start_offset":0,"end_offset":12,"text":%q,"start_ms":10000,"end_ms":20000,"match":1}]}
 `, link.EditionSHA, hash, quote)
 		for _, field := range omit {
@@ -295,10 +295,10 @@ func TestBookTranscriptUpload(t *testing.T) {
 		t.Fatal("missing player or transcript form")
 	}
 
-	if !strings.Contains(page, `accept=".transcribe,.zst"`) {
+	if !strings.Contains(page, `accept=".narrate,.zst"`) {
 		t.Fatal("compressed transcripts missing from file picker")
 	}
-	filename = "book.transcribe.zst"
+	filename = "book.narrate.zst"
 	if loc := upload(link.AudiobookSHA, "A title page"); !strings.Contains(loc, "problem=") {
 		t.Fatal("accepted uncompressed data as zstd", loc)
 	}

@@ -8,7 +8,7 @@ takes precedence. Calibre and file uploads keep their single-file rules.
 
 The catalog stores the ordered file snapshots in a private `tracks_json`
 column. Existing M4Bs get an empty list. The recording digest is SHA-256
-of the ordered, binary SHA-256 file digests, the same identity Transcribe
+of the ordered, binary SHA-256 file digests, the same identity Narrate
 uses. File timestamps stay outside the alignment key so touching a file
 without changing its bytes preserves its transcript.
 

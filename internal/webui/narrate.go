@@ -21,11 +21,11 @@ import (
 
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/content"
+	"github.com/chmouel/liseur-sync/internal/narrate"
 	"github.com/chmouel/liseur-sync/internal/store"
-	"github.com/chmouel/liseur-sync/internal/transcribe"
 )
 
-type transcriptionJobs struct {
+type narrateJobs struct {
 	ctx       context.Context
 	dir       string
 	mu        sync.Mutex
@@ -64,11 +64,11 @@ func (t transcriptTarget) revision() string {
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
-func (s *Server) StartTranscription(ctx context.Context, cache string) error {
-	if !s.Cfg.Transcribe.Enabled {
+func (s *Server) StartNarrate(ctx context.Context, cache string) error {
+	if !s.Cfg.Narrate.Enabled {
 		return nil
 	}
-	jobs := &transcriptionJobs{ctx: ctx, dir: filepath.Join(cache, "transcribe"), views: make(map[string]generationView)}
+	jobs := &narrateJobs{ctx: ctx, dir: filepath.Join(cache, "narrate"), views: make(map[string]generationView)}
 	if err := os.MkdirAll(jobs.dir, 0700); err != nil {
 		return err
 	}
@@ -88,12 +88,12 @@ func (s *Server) StartTranscription(ctx context.Context, cache string) error {
 		path := filepath.Join(jobs.dir, entry.Name())
 		raw, err := os.ReadFile(path)
 		var p pendingTranscript
-		if err != nil || json.Unmarshal(raw, &p) != nil || filepath.Base(path) != p.ID+".json" || !s.transcribeEndpoint(p.URL) {
-			slog.Warn("skipping invalid or reconfigured transcription job")
+		if err != nil || json.Unmarshal(raw, &p) != nil || filepath.Base(path) != p.ID+".json" || !s.narrateEndpoint(p.URL) {
+			slog.Warn("skipping invalid or reconfigured narration job")
 			continue
 		}
 		if !p.Cleanup {
-			jobs.update(p, generationView{Running: true, Message: "Checking transcription…"})
+			jobs.update(p, generationView{Running: true, Message: "Checking narration…"})
 		}
 		go s.pollTranscript(p)
 	}
@@ -101,7 +101,7 @@ func (s *Server) StartTranscription(ctx context.Context, cache string) error {
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
 		for {
-			_, err := transcribe.Discover(ctx, s.Cfg.Transcribe, s.St)
+			_, err := narrate.Discover(ctx, s.Cfg.Narrate, s.St)
 			jobs.mu.Lock()
 			jobs.available = err == nil
 			jobs.mu.Unlock()
@@ -115,20 +115,20 @@ func (s *Server) StartTranscription(ctx context.Context, cache string) error {
 	return nil
 }
 
-// transcribeServer addresses a known job's server with its saved pairing token.
-func (s *Server) transcribeServer(ctx context.Context, base string) transcribe.Server {
-	server := transcribe.Server{URL: base}
+// narrateServer addresses a known job's server with its saved pairing token.
+func (s *Server) narrateServer(ctx context.Context, base string) narrate.Server {
+	server := narrate.Server{URL: base}
 	if s.St != nil {
-		server.Token, _ = s.St.TranscribeToken(ctx, base)
+		server.Token, _ = s.St.NarrateToken(ctx, base)
 	}
 	return server
 }
 
-func (s *Server) transcribeEndpoint(base string) bool {
-	return slices.Contains(s.Cfg.Transcribe.Endpoints(), base)
+func (s *Server) narrateEndpoint(base string) bool {
+	return slices.Contains(s.Cfg.Narrate.Endpoints(), base)
 }
 
-func (jobs *transcriptionJobs) save(p pendingTranscript) error {
+func (jobs *narrateJobs) save(p pendingTranscript) error {
 	path := filepath.Join(jobs.dir, p.ID+".json")
 	data, err := json.Marshal(p)
 	if err != nil {
@@ -140,7 +140,7 @@ func (jobs *transcriptionJobs) save(p pendingTranscript) error {
 	return os.Rename(path+".tmp", path)
 }
 
-func (jobs *transcriptionJobs) update(p pendingTranscript, v generationView) {
+func (jobs *narrateJobs) update(p pendingTranscript, v generationView) {
 	jobs.mu.Lock()
 	defer jobs.mu.Unlock()
 	v.job = p
@@ -187,7 +187,7 @@ func (s *Server) controlTranscript(ctx context.Context, target pendingTranscript
 		p.Cancel = true
 		err := jobs.save(p)
 		if err == nil {
-			jobs.views[p.key()] = generationView{job: p, Running: true, Message: "Cancelling transcription…"}
+			jobs.views[p.key()] = generationView{job: p, Running: true, Message: "Cancelling narration…"}
 		}
 		jobs.mu.Unlock()
 		return err
@@ -196,7 +196,7 @@ func (s *Server) controlTranscript(ctx context.Context, target pendingTranscript
 	switch {
 	case action == "pause" && (v.State == "running" || v.State == "queued"),
 		action == "resume" && (v.State == "paused" || v.State == "failed"):
-		return s.transcribeServer(ctx, p.URL).Control(ctx, p.ID, action)
+		return s.narrateServer(ctx, p.URL).Control(ctx, p.ID, action)
 	default:
 		return store.ErrConflict
 	}
@@ -218,9 +218,9 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request, a store.
 	if action := r.FormValue("action"); action != "" {
 		if err := s.controlTranscript(r.Context(), p, r.FormValue("job"), action); err != nil {
 			if errors.Is(err, store.ErrConflict) {
-				s.uploadDone(w, r, back, "", "The transcription has changed. Check its current status.")
+				s.uploadDone(w, r, back, "", "The narration has changed. Check its current status.")
 			} else {
-				s.uploadDone(w, r, back, "", "Could not update transcription. Try again.")
+				s.uploadDone(w, r, back, "", "Could not update narration. Try again.")
 			}
 			return
 		}
@@ -230,18 +230,18 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request, a store.
 	source, path := r.FormValue("source"), r.FormValue("path")
 	if mapping := r.FormValue("mapping"); p.Provider == "audiobookshelf" && source == "file" && mapping != "" {
 		i, err := strconv.Atoi(mapping)
-		if err != nil || i < 0 || i >= len(s.Cfg.Transcribe.Paths) || (path != "." && !content.SafeRelativePath(path)) {
+		if err != nil || i < 0 || i >= len(s.Cfg.Narrate.Paths) || (path != "." && !content.SafeRelativePath(path)) {
 			http.Error(w, "Invalid recording path", http.StatusBadRequest)
 			return
 		}
-		path = filepath.Join(s.Cfg.Transcribe.Paths[i].To, path)
+		path = filepath.Join(s.Cfg.Narrate.Paths[i].To, path)
 	} else {
 		path = strings.TrimSpace(path)
 	}
 	jobs := s.jobs
 	jobs.mu.Lock()
 	if !jobs.views[p.key()].Running {
-		jobs.views[p.key()] = generationView{job: p, Running: true, Message: "Preparing transcription…"}
+		jobs.views[p.key()] = generationView{job: p, Running: true, Message: "Preparing narration…"}
 		go s.submitTranscript(p, t, source, path)
 	}
 	jobs.mu.Unlock()
@@ -274,16 +274,16 @@ func (s *Server) handleGenerationStatus(w http.ResponseWriter, r *http.Request, 
 	_ = generationStatus(bookPagePrefix(id), csrfFor(a), id, provider, view).Render(r.Context(), w)
 }
 
-func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path string) ([]transcribe.Track, error) {
+func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path string) ([]narrate.Track, error) {
 	if t.remote == nil {
 		files, err := content.RecordingFiles(t.audio)
 		if err != nil {
 			return nil, errors.New("invalid local recording")
 		}
 		storage := content.NewFiles(s.St)
-		tracks := make([]transcribe.Track, 0, len(files))
+		tracks := make([]narrate.Track, 0, len(files))
 		for _, file := range files {
-			track := transcribe.Track{
+			track := narrate.Track{
 				Ext: strings.ToLower(filepath.Ext(file.RelativePath)),
 				Open: func(ctx context.Context) (io.ReadCloser, error) {
 					f, _, err := storage.OpenAudiobook(ctx, file)
@@ -328,16 +328,16 @@ func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path
 			paths = []string{filepath.Base(path)}
 			path = filepath.Dir(path)
 		}
-		folder, subdir = s.Cfg.Transcribe.ResolveAudio(path, true)
+		folder, subdir = s.Cfg.Narrate.ResolveAudio(path, true)
 		if folder == "" && t.admin {
 			folder = path
 		}
 	}
 	client := audiobookshelf.NewClient(s.Cfg.Audiobookshelf)
-	var tracks []transcribe.Track
+	var tracks []narrate.Track
 	for i, file := range files {
 		name := file.Metadata.Path
-		track := transcribe.Track{Ext: strings.ToLower(filepath.Ext(name)), Open: func(ctx context.Context) (io.ReadCloser, error) {
+		track := narrate.Track{Ext: strings.ToLower(filepath.Ext(name)), Open: func(ctx context.Context) (io.ReadCloser, error) {
 			return client.StreamAudio(ctx, t.item.ID, file.Ino)
 		}}
 		if source != "stream" {
@@ -345,7 +345,7 @@ func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path
 			if manual {
 				root, rel = folder, filepath.Join(subdir, paths[i])
 			} else {
-				root, rel = s.Cfg.Transcribe.ResolveAudio(name, false)
+				root, rel = s.Cfg.Narrate.ResolveAudio(name, false)
 			}
 			local, ok := localTrack(root, rel, file.Metadata.Size)
 			if ok {
@@ -359,18 +359,18 @@ func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path
 	return tracks, nil
 }
 
-func localTrack(root, rel string, size int64) (transcribe.Track, bool) {
+func localTrack(root, rel string, size int64) (narrate.Track, bool) {
 	if root == "" {
-		return transcribe.Track{}, false
+		return narrate.Track{}, false
 	}
 	// Check the path before offering it to the shared socket. Reopen only
 	// when uploading, so the number of open files stays bounded.
 	f, err := content.OpenMappedAudio(root, rel, size)
 	if err != nil {
-		return transcribe.Track{}, false
+		return narrate.Track{}, false
 	}
 	f.Close()
-	return transcribe.Track{
+	return narrate.Track{
 		Path: filepath.Join(root, rel),
 		Ext:  strings.ToLower(filepath.Ext(rel)),
 		Open: func(context.Context) (io.ReadCloser, error) {
@@ -388,7 +388,7 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 	submit := func() (string, string, error) {
 		ctx, cancel := context.WithTimeout(jobs.ctx, 6*time.Hour)
 		defer cancel()
-		server, err := transcribe.Discover(ctx, s.Cfg.Transcribe, s.St)
+		server, err := narrate.Discover(ctx, s.Cfg.Narrate, s.St)
 		if err != nil {
 			return "", "", err
 		}
@@ -402,7 +402,7 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 			return "", "", err
 		}
 		jobs.update(p, generationView{Running: true, Message: "Sending files…"})
-		var job transcribe.Job
+		var job narrate.Job
 		if tracks[0].Ext == ".m4b" {
 			audio, openErr := tracks[0].Open(ctx)
 			if openErr != nil {
@@ -422,34 +422,34 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 		return
 	}
 	if err := jobs.save(p); err != nil {
-		slog.Warn("could not persist transcription job", "error", err)
+		slog.Warn("could not persist narration job", "error", err)
 	}
 	s.pollTranscript(p)
 }
 
-func describeJob(j transcribe.Job) generationView {
+func describeJob(j narrate.Job) generationView {
 	v := generationView{Running: true, State: j.State}
 	if j.ExpiresAt > 0 && (j.State == "paused" || j.State == "failed") {
 		v.Deadline = time.Unix(int64(j.ExpiresAt), 0).UTC().Format("2 Jan, 15:04 UTC")
 	}
 	switch {
 	case j.State == "failed":
-		v.Message = "Transcription failed"
+		v.Message = "Narration failed"
 	case j.State == "done":
 		return generationView{Running: true, Message: "Importing transcript…"}
 	case j.State == "mismatch":
 		return generationView{Message: "The recording does not match the book."}
 	case j.State == "queued":
-		v.Message = "Transcription queued"
+		v.Message = "Narration queued"
 		if j.Position > 0 {
 			v.Message += fmt.Sprintf(" · position %d", j.Position)
 		}
 	case j.State == "paused":
-		v.Message = "Transcription paused"
+		v.Message = "Narration paused"
 	case j.State == "pausing":
-		v.Message = "Pausing transcription…"
+		v.Message = "Pausing narration…"
 	case j.WaitReason != "":
-		v.Message = "Transcription waiting · " + j.WaitReason
+		v.Message = "Narration waiting · " + j.WaitReason
 	case j.Stage == "checking":
 		v.Message = "Checking recording…"
 	case j.Stage == "aligning":
@@ -461,7 +461,7 @@ func describeJob(j transcribe.Job) generationView {
 			v.Message += " · " + readingDuration(time.Duration(*j.ETA)*time.Second) + " remaining"
 		}
 	default:
-		v.Message = "Preparing transcription…"
+		v.Message = "Preparing narration…"
 	}
 	if j.Progress != nil && (j.Stage == "transcribing" || *j.Progress > 0) {
 		v.Percent = fmt.Sprint(*j.Progress)
@@ -475,23 +475,23 @@ func (s *Server) pollTranscript(p pendingTranscript) {
 	for jobs.ctx.Err() == nil {
 		ctx, cancel := context.WithTimeout(jobs.ctx, 5*time.Minute)
 		// Reload each round: the token may arrive or change after pairing.
-		server := s.transcribeServer(ctx, p.URL)
+		server := s.narrateServer(ctx, p.URL)
 		var err error
 		if p.Cleanup {
 			err = server.Delete(ctx, p.ID)
-			if err == nil || errors.Is(err, transcribe.ErrGone) {
+			if err == nil || errors.Is(err, narrate.ErrGone) {
 				cancel()
 				_ = os.Remove(filepath.Join(jobs.dir, p.ID+".json"))
 				return
 			}
 		} else {
-			var job transcribe.Job
+			var job narrate.Job
 			job, err = server.Status(ctx, p.ID)
 			v := describeJob(job)
-			if errors.Is(err, transcribe.ErrGone) {
-				v = generationView{Message: "Transcription expired. Generate a new transcript."}
+			if errors.Is(err, narrate.ErrGone) {
+				v = generationView{Message: "Narration expired. Generate a new transcript."}
 			} else if err != nil {
-				v = generationView{Running: true, Message: "Waiting for transcription server…"}
+				v = generationView{Running: true, Message: "Waiting for narration server…"}
 			}
 
 			// Claim a completed result before importing it. A cancellation
@@ -499,7 +499,7 @@ func (s *Server) pollTranscript(p pendingTranscript) {
 			jobs.mu.Lock()
 			p.Cancel = p.Cancel || jobs.views[p.key()].job.Cancel
 			if p.Cancel {
-				v = generationView{Running: true, Message: "Cancelling transcription…"}
+				v = generationView{Running: true, Message: "Cancelling narration…"}
 			}
 			v.job = p
 			jobs.views[p.key()] = v
@@ -509,8 +509,8 @@ func (s *Server) pollTranscript(p pendingTranscript) {
 			switch {
 			case p.Cancel && (job.State == "running" || job.State == "queued"):
 				err = server.Control(ctx, p.ID, "pause")
-			case p.Cancel && (errors.Is(err, transcribe.ErrGone) || (err == nil && job.State != "pausing")):
-				msg = "Transcription cancelled."
+			case p.Cancel && (errors.Is(err, narrate.ErrGone) || (err == nil && job.State != "pausing")):
+				msg = "Narration cancelled."
 			case !v.Running:
 				msg = v.Message
 			case !p.Cancel && job.State == "done":
@@ -525,7 +525,7 @@ func (s *Server) pollTranscript(p pendingTranscript) {
 				}
 				p.Cleanup = true
 				if err := jobs.save(p); err != nil {
-					slog.Warn("could not record transcription cleanup", "error", err)
+					slog.Warn("could not record narration cleanup", "error", err)
 				}
 				cancel()
 				continue
@@ -545,7 +545,7 @@ func (s *Server) pollTranscript(p pendingTranscript) {
 	}
 }
 
-func (s *Server) collectTranscript(ctx context.Context, p pendingTranscript, server transcribe.Server) (string, error) {
+func (s *Server) collectTranscript(ctx context.Context, p pendingTranscript, server narrate.Server) (string, error) {
 	u, err := s.St.UserByID(ctx, p.User)
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
 		return "", err

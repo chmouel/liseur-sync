@@ -1,5 +1,5 @@
-// Package transcribe submits full-book jobs to liseur-transcribe.
-package transcribe
+// Package narrate submits full-book jobs to liseur-narrate.
+package narrate
 
 import (
 	"bytes"
@@ -44,8 +44,8 @@ type Server struct {
 
 // Tokens keeps the pairing token each server handed out, by base URL.
 type Tokens interface {
-	TranscribeToken(ctx context.Context, url string) (string, error)
-	PutTranscribeToken(ctx context.Context, url, token string) error
+	NarrateToken(ctx context.Context, url string) (string, error)
+	PutNarrateToken(ctx context.Context, url, token string) error
 }
 
 type Job struct {
@@ -60,9 +60,9 @@ type Job struct {
 }
 
 var validID = regexp.MustCompile("^[0-9a-f]{32}$")
-var ErrGone = errors.New("transcription job expired")
-var ErrUnavailable = errors.New("liseur-transcribe unavailable")
-var ErrPairedElsewhere = errors.New("liseur-transcribe is paired with another client: delete its pairing-token file and restart it")
+var ErrGone = errors.New("narration job expired")
+var ErrUnavailable = errors.New("liseur-narrate unavailable")
+var ErrPairedElsewhere = errors.New("liseur-narrate is paired with another client: delete its pairing-token file and restart it")
 
 // pairMu stops two discoveries in this process from racing for one token.
 var pairMu sync.Mutex
@@ -94,12 +94,12 @@ func health(ctx context.Context, base, socket string) (Health, bool) {
 	defer resp.Body.Close()
 	var h Health
 	err = json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&h)
-	return h, err == nil && resp.StatusCode == 200 && h.Service == "liseur-transcribe" && h.Status == "ok" && h.Instance != "" && h.Version == 1 && slices.Contains(h.Transfers, "upload")
+	return h, err == nil && resp.StatusCode == 200 && h.Service == "liseur-narrate" && h.Status == "ok" && h.Instance != "" && h.Version == 1 && slices.Contains(h.Transfers, "upload")
 }
 
 // Discover returns the first healthy server, pairing with it on first
 // contact. With nil tokens, pairing is skipped.
-func Discover(ctx context.Context, c config.TranscribeConfig, tokens Tokens) (Server, error) {
+func Discover(ctx context.Context, c config.NarrateConfig, tokens Tokens) (Server, error) {
 	failure := ErrUnavailable
 	for _, base := range c.Endpoints() {
 		h, ok := health(ctx, base, "")
@@ -125,7 +125,7 @@ func Discover(ctx context.Context, c config.TranscribeConfig, tokens Tokens) (Se
 				}
 				dir = filepath.Join(home, ".local/share")
 			}
-			socket = filepath.Join(dir, "liseur-transcribe.sock")
+			socket = filepath.Join(dir, "liseur-narrate.sock")
 		}
 		if local, ok := health(ctx, "http://localhost", socket); ok && local.Instance == h.Instance && slices.Contains(local.Transfers, "local") {
 			s.Socket = socket
@@ -152,15 +152,15 @@ func pair(ctx context.Context, base string, paired bool, tokens Tokens) (string,
 			// even if the caller has gone away.
 			saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
-			if err := tokens.PutTranscribeToken(saveCtx, base, token); err != nil {
+			if err := tokens.PutNarrateToken(saveCtx, base, token); err != nil {
 				return "", err
 			}
 			return token, nil
 		case code != http.StatusConflict:
-			return "", fmt.Errorf("pairing with liseur-transcribe failed (HTTP %d)", code)
+			return "", fmt.Errorf("pairing with liseur-narrate failed (HTTP %d)", code)
 		}
 	}
-	token, err := tokens.TranscribeToken(ctx, base)
+	token, err := tokens.NarrateToken(ctx, base)
 	if errors.Is(err, store.ErrNotFound) {
 		return "", ErrPairedElsewhere
 	}
@@ -190,7 +190,7 @@ func requestToken(ctx context.Context, base string) (string, int, error) {
 	}
 	var out struct{ Token string }
 	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out) != nil || out.Token == "" {
-		return "", 0, errors.New("liseur-transcribe sent an invalid pairing token")
+		return "", 0, errors.New("liseur-narrate sent an invalid pairing token")
 	}
 	return out.Token, http.StatusOK, nil
 }
@@ -280,7 +280,7 @@ func (s Server) submit(ctx context.Context, socket, url string, body io.Reader, 
 	}
 	var j Job
 	if resp.StatusCode != 202 || json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&j) != nil || !validID.MatchString(j.ID) {
-		return Job{}, resp.StatusCode, fmt.Errorf("transcription submission failed (HTTP %d)", resp.StatusCode)
+		return Job{}, resp.StatusCode, fmt.Errorf("narration submission failed (HTTP %d)", resp.StatusCode)
 	}
 	return j, 202, nil
 }
@@ -327,7 +327,7 @@ func (s Server) Status(ctx context.Context, id string) (Job, error) {
 
 func (s Server) Control(ctx context.Context, id, action string) error {
 	if action != "pause" && action != "resume" {
-		return errors.New("invalid transcription action")
+		return errors.New("invalid narration action")
 	}
 	body, err := s.request(ctx, http.MethodPost, id, "/"+action)
 	if err != nil {
@@ -360,7 +360,7 @@ type Track struct {
 
 func (s Server) SubmitTracks(ctx context.Context, book *os.File, tracks []Track) (Job, error) {
 	if !slices.Contains(s.Health.Transfers, "tracks") {
-		return Job{}, errors.New("update Liseur Transcribe to generate transcripts from audio tracks")
+		return Job{}, errors.New("update Liseur Narrate to generate transcripts from audio tracks")
 	}
 	if len(tracks) == 0 || len(tracks) > MaxTracks {
 		return Job{}, errors.New("expected between 1 and 1000 audio tracks")

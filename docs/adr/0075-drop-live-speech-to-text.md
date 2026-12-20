@@ -23,7 +23,7 @@ credential and sends slices of somebody's audiobook to a third party,
 for a result the reader then has to be told not to trust
 ("Using estimated position").
 
-Meanwhile liseur-transcribe aligns a whole recording against the whole
+Meanwhile liseur-narrate aligns a whole recording against the whole
 book, offline, once, and the reader keeps verified passage timings. The
 two features answer the same question; the one with the transcript
 answers it better and needs nothing at the edge.
@@ -46,7 +46,7 @@ answers it better and needs nothing at the edge.
   table, and leaves the operator's table where it is. An
   `[audiobookshelf]` save writes its retired keys back.
 - **Nothing replaces it in the server.** Text-synced audio means a
-  transcript: `[transcribe]` and `liseur-transcribe`.
+  transcript: `[narrate]` and `liseur-narrate`.
 
 ## Consequences
 

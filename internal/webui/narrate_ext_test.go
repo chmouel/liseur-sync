@@ -143,7 +143,7 @@ func TestGenerateTranscript(t *testing.T) {
 				case "POST /pair":
 					http.NotFound(w, r) // a server that predates pairing
 				case "GET /healthz":
-					fmt.Fprint(w, `{"service":"liseur-transcribe","api_version":1,"status":"ok","instance_id":"test","transfers":["upload","tracks"]}`)
+					fmt.Fprint(w, `{"service":"liseur-narrate","api_version":1,"status":"ok","instance_id":"test","transfers":["upload","tracks"]}`)
 				case "POST /jobs":
 					if tracks {
 						if err := r.ParseMultipartForm(1 << 20); err != nil {
@@ -198,7 +198,7 @@ func TestGenerateTranscript(t *testing.T) {
 					}
 					fmt.Fprintf(w, `{"id":%q,"state":"done"}`, jobID)
 				case "GET /jobs/" + jobID + "/result":
-					fmt.Fprintf(w, `{"format":"liseur-transcribe","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":60000,"chapters":[{"start_ms":0},{"start_ms":30000}],"alignment":{"passages":1}}
+					fmt.Fprintf(w, `{"format":"liseur-narrate","version":1,"epub_sha256":%q,"audio_sha256":%q,"duration_ms":60000,"chapters":[{"start_ms":0},{"start_ms":30000}],"alignment":{"passages":1}}
 {"start_ms":0,"end_ms":60000,"passages":[{"href":"OEBPS/pagetitre.xhtml","start_offset":0,"end_offset":12,"text":"A title page","words":[[2,7,11000,13000]],"start_ms":10000,"end_ms":20000,"match":1}]}
 `, link.EditionSHA, link.AudiobookSHA)
 				case "DELETE /jobs/" + jobID:
@@ -212,11 +212,11 @@ func TestGenerateTranscript(t *testing.T) {
 				}
 			}))
 			defer peer.Close()
-			f.ui.Cfg.Transcribe = config.TranscribeConfig{Enabled: true, URL: peer.URL, Paths: []config.AudioPath{{From: "/abs", To: folder.RootPath}}}
+			f.ui.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL, Paths: []config.AudioPath{{From: "/abs", To: folder.RootPath}}}
 			jobCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			cache := t.TempDir()
-			if err := f.ui.StartTranscription(jobCtx, cache); err != nil {
+			if err := f.ui.StartNarrate(jobCtx, cache); err != nil {
 				t.Fatal(err)
 			}
 			if source == "folder" || source == "auto-tracks" {

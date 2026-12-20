@@ -44,6 +44,7 @@ h1 { text-wrap: balance; font: 600 clamp(2.4rem, 5.4vw, 4.1rem)/1.04 var(--serif
 .button:hover { background: var(--accent); }
 .button svg { width: 1.15em; height: 1.15em; margin: -2px 8px 0 -2px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .hero-note { margin: 18px 0 0; font-size: 0.95rem; color: var(--ink-soft); }
+.product-mark { display: block; margin-bottom: 16px; border-radius: 14px; }
 
 /* e-reader frame */
 .device { margin: 0; justify-self: center; width: min(100%, 360px); }

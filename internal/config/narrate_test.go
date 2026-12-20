@@ -8,18 +8,18 @@ import (
 	"testing"
 )
 
-func TestTranscribeSettings(t *testing.T) {
+func TestNarrateSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sync.toml")
 	const rest = "[content]\ncache_dir = 'covers'\n"
 	if err := os.WriteFile(path, []byte(rest), 0600); err != nil {
 		t.Fatal(err)
 	}
-	c := TranscribeConfig{Enabled: true, URL: "http://localhost:8765", Paths: []AudioPath{{From: "/media", To: "/mnt/books"}}}
+	c := NarrateConfig{Enabled: true, URL: "http://localhost:8765", Paths: []AudioPath{{From: "/media", To: "/mnt/books"}}}
 	for range 2 {
-		if err := SaveTranscribe(path, c); err != nil {
+		if err := SaveNarrate(path, c); err != nil {
 			t.Fatal(err)
 		}
-		got, err := ReadTranscribe(path)
+		got, err := ReadNarrate(path)
 		if err != nil || !reflect.DeepEqual(got, c) {
 			t.Fatal(got, err)
 		}
@@ -37,12 +37,12 @@ func TestTranscribeSettings(t *testing.T) {
 	}
 }
 
-// TestATranscribeSaveAcceptsAnyRetiredSpeechToTextKey: an opaque retired
-// table is no business of a transcription save, whatever keys it holds
+// TestANarrateSaveAcceptsAnyRetiredSpeechToTextKey: an opaque retired
+// table is no business of a narration save, whatever keys it holds
 // (ADR-0075).
-func TestATranscribeSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
+func TestANarrateSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
 	path := writeMirrorConfig(t, "[speech_to_text]\ntimeout = \"30s\"\nlanes = 4\n\n[content]\ncache_dir = \"covers\"\n")
-	if err := SaveTranscribe(path, TranscribeConfig{Enabled: true, URL: "http://localhost:8765"}); err != nil {
+	if err := SaveNarrate(path, NarrateConfig{Enabled: true, URL: "http://localhost:8765"}); err != nil {
 		t.Fatalf("the save was refused: %v", err)
 	}
 	for _, kept := range []string{"[speech_to_text]", `timeout = "30s"`, "lanes = 4"} {
@@ -52,9 +52,9 @@ func TestATranscribeSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
 	}
 }
 
-func TestTranscribeRejectsInvalidFallback(t *testing.T) {
+func TestNarrateRejectsInvalidFallback(t *testing.T) {
 	for _, raw := range []string{"http://first,", "http://first, ,http://last", "http://first, ftp://second", "http://first, https://user@second"} {
-		if (TranscribeConfig{URL: raw}).Validate() == nil {
+		if (NarrateConfig{URL: raw}).Validate() == nil {
 			t.Errorf("accepted %q", raw)
 		}
 	}

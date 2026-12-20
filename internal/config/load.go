@@ -78,7 +78,7 @@ func warnRetiredSpeechToText(meta toml.MetaData) {
 	}
 	sort.Strings(ignored)
 	slog.Warn("live speech-to-text was removed; these settings are ignored. "+
-		"Generate a transcript with liseur-transcribe for text-synced audio",
+		"Generate a transcript with liseur-narrate for text-synced audio",
 		"ignored", strings.Join(ignored, ", "))
 }
 

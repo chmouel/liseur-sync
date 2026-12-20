@@ -30,7 +30,7 @@ recover a server-wide furthest position after reinstalling.
 `scripts/install.sh` sets up Docker Compose (SQLite or bundled
 PostgreSQL) in `~/.local/share/liseur-sync`. It asks for a books folder,
 how the server will be reached, and whether to run the bundled
-transcriber, then starts everything, waits for `/healthz`, creates the
+narration server, then starts everything, waits for `/healthz`, creates the
 first account as an administrator, and adds the books folder to that
 account's library.
 
@@ -42,21 +42,21 @@ Its choices go in `compose.override.yaml` next to `compose.yaml`, which
 Compose merges on every command run from that directory:
 
 - The books folder is mounted at the same path in the app and the
-  transcriber, read-only unless you allowed uploads, and becomes
+  narration server, read-only unless you allowed uploads, and becomes
   `LISEUR_FOLDER_ROOTS`. Allowing uploads only makes the mount writable:
   tick **Accepts uploads** on the folder in the admin settings as well.
 - **Local access** publishes the port on all interfaces and sets
   `LISEUR_INSECURE_HTTP=true`, so logging in over `http://` works on a
   home network. **Proxy access** publishes on `127.0.0.1` only and
   trusts `X-Forwarded-Proto` from the Compose subnet; see [TLS](#tls).
-- Declining transcription moves `liseur-transcribe` into a profile that
+- Declining narration moves `liseur-narrate` into a profile that
   is never started.
 
 Re-running is safe: it keeps `.env`, the existing `compose.yaml` unless
 you ask for a fresh one, and the books folder from the last run.
 
 Non-interactive: `--yes --db=sqlite|postgres --port=N --books=PATH
---access=local|proxy --no-transcribe --install-dir=PATH`. In that mode
+--access=local|proxy --no-narrate --install-dir=PATH`. In that mode
 no account is created; sign up at `/ui/` and add the folder there.
 `LISEUR_VERSION` picks the image tag (default `latest`), `LISEUR_REF`
 the git ref `compose.yaml` comes from (default `main`), and
@@ -924,7 +924,7 @@ inferred from that pattern are used only for suggestions. Select **Find
 ebook** to search by title or author, including for translated editions.
 **Needs transcript** lists recordings waiting for a transcript. Open the
 book’s **Audiobookshelf** tab and generate a transcript with Liseur
-Transcribe or upload an existing one. Sync follows the passages that
+Narrate or upload an existing one. Sync follows the passages that
 match the EPUB. Gaps in the transcript do not move your position.
 
 **Upgrading from chapter or percentage sync:** Existing links and reading
@@ -1013,19 +1013,19 @@ in the reader with position sync.
 
 On the book page, pair a local audiobook or link an Audiobookshelf recording.
 Choose **Generate transcript** to align the EPUB with the recording.
-Transcribe accepts a single M4B or up to 1,000 MP3, OGG or Opus tracks.
+Narrate accepts a single M4B or up to 1,000 MP3, OGG or Opus tracks.
 Local tracks follow filename order. For Audiobookshelf, Sync skips
-excluded tracks and follows the server's playback order. Split recordings need a Transcribe server that lists
+excluded tracks and follows the server's playback order. Split recordings need a Narrate server that lists
 `tracks` in its `/healthz` response.
 You can close the page while it runs. Return to the book to pause, resume
 or cancel the job. If it fails, choose **Retry** before the deadline shown
-to continue from the last saved point. Transcribe keeps failed jobs for 24
+to continue from the last saved point. Narrate keeps failed jobs for 24
 hours and paused jobs until you resume or cancel them. Cancelling discards the
 job and leaves the originals intact.
 
 To use an existing transcript, open **⋯** next to **Generate transcript**.
 The upload form appears directly when generation is unavailable.
-Choose **Upload transcript** to send a `.transcribe` file or its
+Choose **Upload transcript** to send a `.narrate` file or its
 Zstandard-compressed `.zst` version. The 128 MiB limit applies before
 and after decompression.
 
@@ -1035,16 +1035,16 @@ Audiobookshelf timings belong to the linked account. Use the exact
 recording when uploading a transcript. Sync checks the duration within
 one second but cannot verify the remote audio hash.
 
-### Transcription server
+### Narration server
 
-Compose starts [liseur-transcribe](https://github.com/chmouel/liseur-transcribe)
+Compose starts [liseur-narrate](https://github.com/chmouel/liseur-narrate)
 by default. It downloads each language's QuartzNet model (~76 MB) on first
-use into the `transcribe-models` volume. In `.env`, set
+use into the `narrate-models` volume. In `.env`, set
 `LISEUR_ALLOW_DOWNLOAD=0` to disable downloads or
 `LISEUR_MODEL_DIR=/srv/models/quartznet` to mount a pre-downloaded model
-read-only. `LISEUR_TRANSCRIBE_THREADS` defaults to 2.
+read-only. `LISEUR_NARRATE_THREADS` defaults to 2.
 
-To use another server, open **Transcription** in the admin settings.
+To use another server, open **Narration** in the admin settings.
 Enter one URL or a comma-separated list in priority order, such as
 `http://gpu:8765, http://cpu:8765`. Save and restart Sync. Each new job
 uses the first server that passes the health check. Each unreachable
@@ -1052,7 +1052,7 @@ server can add up to 1.5 seconds to discovery. Existing jobs stay
 on the server that accepted them, even after a restart. Keep that URL in
 the list until its jobs finish.
 
-Add `--scale liseur-transcribe=0` to
+Add `--scale liseur-narrate=0` to
 `docker compose up` to skip the bundled service. Keep the server on a
 trusted network. It has no TLS.
 
@@ -1064,12 +1064,12 @@ another client, or you reset Sync's database, stop the server, delete
 `pairing-token` from its jobs folder and start it again. Sync pairs again
 on its next check.
 
-| `[transcribe]` setting | Environment variable | Default |
+| `[narrate]` setting | Environment variable | Default |
 |---|---|---|
-| `enabled` | `LISEUR_TRANSCRIBE_ENABLED` | `true` |
-| `url` (comma-separated, in priority order) | `LISEUR_TRANSCRIBE_URL` | localhost, then `liseur-transcribe`, on port 8765 |
-| `socket` | `LISEUR_TRANSCRIBE_SOCKET` | `$XDG_RUNTIME_DIR/liseur-transcribe.sock` or `~/.local/share/liseur-transcribe.sock` |
-| `audiobookshelf_paths` | `LISEUR_TRANSCRIBE_AUDIOBOOKSHELF_PATHS` | No mappings |
+| `enabled` | `LISEUR_NARRATE_ENABLED` | `true` |
+| `url` (comma-separated, in priority order) | `LISEUR_NARRATE_URL` | localhost, then `liseur-narrate`, on port 8765 |
+| `socket` | `LISEUR_NARRATE_SOCKET` | `$XDG_RUNTIME_DIR/liseur-narrate.sock` or `~/.local/share/liseur-narrate.sock` |
+| `audiobookshelf_paths` | `LISEUR_NARRATE_AUDIOBOOKSHELF_PATHS` | No mappings |
 
 Mount the library at the same path in both containers to avoid uploads.
 Sync streams the files over HTTP if the server is remote, the port is
@@ -1361,7 +1361,7 @@ migrated schema. Back up before upgrades.
 
 Live speech-to-text is gone: the server no longer transcribes audio clips
 to pin a listening position to a sentence. A short transcript made by
-[liseur-transcribe](#audiobook-transcripts) does the same job, and better,
+[liseur-narrate](#audiobook-transcripts) does the same job, and better,
 for an audiobook that should follow the page. Locate still answers, from
 chapter interpolation or from the transcript's own passage timings.
 

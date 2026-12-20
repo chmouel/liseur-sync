@@ -48,8 +48,8 @@ func ReadTranscript(ctx context.Context, r io.Reader, pub *epub.Publication, edi
 	if !lines.Scan() && lines.Err() != nil {
 		return Mapping{}, lines.Err()
 	}
-	if json.Unmarshal(lines.Bytes(), &h) != nil || h.Format != "liseur-transcribe" || h.Version != 1 || h.Alignment.Passages < 1 {
-		return Mapping{}, errors.New("expected a liseur-transcribe v1 file")
+	if json.Unmarshal(lines.Bytes(), &h) != nil || h.Format != "liseur-narrate" || h.Version != 1 || h.Alignment.Passages < 1 {
+		return Mapping{}, errors.New("expected a liseur-narrate v1 file")
 	}
 	if edition == "" || h.EPUB != edition {
 		return Mapping{}, errors.New("the transcript belongs to a different EPUB")
@@ -176,7 +176,7 @@ func ReadTranscript(ctx context.Context, r io.Reader, pub *epub.Publication, edi
 	return m, nil
 }
 
-// Match liseur-transcribe's NFC blocks before applying UTF-16 offsets.
+// Match liseur-narrate's NFC blocks before applying UTF-16 offsets.
 func alignmentText(raw string) (string, error) {
 	doc, e := html.Parse(strings.NewReader(raw))
 	if e != nil {

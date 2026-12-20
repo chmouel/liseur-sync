@@ -12,7 +12,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-type TranscribeConfig struct {
+type NarrateConfig struct {
 	Enabled bool        `toml:"enabled"`
 	URL     string      `toml:"url"`
 	Socket  string      `toml:"socket"`
@@ -25,9 +25,9 @@ type AudioPath struct {
 }
 
 // Endpoints lists the servers in discovery order, including the defaults.
-func (c TranscribeConfig) Endpoints() []string {
+func (c NarrateConfig) Endpoints() []string {
 	if c.URL == "" {
-		return []string{"http://127.0.0.1:8765", "http://liseur-transcribe:8765"}
+		return []string{"http://127.0.0.1:8765", "http://liseur-narrate:8765"}
 	}
 	bases := strings.Split(c.URL, ",")
 	for i, base := range bases {
@@ -36,15 +36,15 @@ func (c TranscribeConfig) Endpoints() []string {
 	return bases
 }
 
-func (c TranscribeConfig) Validate() error {
+func (c NarrateConfig) Validate() error {
 	for _, base := range c.Endpoints() {
 		u, err := url.Parse(base)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.ContainsAny(base, "?#") {
-			return errors.New("each transcribe.url entry must be an HTTP or HTTPS base URL without credentials, query or fragment")
+			return errors.New("each narrate.url entry must be an HTTP or HTTPS base URL without credentials, query or fragment")
 		}
 	}
 	if c.Socket != "" && !filepath.IsAbs(c.Socket) {
-		return errors.New("transcribe.socket must be an absolute path")
+		return errors.New("narrate.socket must be an absolute path")
 	}
 	for _, p := range c.Paths {
 		if !filepath.IsAbs(p.From) || !filepath.IsAbs(p.To) {
@@ -54,8 +54,8 @@ func (c TranscribeConfig) Validate() error {
 	return nil
 }
 
-func TranscribeManaged() bool {
-	for _, key := range []string{"LISEUR_TRANSCRIBE_ENABLED", "LISEUR_TRANSCRIBE_URL", "LISEUR_TRANSCRIBE_SOCKET", "LISEUR_TRANSCRIBE_AUDIOBOOKSHELF_PATHS"} {
+func NarrateManaged() bool {
+	for _, key := range []string{"LISEUR_NARRATE_ENABLED", "LISEUR_NARRATE_URL", "LISEUR_NARRATE_SOCKET", "LISEUR_NARRATE_AUDIOBOOKSHELF_PATHS"} {
 		if _, ok := os.LookupEnv(key); ok {
 			return true
 		}
@@ -63,14 +63,14 @@ func TranscribeManaged() bool {
 	return false
 }
 
-func ReadTranscribe(path string) (TranscribeConfig, error) {
+func ReadNarrate(path string) (NarrateConfig, error) {
 	c, err := readConfigFile(path)
-	return c.Transcribe, err
+	return c.Narrate, err
 }
 
-func SaveTranscribe(path string, want TranscribeConfig) error {
-	if path == "" || TranscribeManaged() {
-		return errors.New("transcription settings are read-only")
+func SaveNarrate(path string, want NarrateConfig) error {
+	if path == "" || NarrateManaged() {
+		return errors.New("narration settings are read-only")
 	}
 	if err := want.Validate(); err != nil {
 		return err
@@ -89,23 +89,23 @@ func SaveTranscribe(path string, want TranscribeConfig) error {
 	if err != nil {
 		return err
 	}
-	body := rewriteTable(string(raw), "transcribe.audiobookshelf_paths", true, nil)
-	blocks := []string{fmt.Sprintf("[transcribe]\nenabled = %t\nurl = %q\nsocket = %q\n\n", want.Enabled, want.URL, want.Socket)}
+	body := rewriteTable(string(raw), "narrate.audiobookshelf_paths", true, nil)
+	blocks := []string{fmt.Sprintf("[narrate]\nenabled = %t\nurl = %q\nsocket = %q\n\n", want.Enabled, want.URL, want.Socket)}
 	for _, p := range want.Paths {
-		blocks = append(blocks, fmt.Sprintf("[[transcribe.audiobookshelf_paths]]\nfrom = %q\nto = %q\n\n", p.From, p.To))
+		blocks = append(blocks, fmt.Sprintf("[[narrate.audiobookshelf_paths]]\nfrom = %q\nto = %q\n\n", p.From, p.To))
 	}
-	body = rewriteTable(body, "transcribe", false, blocks)
+	body = rewriteTable(body, "narrate", false, blocks)
 	got := Default()
 	meta, err := toml.Decode(body, &got)
-	before.Transcribe = want
+	before.Narrate = want
 	if err != nil || len(undecodedUnknown(meta)) > 0 || !reflect.DeepEqual(before, got) {
-		return errors.New("could not safely rewrite transcription settings")
+		return errors.New("could not safely rewrite narration settings")
 	}
 	return writeConfigAtomically(target, []byte(body))
 }
 
 // ResolveAudio returns only files under a configured local mount.
-func (c TranscribeConfig) ResolveAudio(path string, manual bool) (root, rel string) {
+func (c NarrateConfig) ResolveAudio(path string, manual bool) (root, rel string) {
 	longest := 0
 	for _, p := range c.Paths {
 		base := p.From
@@ -121,7 +121,7 @@ func (c TranscribeConfig) ResolveAudio(path string, manual bool) (root, rel stri
 	return root, rel
 }
 
-func (c TranscribeConfig) MappingText() string {
+func (c NarrateConfig) MappingText() string {
 	var lines []string
 	for _, p := range c.Paths {
 		lines = append(lines, p.From+" => "+p.To)
@@ -129,7 +129,7 @@ func (c TranscribeConfig) MappingText() string {
 	return strings.Join(lines, "\n")
 }
 
-func (c *TranscribeConfig) SetMappings(text string) {
+func (c *NarrateConfig) SetMappings(text string) {
 	c.Paths = nil
 	for line := range strings.SplitSeq(text, "\n") {
 		if strings.TrimSpace(line) == "" {

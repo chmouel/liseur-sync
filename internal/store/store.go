@@ -2844,11 +2844,11 @@ type Store interface {
 	RollupsInRange(ctx context.Context, userID, fromDay, toDay string) ([]SessionRollup, error)
 	RollupsForWork(ctx context.Context, userID, workID string) ([]SessionRollup, error)
 
-	// TranscribeToken returns the token a liseur-transcribe server gave
+	// NarrateToken returns the token a liseur-narrate server gave
 	// this instance when it paired, keyed by the server's base URL, or
-	// ErrNotFound. PutTranscribeToken replaces it.
-	TranscribeToken(ctx context.Context, url string) (string, error)
-	PutTranscribeToken(ctx context.Context, url, token string) error
+	// ErrNotFound. PutNarrateToken replaces it.
+	NarrateToken(ctx context.Context, url string) (string, error)
+	PutNarrateToken(ctx context.Context, url, token string) error
 
 	// Spotify audiobook connection and per-book pairings (per-user).
 	// SpotifyBookLink and PutSpotifyBookLink enforce the reader's folder

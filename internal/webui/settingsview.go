@@ -26,7 +26,7 @@ const (
 	settingsAdminMirror   = "mirror"
 
 	settingsAdminAudiobookshelf = "audiobookshelf"
-	settingsAdminTranscribe     = "transcribe"
+	settingsAdminNarrate        = "narrate"
 	settingsAdminSpotify        = "spotify"
 	settingsAdminAssistants     = "assistants"
 
@@ -138,7 +138,7 @@ type settingsAdminView struct {
 	Mirror mirrorView
 
 	AudiobookshelfPanel audiobookshelfAdminView
-	Transcribe          transcribeAdminView
+	Narrate             narrateAdminView
 	Spotify             spotifyAdminView
 	Assistants          adminAssistantsView
 }
@@ -401,7 +401,7 @@ func settingsSelection(r *http.Request) (section, view, userID string) {
 		view = r.URL.Query().Get("view")
 		switch view {
 		case settingsAdminUsers, settingsAdminFolders, settingsAdminMirror,
-			settingsAdminAudiobookshelf, settingsAdminTranscribe, settingsAdminSpotify, settingsAdminAssistants:
+			settingsAdminAudiobookshelf, settingsAdminNarrate, settingsAdminSpotify, settingsAdminAssistants:
 		case settingsAdminUser:
 			userID = r.URL.Query().Get("user")
 			if userID == "" {
@@ -649,8 +649,8 @@ func (s *Server) settingsAdmin(
 			return err
 		}
 		v.AudiobookshelfPanel = s.audiobookshelfView(users)
-	case settingsAdminTranscribe:
-		v.Transcribe = s.transcribeView(r)
+	case settingsAdminNarrate:
+		v.Narrate = s.narrateView(r)
 	case settingsAdminSpotify:
 		v.Spotify = s.spotifyAdminView(r)
 	case settingsAdminAssistants:
