@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -254,13 +255,22 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 			t.Fatal("transcript edit kept the old snapshot")
 		}
 	}
+	// Reproduce the identifiers issued before the upgrade. The fixture
+	// assigns a fresh peer address and link generation on every run.
+	link := *row.Link
+	fields := []string{f.user.ID, link.PeerIdentity, link.Generation, row.Item.ID, link.MappingKey, row.Item.RecordingRevision()}
+	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(fields, "\x00"))))
+	payload := fmt.Sprintf(`[1,%q,{"source":"audiobookshelf","title":"Story","revision":%q,"snapshot":"","duration_ms":60000,"track_starts":[0,20000],"chapter_starts":[0,30000],"normalization":0}]`+"\n", link.EditionSHA, revision)
+	snapshot := fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
 	before := discover()
+	if before.Revision != revision || before.Snapshot != snapshot {
+		t.Fatalf("download changed on upgrade: revision %s, snapshot %s", before.Revision, before.Snapshot)
+	}
 	changed.Store(true)
 	if discover().Revision == before.Revision {
 		t.Fatal("replaced audio file kept the same revision")
 	}
 	changed.Store(false)
-	link := *row.Link
 	link.State = store.AudiobookLinkActive
 	mapping := audiomap.Mapping{
 		Duration: 60, TrackStarts: []int64{0, 20000}, Normalization: 1, Transcribed: true,
@@ -365,11 +375,15 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		t.Fatalf("unmapped page should still receive a ticket without a seek: %d %v", code, out["audio_time"])
 	}
 	page := map[string]any{"href": "a.xhtml", "locations": map[string]any{"totalProgression": 0.05}}
-	code, ticket := post(t, ticketURL, f.token, map[string]any{"locator": page})
-	if code != 200 || ticket["audio_time"] != 0.5 {
-		t.Fatalf("mint ticket: %d, position %v", code, ticket["audio_time"])
+	mintTicket := func(url string) string {
+		t.Helper()
+		code, ticket := post(t, url, f.token, map[string]any{"locator": page})
+		if code != 200 || ticket["audio_time"] != 0.5 {
+			t.Fatalf("mint ticket: %d, position %v", code, ticket["audio_time"])
+		}
+		return f.ts.URL + "/" + ticket["stream_url"].(string)
 	}
-	play := f.ts.URL + "/" + ticket["stream_url"].(string)
+	play := mintTicket(ticketURL)
 	recordingRequest(t, play, "", 400)
 	recordingRequest(t, play+"?track=2", "", 400)
 	if string(recordingRequest(t, play+"?track=0", "", 206)) != "abc" {
@@ -451,11 +465,7 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		checkDownload(rec, next)
 		rec = next
 		ticketURL = book + "/audio/ticket?source=audiobookshelf&snapshot=" + rec.Snapshot
-		code, ticket = post(t, ticketURL, f.token, page)
-		if code != 200 {
-			t.Fatalf("new ticket: %d", code)
-		}
-		play = f.ts.URL + "/" + ticket["stream_url"].(string)
+		play = mintTicket(ticketURL)
 		recordingRequest(t, play+"?track=0", "", 206)
 	}
 	if data := recordingRequest(t, infoURL, f.token, 200); !bytes.Contains(data, []byte("Up.")) {
