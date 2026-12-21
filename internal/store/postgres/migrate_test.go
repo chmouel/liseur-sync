@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/chmouel/liseur-sync/internal/store/storetest"
 )
 
 // TestMigrateUpgradesAnOlderDatabase. The case a fresh-database test
@@ -354,5 +355,46 @@ func TestExtendedMetadataUpgrade(t *testing.T) {
 	write.Field = "subtitle"
 	if err := s.WriteWorkMetadata(ctx, "u1", "w", write); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRecordingRevisionUpgrade(t *testing.T) {
+	dsn := os.Getenv("LISEUR_PG_TEST_DSN")
+	if dsn == "" {
+		t.Skip("LISEUR_PG_TEST_DSN not set")
+	}
+	s, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	reset(t, s)
+	ctx := t.Context()
+	through, ok := migrationsThrough("recordingRevision")
+	if !ok {
+		t.Fatal("missing migration boundary")
+	}
+	now := time.Now().UTC()
+	for i, m := range through {
+		if _, err := s.db.ExecContext(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.ExecContext(ctx, q(`INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)`), i+1, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u := storetest.MkUser(t, s, "listener")
+	w := storetest.MkWork(t, s, u, "work", "edition")
+	if _, err := s.db.ExecContext(ctx, q(`INSERT INTO audiobook_links
+		(user_id, work_id, peer_identity, abs_item_id, generation, mapping_key, source, state, created_at, updated_at)
+		VALUES (?, ?, 'peer', 'item', 'original', 'chapters', 'manual', 'active', ?, ?)`), u.ID, w.ID, now, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	link, err := s.AudiobookLinkByItem(ctx, u.ID, "peer", "item")
+	if err != nil || link.RecordingGeneration != "original" || link.RecordingMappingKey != "chapters" {
+		t.Fatalf("upgrade changed the download revision inputs: %+v %v", link, err)
 	}
 }

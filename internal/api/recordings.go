@@ -85,7 +85,7 @@ func (s *Server) recording(ctx context.Context, user string, book store.CatalogB
 	var raw []byte
 	var shelf *store.AudiobookLink
 	var chapters []m4b.Chapter
-	var revision string
+	var revision, snapshotRevision string
 	switch source {
 	case "local":
 		link, ab, err := s.St.BookAudiobookByBookID(ctx, user, book.ID)
@@ -124,7 +124,12 @@ func (s *Server) recording(ctx context.Context, user string, book store.CatalogB
 		}
 		rec.Title, rec.Duration, rec.item = item.Title, audioMS(item.Duration), &item
 		revision = item.RecordingRevision()
-		rec.Revision = fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join([]string{user, link.PeerIdentity, link.Generation, item.ID, link.MappingKey, revision}, "\x00"))))
+		linkRevision := func(generation, mappingKey string) string {
+			fields := []string{user, link.PeerIdentity, generation, item.ID, mappingKey, revision}
+			return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(fields, "\x00"))))
+		}
+		rec.Revision = linkRevision(link.RecordingGeneration, link.RecordingMappingKey)
+		snapshotRevision = linkRevision(link.Generation, link.MappingKey)
 		chapters = item.Chapters
 		if link.State == store.AudiobookLinkActive {
 			shelf = link
@@ -152,10 +157,14 @@ func (s *Server) recording(ctx context.Context, user string, book store.CatalogB
 			elapsed += f.Duration
 		}
 	}
-	// Bind requests to the source metadata and exact stored transcript.
-	// Range requests need its digest but never need to decode the cues.
+	// Playback URLs and the transcript cache must expire on every
+	// link edit, even when the downloaded audio stays the same.
+	pinned := *rec
+	if rec.remote != nil {
+		pinned.Revision = snapshotRevision
+	}
 	h := sha256.New()
-	_ = json.NewEncoder(h).Encode([]any{1, book.ContentSHA256, rec})
+	_ = json.NewEncoder(h).Encode([]any{1, book.ContentSHA256, pinned})
 	var key [sha256.Size]byte
 	if shelf != nil {
 		key = [sha256.Size]byte(h.Sum(nil))

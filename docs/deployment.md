@@ -1357,6 +1357,13 @@ Migrations run at startup under a cross-process lock. If a migration
 fails, the server refuses to start rather than run against a partially
 migrated schema. Back up before upgrades.
 
+### Audiobookshelf downloads
+
+On upgrade, Sync saves the current recording identifiers for existing
+Audiobookshelf links. Future transcript edits keep those identifiers so
+readers can reuse downloaded tracks when the timings match. If an earlier
+edit already changed an identifier, Sync cannot recover the old one.
+
 ### Speech-to-text removed
 
 Live speech-to-text is gone: the server no longer transcribes audio clips

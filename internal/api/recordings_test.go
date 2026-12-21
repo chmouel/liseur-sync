@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -228,28 +229,70 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 	if err != nil || row == nil {
 		t.Fatal(err)
 	}
+	base := book + "/audio/recordings"
+	discover := func() listedRecording {
+		t.Helper()
+		body := recordingRequest(t, base, f.token, 200)
+		var list struct {
+			Edition    string `json:"edition_sha256"`
+			Recordings []listedRecording
+		}
+		if err := json.Unmarshal(body, &list); err != nil || len(list.Recordings) != 1 || strings.Contains(string(body), "private") {
+			t.Fatalf("%s %v", body, err)
+		}
+		if list.Edition != row.Link.EditionSHA || list.Recordings[0].Source != "audiobookshelf" {
+			t.Fatal("discovery changed the edition or source")
+		}
+		return list.Recordings[0]
+	}
+	checkDownload := func(before, after listedRecording) {
+		t.Helper()
+		if after.Revision != before.Revision || after.Duration != before.Duration || !slices.Equal(after.Starts, before.Starts) {
+			t.Fatal("transcript edit would offer the same audio as a new download")
+		}
+		if after.Snapshot == before.Snapshot {
+			t.Fatal("transcript edit kept the old snapshot")
+		}
+	}
+	before := discover()
+	changed.Store(true)
+	if discover().Revision == before.Revision {
+		t.Fatal("replaced audio file kept the same revision")
+	}
+	changed.Store(false)
 	link := *row.Link
 	link.State = store.AudiobookLinkActive
-	link.Mapping, err = json.Marshal(audiomap.Mapping{
-		Duration: 60, TrackStarts: []int64{0, 19970}, Normalization: 1, Transcribed: true,
+	mapping := audiomap.Mapping{
+		Duration: 60, TrackStarts: []int64{0, 20000}, Normalization: 1, Transcribed: true,
 		RecordingRevision: row.Item.RecordingRevision(),
 		Resources:         []audiomap.Resource{{Href: "a.xhtml", End: 1}},
 		Segments:          []audiomap.Segment{{Href: "a.xhtml", Quote: "Go.", EndOffset: 3, Words: [][4]int64{{0, 3, 0, 900}}, AudioEnd: 1, BookEnd: 0.1}},
-	})
+	}
+	link.Mapping, err = json.Marshal(mapping)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.st.UpdateAudiobookLink(ctx, f.user.ID, link); err != nil {
 		t.Fatal(err)
 	}
-	tracked.reads.Store(0)
-	base := f.ts.URL + "/v1/books/" + id + "/audio/recordings"
-	body := recordingRequest(t, base, f.token, 200)
-	var list struct{ Recordings []listedRecording }
-	if err := json.Unmarshal(body, &list); err != nil || len(list.Recordings) != 1 || strings.Contains(string(body), "private") {
-		t.Fatalf("%s %v", body, err)
+	first := discover()
+	checkDownload(before, first)
+
+	// A split transcript can refine the boundaries reported by the peer.
+	link, err = f.st.AudiobookLinkByItem(ctx, f.user.ID, link.PeerIdentity, link.ItemID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	rec := list.Recordings[0]
+	mapping.TrackStarts[1] = 19970
+	link.Mapping, err = json.Marshal(mapping)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.AdjustAudiobookMapping(ctx, f.user.ID, link); err != nil {
+		t.Fatal(err)
+	}
+	tracked.reads.Store(0)
+	rec := discover()
 	if rec.SizeBytes != 30 {
 		t.Fatal(rec.SizeBytes)
 	}
@@ -379,17 +422,41 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	recordingRequest(t, play+"?track=0", "", 206)
-	current, err := f.st.AudiobookLinkByItem(ctx, f.user.ID, link.PeerIdentity, link.ItemID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	current.Mapping = bytes.ReplaceAll(current.Mapping, []byte("Go."), []byte("Up."))
-	if err := f.st.AdjustAudiobookMapping(ctx, f.user.ID, current); err != nil {
-		t.Fatal(err)
-	}
-	recordingRequest(t, play+"?track=0", "", 404)
-	if code, _ := post(t, ticketURL, f.token, map[string]any{}); code != 404 {
-		t.Fatalf("accepted stale transcript: %d", code)
+	// Even an identical reimport invalidates the old playback URLs.
+	for _, edit := range []bool{false, true} {
+		current, err := f.st.AudiobookLinkByItem(ctx, f.user.ID, link.PeerIdentity, link.ItemID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if edit {
+			current.Mapping = bytes.ReplaceAll(current.Mapping, []byte("Go."), []byte("Up."))
+		}
+		if err := f.st.AdjustAudiobookMapping(ctx, f.user.ID, current); err != nil {
+			t.Fatal(err)
+		}
+		old := base + "/audiobookshelf/" + rec.Snapshot
+		checkExpired := func() {
+			t.Helper()
+			recordingRequest(t, old+"/tracks/0", f.token, 404)
+			recordingRequest(t, old+"/map", f.token, 404)
+			recordingRequest(t, play+"?track=0", "", 404)
+		}
+		checkExpired()
+		f.srv.shelfPlayback.Store(nil)
+		checkExpired()
+		if code, _ := post(t, ticketURL, f.token, map[string]any{}); code != 404 {
+			t.Fatalf("accepted stale transcript: %d", code)
+		}
+		next := discover()
+		checkDownload(rec, next)
+		rec = next
+		ticketURL = book + "/audio/ticket?source=audiobookshelf&snapshot=" + rec.Snapshot
+		code, ticket = post(t, ticketURL, f.token, page)
+		if code != 200 {
+			t.Fatalf("new ticket: %d", code)
+		}
+		play = f.ts.URL + "/" + ticket["stream_url"].(string)
+		recordingRequest(t, play+"?track=0", "", 206)
 	}
 	if data := recordingRequest(t, infoURL, f.token, 200); !bytes.Contains(data, []byte("Up.")) {
 		t.Fatal("reader did not pick up replacement transcript")

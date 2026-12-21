@@ -1507,7 +1507,12 @@ Under `/{source}/{snapshot}`, request `/tracks/{track}`
 with a zero-based track index and HTTP Range, or `/map` for the cues.
 A stale snapshot returns 404. Rediscover before resuming. No URL needs a
 ticket. Audiobookshelf files are read through the configured account.
-Their revision uses file metadata rather than a digest of remote bytes.
+Within an Audiobookshelf link, adding or replacing a transcript changes
+the snapshot and keeps the recording revision. If the edition, source,
+revision, duration and track starts still match the download, fetch just
+the new map. A split recording can gain more precise track boundaries
+when a transcript arrives. Sync identifies the audio by the ordered file
+metadata. It cannot detect a change to the bytes alone.
 
 `normalization: 0` means audio only. For version 1, check the exact EPUB
 digest and resolve each quote at its UTF-16 offsets in NFC block text

@@ -3155,6 +3155,10 @@ type AudiobookLink struct {
 	// change on either side is noticed.
 	Mapping    []byte
 	MappingKey string
+	// These inputs to the download revision stay fixed for the life of
+	// the link, even when a new transcript rotates Generation.
+	RecordingGeneration string
+	RecordingMappingKey string
 	// PushedSeq is the newest local op already exchanged; PushedMark is
 	// what was last written to the peer, to recognise it coming back.
 	PushedSeq  int64
