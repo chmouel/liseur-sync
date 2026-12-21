@@ -1286,6 +1286,7 @@ var migrations = []string{
 	"ALTER TABLE catalog_audiobooks ADD COLUMN tracks_json TEXT NOT NULL DEFAULT '[]';",
 	catalogAudioChanges,
 	store.NarratePairingSchema,
+	store.RecordingRevisionSchema,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1323,6 +1324,7 @@ func migrationsThrough(name string) ([]string, bool) {
 		"oauthUnusedTokensIndex":   oauthUnusedTokensIndex,
 		"translationPullIndex":     translationPullIndex,
 		"catalogChanges":           catalogChanges,
+		"recordingRevision":        store.RecordingRevisionSchema,
 		"catalogAudioChanges":      catalogAudioChanges,
 		"workEvaluations":          workEvaluations,
 		"spotifyAudiobooks":        spotifyAudiobooks,

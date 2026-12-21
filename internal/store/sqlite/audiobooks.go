@@ -17,7 +17,8 @@ import (
 const audiobookLinkPrefix = `peer_identity, abs_item_id, work_id, book_id, edition_sha, generation, source, state,
        confirmed_linear, `
 const audiobookLinkSuffix = `, mapping_key, pushed_seq, pushed_mark,
-       remote_updated_ms, sessions_watermark_ms, last_error, created_at, updated_at`
+       remote_updated_ms, sessions_watermark_ms, last_error, created_at, updated_at,
+       recording_generation, recording_mapping_key`
 const audiobookLinkColumns = audiobookLinkPrefix + "mapping" + audiobookLinkSuffix
 
 func (s *Store) HasActiveAudiobookLink(ctx context.Context, userID, bookID string) (bool, error) {
@@ -84,7 +85,8 @@ func scanAudiobookLink(row interface{ Scan(...any) error }) (store.AudiobookLink
 	var err error
 	if err := row.Scan(&l.PeerIdentity, &l.ItemID, &l.WorkID, &l.BookID, &l.EditionSHA,
 		&l.Generation, &l.Source, &state, &linear, &mapping, &l.MappingKey, &l.PushedSeq, &l.PushedMark,
-		&l.RemoteUpdatedMs, &l.SessionsWatermarkMs, &l.LastError, &created, &updated); err != nil {
+		&l.RemoteUpdatedMs, &l.SessionsWatermarkMs, &l.LastError, &created, &updated,
+		&l.RecordingGeneration, &l.RecordingMappingKey); err != nil {
 		return l, err
 	}
 	l.State = store.AudiobookLinkState(state)
@@ -125,13 +127,14 @@ func insertAudiobookLinkTx(ctx context.Context, tx *sql.Tx, userID string, l sto
 	if l.CreatedAt.IsZero() {
 		l.CreatedAt = now
 	}
+	generation := uuid.NewString()
 	_, err = tx.ExecContext(ctx,
 		`INSERT INTO audiobook_links (user_id, `+audiobookLinkColumns+`)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		userID, l.PeerIdentity, l.ItemID, l.WorkID, l.BookID, l.EditionSHA, uuid.NewString(), l.Source,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		userID, l.PeerIdentity, l.ItemID, l.WorkID, l.BookID, l.EditionSHA, generation, l.Source,
 		string(l.State), boolInt(l.ConfirmedLinear), string(l.Mapping), l.MappingKey,
 		l.PushedSeq, l.PushedMark, l.RemoteUpdatedMs, l.SessionsWatermarkMs, l.LastError,
-		formatTime(l.CreatedAt), formatTime(now))
+		formatTime(l.CreatedAt), formatTime(now), generation, l.MappingKey)
 	if isUniqueErr(err) {
 		return store.ErrConflict
 	}

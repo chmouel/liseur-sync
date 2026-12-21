@@ -46,6 +46,7 @@ func testAudiobookLinks(t *testing.T, open OpenFunc) {
 	MkWork(t, s, other, "abs-ow", "sha-abs-ow")
 
 	paused := mkLink(w1.ID, "item-1", store.AudiobookLinkSuspended)
+	paused.MappingKey = "original"
 	paused.Mapping = []byte(`{"v":1}`)
 	if err := s.CreateAudiobookLink(ctx, u.ID, paused); err != nil {
 		t.Fatal(err)
@@ -110,6 +111,9 @@ func testAudiobookLinks(t *testing.T, open OpenFunc) {
 		t.Fatalf("stale adjustment: %v", err)
 	}
 	got = linksByItem(t, s, u.ID)["item-1"]
+	if got.RecordingGeneration != old.Generation || got.RecordingMappingKey != old.MappingKey {
+		t.Fatal("editing the mapping changed the download revision inputs")
+	}
 	if got.MappingKey != "revised" || got.PushedSeq != 7 || got.PushedMark != "12:false" || string(got.Mapping) != `{"offset":0.02}` {
 		t.Fatalf("adjustment changed cursor or lost mapping: %+v", got)
 	}

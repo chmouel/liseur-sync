@@ -3654,8 +3654,8 @@ paths:
                       properties:
                         source: { type: string, enum: [local, audiobookshelf] }
                         title: { type: string }
-                        revision: { type: string }
-                        snapshot: { type: string }
+                        revision: { type: string, description: Recording identifier that stays the same across transcript edits. }
+                        snapshot: { type: string, description: Identifies the current recording and timing map for track and map requests. }
                         duration_ms: { type: integer, format: int64 }
                         size_bytes:
                           type: integer
