@@ -3334,6 +3334,16 @@ paths:
                   languages: { type: array, items: { type: string } }
                   job: { type: string }
                   target: { type: string }
+                  quality: { type: string }
+                  version: { type: string, description: Changes when the job or queue changes }
+                  queue:
+                    type: array
+                    items:
+                      type: object
+                      required: [language, quality]
+                      properties:
+                        language: { type: string }
+                        quality: { type: string }
                   state: { type: string }
                   progress: { type: number }
         "404": { $ref: "#/components/responses/Error" }

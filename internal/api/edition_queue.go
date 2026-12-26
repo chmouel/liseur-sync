@@ -1,0 +1,253 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"slices"
+	"time"
+
+	"github.com/chmouel/liseur-sync/internal/narrate"
+	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/google/uuid"
+	"golang.org/x/text/language"
+)
+
+func (s *Server) editionBook(ctx context.Context, user, id string) (store.CatalogBook, bool) {
+	if s.translations == nil || s.Files == nil {
+		return store.CatalogBook{}, false
+	}
+	b, err := s.St.CatalogBookByID(ctx, user, id)
+	return b, err == nil && b.Status == store.BookActive && b.MediaType == "application/epub+zip"
+}
+
+func (s *Server) editionServer(ctx context.Context) narrate.Server {
+	if !s.Cfg.Narrate.Enabled {
+		return narrate.Server{}
+	}
+	server, _ := narrate.Discover(ctx, s.Cfg.Narrate, s.St)
+	return server
+}
+
+// BookEdition serves both the browser session and the native client. The
+// native client additionally checks its token scopes before allowing changes.
+func (s *Server) BookEdition(ctx context.Context, user, id string, manage bool) (narrate.Edition, bool, error) {
+	b, ok := s.editionBook(ctx, user, id)
+	if !ok {
+		return narrate.Edition{}, false, store.ErrNotFound
+	}
+	e := newEdition(user, b)
+	if err := s.translations.load(&e); err != nil {
+		return narrate.Edition{}, false, err
+	}
+	available := manage && s.translationAdmin(ctx, user) && s.editionServer(ctx).Health.Multilingual
+	return e.Edition, available, nil
+}
+
+func (s *Server) ServeEditionDownload(w http.ResponseWriter, r *http.Request, user, id string) {
+	b, ok := s.editionBook(r.Context(), user, id)
+	if !ok {
+		writeError(w, 404, "book unavailable")
+		return
+	}
+	e := newEdition(user, b)
+	t := s.translations
+	unlock := t.lock(e)
+	if t.load(&e) != nil || e.Revision == "" {
+		unlock()
+		writeError(w, 404, "no translation")
+		return
+	}
+	f, err := os.Open(t.file(e))
+	unlock()
+	if err != nil {
+		writeError(w, 503, "translation unavailable")
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Content-Type", "application/epub+zip")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", contentDisposition(downloadFilename(b)))
+	w.Header().Set("ETag", `"`+e.Revision+`"`)
+	http.ServeContent(w, r, "book.epub", time.Time{}, f)
+}
+
+func newEdition(user string, b store.CatalogBook) edition {
+	return edition{User: user, Book: b.ID, Edition: narrate.Edition{Source: b.ContentSHA256}}
+}
+
+// Version changes on queue edits and job transitions, never on a progress
+// tick. A stale browser form cannot approve a different job or queue.
+func (s *Server) ChangeEdition(ctx context.Context, user, id string, c narrate.EditionChange) (string, int, error) {
+	b, ok := s.editionBook(ctx, user, id)
+	if !ok {
+		return "", 404, errors.New("book unavailable")
+	}
+	if !s.translationAdmin(ctx, user) {
+		return "", 403, errors.New("administrator required")
+	}
+	e := newEdition(user, b)
+	if code, err := s.editQueue(ctx, &e, c); err != nil {
+		return "", code, err
+	}
+	if e.State == "submitting" {
+		return s.submitEdition(e)
+	}
+	return e.Job, 202, nil
+}
+
+func (s *Server) editQueue(ctx context.Context, e *edition, c narrate.EditionChange) (int, error) {
+	t := s.translations
+	defer t.lock(*e)()
+	if err := t.load(e); err != nil {
+		return 500, errors.New("cannot load translation")
+	}
+	if c.Action != "start" && c.Action != "cancel" && (c.Source != e.Source || c.Version != e.Version) {
+		return 409, errors.New("the language list changed, please check it again")
+	}
+	if e.State == "submitting" {
+		return 409, errors.New("translation submission in progress")
+	}
+	paused := e.State == "failed" || e.State == "cancelled"
+	switch c.Action {
+	case "cancel":
+		if e.Job == "" || e.Job != c.Job {
+			return 404, errors.New("job not found")
+		}
+		e.State = "cancelling"
+	case "remove":
+		if len(c.Languages) != 1 {
+			return 400, errors.New("choose one queued language")
+		}
+		i := slices.IndexFunc(e.Queue, func(q narrate.Translation) bool { return q.Language == c.Languages[0] })
+		if i < 0 {
+			return 409, errors.New("language no longer queued")
+		}
+		e.Queue = slices.Delete(e.Queue, i, i+1)
+	case "clear":
+		if !paused {
+			return 409, errors.New("queue is not paused")
+		}
+		e.Queue = nil
+		e.State, e.Target, e.Quality = "", "", ""
+	case "skip":
+		if !paused || len(e.Queue) == 0 {
+			return 409, errors.New("no paused queue")
+		}
+		e.promote()
+	case "start", "add", "retry":
+		if c.Source != e.Source || e.State == "cancelling" || (c.Action == "start" && (e.Job != "" || len(e.Queue) > 0)) || (c.Action == "add" && paused) {
+			return 409, errors.New("source or queue changed")
+		}
+		if c.Action == "retry" && (!paused || len(c.Languages) != 1 || c.Languages[0] != e.Target) {
+			return 409, errors.New("translation changed")
+		}
+		if len(c.Languages) == 0 || !slices.Contains([]string{"fast", "standard", "literary"}, c.Quality) {
+			return 400, errors.New("choose a language and translation quality")
+		}
+		langs := e.Languages
+		if len(langs) == 0 {
+			rel, err := s.St.CatalogBookRelationsForBooks(ctx, e.User, []string{e.Book})
+			if err != nil {
+				return 503, errors.New("cannot check original language")
+			}
+			if original := rel.Languages[e.Book]; len(original) > 0 {
+				langs = []string{original[0]}
+			}
+		}
+		seen := map[string]bool{}
+		if len(langs) == 0 {
+			seen[""] = true
+		}
+		for _, l := range langs {
+			seen[language.Make(l).String()] = true
+		}
+		if e.Job != "" {
+			seen[e.Target] = true
+		}
+		for _, q := range e.Queue {
+			seen[q.Language] = true
+		}
+		if len(seen)+len(c.Languages) > 32 {
+			return 400, errors.New("an EPUB can contain up to 32 languages")
+		}
+		var jobs []narrate.Translation
+		for _, l := range c.Languages {
+			tag, err := language.Parse(l)
+			if err != nil || tag == language.Und || len(l) > 63 {
+				return 400, errors.New("invalid language")
+			}
+			if seen[tag.String()] {
+				return 409, errors.New("language already included or queued")
+			}
+			seen[tag.String()] = true
+			jobs = append(jobs, narrate.Translation{Language: tag.String(), Quality: c.Quality})
+		}
+		if c.Action == "retry" {
+			e.Queue = append(jobs, e.Queue...)
+		} else {
+			e.Queue = append(e.Queue, jobs...)
+		}
+		if e.Job == "" {
+			e.promote()
+		}
+	default:
+		return 400, errors.New("unknown translation action")
+	}
+	e.Version = uuid.NewString()
+	if err := os.MkdirAll(t.dir, 0700); err != nil || t.save(*e) != nil {
+		return 503, errors.New("cannot save translation")
+	}
+	return 202, nil
+}
+
+func (e *edition) promote() {
+	q := e.Queue[0]
+	e.Queue = e.Queue[1:]
+	e.Target, e.Quality = q.Language, q.Quality
+	e.State = "submitting"
+	e.Job, e.Server, e.Progress = "", "", nil
+}
+
+// Persist the reservation before sending any text. A crash during the
+// request leaves an ambiguous result, which must never be resubmitted.
+func (s *Server) submitEdition(e edition) (string, int, error) {
+	t := s.translations
+	ctx, cancel := context.WithTimeout(t.ctx, 2*time.Minute)
+	defer cancel()
+	fail := func(code int, msg string) (string, int, error) {
+		e.State = "failed"
+		e.Version = uuid.NewString()
+		if t.save(e) != nil {
+			return "", 503, errors.New("cannot save translation")
+		}
+		return "", code, errors.New(msg)
+	}
+	b, ok := s.editionBook(ctx, e.User, e.Book)
+	if !ok || b.ContentSHA256 != e.Source || !s.translationAdmin(ctx, e.User) {
+		return fail(409, "source or access changed")
+	}
+	server := s.editionServer(ctx)
+	if !server.Health.Multilingual {
+		return fail(503, "translation unavailable")
+	}
+	f, err := s.translationSource(ctx, b, e)
+	if err != nil {
+		return fail(409, "source unavailable or changed")
+	}
+	defer f.Close()
+	job, err := server.Translate(ctx, f, e.Target, e.Quality)
+	if err != nil {
+		return fail(502, "translation submission failed")
+	}
+	e.Job, e.Server, e.State = job.ID, server.URL, "queued"
+	e.Version = uuid.NewString()
+	if err := t.save(e); err != nil {
+		_ = server.Control(ctx, e.Job, "pause")
+		return "", 500, errors.New("cannot save job")
+	}
+	go s.watchTranslation(e)
+	return e.Job, 202, nil
+}

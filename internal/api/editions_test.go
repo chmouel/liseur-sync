@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func TestPrivateEditionJob(t *testing.T) {
 			if r.URL.Query().Get("output") != "multilingual" || r.Header.Get("Authorization") != "Bearer test" {
 				t.Error("wrong submission")
 			}
-			io.Copy(io.Discard, r.Body)
+			_, _ = io.Copy(io.Discard, r.Body)
 			w.WriteHeader(202)
 			fmt.Fprint(w, `{"id":"0123456789abcdef0123456789abcdef"}`)
 		default:
@@ -110,7 +111,22 @@ func TestEditionRecoveryAndDownload(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/result"):
 			w.Write(result.Bytes())
 		case r.URL.Path == "/healthz":
-			http.NotFound(w, r)
+			fmt.Fprint(w, `{"service":"liseur-narrate","api_version":1,"status":"ok","instance_id":"one","transfers":["upload"],"multilingual":true}`)
+		case r.URL.Path == "/pair":
+			fmt.Fprint(w, `{"token":"test"}`)
+		case r.URL.Path == "/jobs/translate":
+			file, _, err := r.FormFile("epub")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer func() { _ = file.Close() }()
+			data, _ := io.ReadAll(file)
+			if !bytes.Equal(data, result.Bytes()) || r.URL.Query().Get("language") != "es" {
+				t.Error("wrong queued input")
+			}
+			w.WriteHeader(202)
+			fmt.Fprint(w, `{"id":"0123456789abcdef0123456789abcdef"}`)
 		default:
 			fmt.Fprint(w, `{"state":"done"}`)
 		}
@@ -118,7 +134,8 @@ func TestEditionRecoveryAndDownload(t *testing.T) {
 	defer peer.Close()
 	f.srv.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL}
 	dir := t.TempDir()
-	e := edition{User: f.user.ID, Book: id, Source: digest, Target: "fr", Job: "0123456789abcdef0123456789abcdef", Server: peer.URL}
+	e := edition{User: f.user.ID, Book: id, Edition: narrate.Edition{Source: digest, Target: "fr", Job: "0123456789abcdef0123456789abcdef"}, Server: peer.URL}
+	e.Queue = []narrate.Translation{{Language: "es", Quality: "fast"}}
 	if err := (&translationStore{dir: dir}).save(e); err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +144,10 @@ func TestEditionRecoveryAndDownload(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		resp, body := f.get(t, path, f.token)
-		if resp.StatusCode == 200 {
+		if err := f.srv.translations.load(&e); err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode == 200 && e.Job != "" && e.Target == "es" && len(e.Queue) == 0 {
 			if !bytes.Equal(body, result.Bytes()) || resp.Header.Get("ETag") != fmt.Sprintf(`"%x"`, sha256.Sum256(body)) {
 				t.Fatal("wrong edition")
 			}
@@ -162,5 +182,106 @@ func TestEditionRecoveryAndDownload(t *testing.T) {
 	e.Job = "0123456789abcdef0123456789abcdef"
 	if err := f.srv.importTranslation(t.Context(), b, narrate.Server{URL: peer.URL}, &e); err != errBadTranslation {
 		t.Fatal("wrong language accepted")
+	}
+}
+
+func TestEditionQueueRecovery(t *testing.T) {
+	f := newFolderFixture(t)
+	id, digest := f.publishAs(t, "queue", "Birds", nil)
+	user := f.user.ID
+	if err := f.st.SetUserAdmin(t.Context(), user, true); err != nil {
+		t.Fatal(err)
+	}
+	var stopped atomic.Bool
+	submitted := make(chan string, 4)
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/healthz":
+			fmt.Fprint(w, `{"service":"liseur-narrate","api_version":1,"status":"ok","instance_id":"one","transfers":["upload"],"multilingual":true}`)
+		case "/pair":
+			fmt.Fprint(w, `{"token":"test"}`)
+		case "/jobs/translate":
+			_, _ = io.Copy(io.Discard, r.Body)
+			submitted <- r.URL.Query().Get("language") + "/" + r.URL.Query().Get("quality")
+			w.WriteHeader(202)
+			fmt.Fprint(w, `{"id":"0123456789abcdef0123456789abcdef"}`)
+		default:
+			if stopped.Load() {
+				fmt.Fprint(w, `{"state":"paused"}`)
+			} else {
+				fmt.Fprint(w, `{"state":"running","progress_percent":42}`)
+			}
+		}
+	}))
+	defer peer.Close()
+	f.srv.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL}
+	dir := t.TempDir()
+	e := edition{User: user, Book: id, Edition: narrate.Edition{Source: digest}}
+	f.srv.translations = &translationStore{dir: dir}
+	change := narrate.EditionChange{Action: "add", Source: digest, Quality: "fast", Languages: []string{"fr", "FR"}}
+	if code, _ := f.srv.editQueue(t.Context(), &e, change); code != 409 {
+		t.Fatalf("duplicate language: %d", code)
+	}
+	change.Languages = []string{"fr", "de", "it"}
+	if _, err := f.srv.editQueue(t.Context(), &e, change); err != nil {
+		t.Fatal(err)
+	}
+	// An interrupted submission needs a decision, even with no known job id.
+	f.srv.StartTranslations(t.Context(), dir)
+	load := func() {
+		t.Helper()
+		if err := f.srv.translations.load(&e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	load()
+	if e.State != "failed" || e.Target != "fr" || len(e.Queue) != 2 || len(submitted) != 0 {
+		t.Fatalf("unexpected recovery: %+v", e)
+	}
+	apply := func(action string, langs ...string) {
+		t.Helper()
+		c := narrate.EditionChange{Job: e.Job, Action: action, Languages: langs, Quality: "standard", Source: digest, Version: e.Version}
+		if _, _, err := f.srv.ChangeEdition(t.Context(), user, id, c); err != nil {
+			t.Fatal(err)
+		}
+		load()
+	}
+	apply("remove", "de")
+	apply("skip")
+	if len(submitted) != 1 || <-submitted != "it/fast" || len(e.Queue) > 0 {
+		t.Fatalf("wrong next job %+v", e)
+	}
+	apply("add", "es", "pt")
+	if len(submitted) != 0 || len(e.Queue) != 2 {
+		t.Fatal("concurrent job started")
+	}
+	if _, code, _ := f.srv.ChangeEdition(t.Context(), user, id, change); code != 409 {
+		t.Errorf("stale form: %d", code)
+	}
+	f.srv.pollTranslation(e)
+	load()
+	if e.Progress == nil || *e.Progress != 42 || len(e.Queue) != 2 {
+		t.Fatalf("lost queue on progress: %+v", e)
+	}
+
+	apply("cancel")
+	stopped.Store(true)
+	f.srv.pollTranslation(e)
+	load()
+	if e.State != "cancelled" || len(e.Queue) != 2 || len(submitted) > 0 {
+		t.Fatal("cancellation advanced the queue")
+	}
+	apply("retry", "it")
+	if len(submitted) != 1 || <-submitted != "it/standard" {
+		t.Fatal("retry used the wrong settings")
+	}
+	f.srv.pollTranslation(e)
+	load()
+	if e.State != "failed" || len(e.Queue) != 2 {
+		t.Fatal("failure lost queued jobs")
+	}
+	apply("clear")
+	if e.State != "" || len(e.Queue) != 0 || len(submitted) != 0 {
+		t.Fatal("clear resumed work")
 	}
 }

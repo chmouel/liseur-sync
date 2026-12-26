@@ -963,6 +963,22 @@ items or a response byte budget, always emitting at least one; advance
 `next_cursor` to resume. Tombstones carry identity, seq and when, and
 nothing else.
 
+## Multilingual EPUBs
+
+`GET /v1/books/{id}/translations` returns the reader’s private edition
+for this source digest. While a language is being added, `target` and
+`quality` describe the current job, `progress` is a percentage when known,
+and `queue` lists pending languages in order. A failure or cancellation
+pauses the queue until the reader retries, skips or clears it in Sync.
+`GET /v1/books/{id}/translations/download` serves the last completed
+edition even while the next translation runs.
+
+When `available` is true, an administrator with library-read and
+library-manage can submit one language with
+`POST /v1/books/{id}/translations` using `source`, `language` and `quality`.
+Confirm the OpenAI charge before submitting. Cancel the current job
+with `DELETE /v1/books/{id}/translations/jobs/{job}`.
+
 ## Sentence translations
 
 For a library sync, `GET /v1/translations` returns `{"heads":{"work-id":"cursor"}}`.

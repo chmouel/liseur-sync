@@ -52,6 +52,7 @@ LiseurSync keeps books, reading positions, and reading statistics together acros
 - Save vocabulary words and sync their reviews across devices.
 - Track reading time, sessions, streaks, reading speed, and daily activity.
 - Share cached sentence translations between your devices.
+- Translate books with [Liseur Narrate](https://github.com/chmouel/liseur-narrate) and keep all languages in one multi-rendition EPUB 3 file.
 - Mirror reading positions to another LiseurSync, BookOrbit, or KOReader sync server.
 
 ### Connections

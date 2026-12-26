@@ -21,26 +21,20 @@ import (
 	"github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/narrate"
 	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/google/uuid"
 	"golang.org/x/text/language"
 )
 
 type translationStore struct {
-	ctx        context.Context
-	dir        string
-	locks      [64]sync.Mutex
-	submitting sync.Map
+	ctx   context.Context
+	dir   string
+	locks [64]sync.Mutex
 }
 type edition struct {
-	User      string   `json:"user,omitempty"`
-	Book      string   `json:"book,omitempty"`
-	Server    string   `json:"server,omitempty"`
-	Source    string   `json:"source"`
-	Revision  string   `json:"revision,omitempty"`
-	Languages []string `json:"languages,omitempty"`
-	Job       string   `json:"job,omitempty"`
-	Target    string   `json:"target,omitempty"`
-	State     string   `json:"state,omitempty"`
-	Progress  *float64 `json:"progress,omitempty"`
+	User   string `json:"user,omitempty"`
+	Book   string `json:"book,omitempty"`
+	Server string `json:"server,omitempty"`
+	narrate.Edition
 }
 
 func (e edition) key() string {
@@ -75,7 +69,15 @@ func (t *translationStore) load(e *edition) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, e)
+	var saved edition
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return err
+	}
+	if saved.User != e.User || saved.Book != e.Book || saved.Source != e.Source {
+		return errors.New("invalid translation identity")
+	}
+	*e = saved
+	return nil
 }
 
 func (s *Server) StartTranslations(ctx context.Context, dir string) {
@@ -88,8 +90,14 @@ func (s *Server) StartTranslations(ctx context.Context, dir string) {
 		}
 		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
 		var e edition
-		if err == nil && json.Unmarshal(data, &e) == nil && e.Job != "" && entry.Name() == e.key()+".json" {
-			go s.watchTranslation(e)
+		if err == nil && json.Unmarshal(data, &e) == nil && entry.Name() == e.key()+".json" {
+			if e.Job != "" {
+				go s.watchTranslation(e)
+			} else if e.State == "submitting" {
+				e.State = "failed"
+				e.Version = uuid.NewString()
+				_ = t.save(e)
+			}
 		}
 	}
 }
@@ -101,136 +109,56 @@ func (s *Server) translationAdmin(ctx context.Context, user string) bool {
 
 func (s *Server) handleTranslations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	t := s.translations
-	if t == nil || s.Files == nil {
-		writeError(w, 404, "translations unavailable")
-		return
-	}
-	user := readerID(r)
-	b, err := s.St.CatalogBookByID(ctx, user, r.PathValue("id"))
-	if err != nil || b.Status != store.BookActive || b.MediaType != "application/epub+zip" {
-		writeError(w, 404, "book unavailable")
-		return
-	}
-	e := edition{User: user, Book: b.ID, Source: b.ContentSHA256}
-	if r.Method == http.MethodPost {
-		if _, loaded := t.submitting.LoadOrStore(e.key(), true); loaded {
-			writeError(w, 409, "translation in progress")
-			return
-		}
-		defer t.submitting.Delete(e.key())
-	}
-	if r.Method == http.MethodDelete {
-		defer t.lock(e)()
-	}
-	if err := t.load(&e); err != nil {
-		writeError(w, 500, "cannot load edition")
-		return
-	}
+	user, id := readerID(r), r.PathValue("id")
 	w.Header().Set("Cache-Control", "private, no-store")
 	if strings.HasSuffix(r.URL.Path, "/download") {
-		if e.Revision == "" {
-			writeError(w, 404, "no translation")
-			return
-		}
-		f, err := os.Open(t.file(e))
-		if err != nil {
-			writeError(w, 503, "translation unavailable")
-			return
-		}
-		defer f.Close()
-		w.Header().Set("Content-Type", "application/epub+zip")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Disposition", contentDisposition(downloadFilename(b)))
-		w.Header().Set("ETag", `"`+e.Revision+`"`)
-		http.ServeContent(w, r, "book.epub", time.Time{}, f)
+		s.ServeEditionDownload(w, r, user, id)
 		return
 	}
 	tok, _ := auth.TokenFrom(r)
-	admin := tok.Scopes.Allows(store.ScopeLibraryManage) && tok.Scopes.Allows(store.ScopeLibraryRead) && s.translationAdmin(ctx, user)
-	if r.Method == http.MethodDelete {
-		if !admin || e.Job == "" || r.PathValue("job") != e.Job {
-			writeError(w, 404, "job not found")
-			return
-		}
-		e.State = "cancelling"
-		if t.save(e) != nil {
-			writeError(w, 500, "cannot cancel")
-			return
-		}
-		writeJSON(w, 202, map[string]string{"state": e.State})
-		return
-	}
-	var server narrate.Server
-	if admin && s.Cfg.Narrate.Enabled && e.Job == "" {
-		server, _ = narrate.Discover(ctx, s.Cfg.Narrate, s.St)
-	}
+	manage := tok.Scopes.Allows(store.ScopeLibraryManage) && tok.Scopes.Allows(store.ScopeLibraryRead)
 	if r.Method == http.MethodGet {
-		e.Server = ""
-		e.User = ""
-		e.Book = ""
+		e, available, err := s.BookEdition(ctx, user, id, manage)
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, 404, "book unavailable")
+			return
+		}
+		if err != nil {
+			writeError(w, 500, "cannot load translation")
+			return
+		}
 		writeJSON(w, 200, struct {
-			edition
+			narrate.Edition
 			Available bool `json:"available"`
-		}{e, server.Health.Multilingual})
+		}{e, available && e.Job == "" && len(e.Queue) == 0 && e.State != "submitting"})
 		return
 	}
-	if !admin {
+	if !manage {
 		writeError(w, 403, "administrator required")
 		return
 	}
-	if e.Job != "" {
-		writeError(w, 409, "translation in progress")
-		return
+	c := narrate.EditionChange{Action: "cancel", Job: r.PathValue("job")}
+	if r.Method == http.MethodPost {
+		var input struct{ Language, Quality, Source string }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil {
+			writeError(w, 400, "invalid translation")
+			return
+		}
+		if input.Quality == "" {
+			input.Quality = "literary"
+		}
+		c = narrate.EditionChange{Action: "start", Source: input.Source, Languages: []string{input.Language}, Quality: input.Quality}
 	}
-	if !server.Health.Multilingual {
-		writeError(w, 503, "translation unavailable")
-		return
-	}
-	var input struct{ Language, Quality, Source string }
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil {
-		writeError(w, 400, "invalid translation")
-		return
-	}
-	tag, err := language.Parse(input.Language)
-	if input.Quality == "" {
-		input.Quality = "literary"
-	}
-	if err != nil || tag == language.Und || !slices.Contains([]string{"fast", "standard", "literary"}, input.Quality) {
-		writeError(w, 400, "invalid language or quality")
-		return
-	}
-	if input.Source != e.Source || slices.Contains(e.Languages, tag.String()) {
-		writeError(w, 409, "source changed or language already present")
-		return
-	}
-	if err := os.MkdirAll(t.dir, 0700); err != nil {
-		writeError(w, 503, "edition storage unavailable")
-		return
-	}
-	f, err := s.translationSource(ctx, b, e)
+	job, code, err := s.ChangeEdition(ctx, user, id, c)
 	if err != nil {
-		writeError(w, 409, "source unavailable or changed")
+		writeError(w, code, err.Error())
 		return
 	}
-	defer f.Close()
-	job, err := server.Translate(ctx, f, tag.String(), input.Quality)
-	if err != nil {
-		writeError(w, 502, "translation submission failed")
+	if c.Action == "cancel" {
+		writeJSON(w, 202, map[string]string{"state": "cancelling"})
 		return
 	}
-	e.Job = job.ID
-	e.Target = tag.String()
-	e.Server = server.URL
-	e.State = "queued"
-	e.Progress = nil
-	if err := t.save(e); err != nil {
-		_ = server.Control(t.ctx, e.Job, "pause")
-		writeError(w, 500, "cannot save job")
-		return
-	}
-	go s.watchTranslation(e)
-	writeJSON(w, 202, map[string]string{"job": job.ID})
+	writeJSON(w, 202, map[string]string{"job": job})
 }
 
 func (s *Server) translationSource(ctx context.Context, b store.CatalogBook, e edition) (*os.File, error) {
@@ -285,8 +213,16 @@ func (s *Server) pollTranslation(start edition) bool {
 	save := func() bool {
 		defer t.lock(e)()
 		latest := start
-		if t.load(&latest) != nil || latest.Job != start.Job || (latest.State == "cancelling" && e.State != "cancelled") {
+		if t.load(&latest) != nil || latest.Job != start.Job || (latest.State == "cancelling" && e.State != "cancelled" && e.State != "failed") {
 			return false
+		}
+		// Appending or removing queued languages must survive an in-flight poll.
+		e.Queue, e.Version = latest.Queue, latest.Version
+		if e.Job == "" {
+			e.Version = uuid.NewString()
+			if e.State == "done" && len(e.Queue) > 0 {
+				e.promote()
+			}
 		}
 		return t.save(e) == nil
 	}
@@ -342,6 +278,9 @@ func (s *Server) pollTranslation(start edition) bool {
 			_ = os.Remove(old)
 		}
 		_ = server.Delete(ctx, start.Job)
+		if e.State == "submitting" {
+			_, _, _ = s.submitEdition(e)
+		}
 		return true
 	case "failed", "mismatch", "paused":
 		return finish("failed")
@@ -371,7 +310,7 @@ func (s *Server) importTranslation(ctx context.Context, b store.CatalogBook, ser
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	defer f.Close()
 	h := sha256.New()
 	limit := s.Cfg.Content.MaxUploadBytes
@@ -394,7 +333,7 @@ func (s *Server) importTranslation(ctx context.Context, b store.CatalogBook, ser
 	if err != nil {
 		return errBadTranslation
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 	var doc struct {
 		Roots []struct {
 			Language string `xml:"language,attr"`
@@ -410,7 +349,7 @@ func (s *Server) importTranslation(ctx context.Context, b store.CatalogBook, ser
 		if err != nil {
 			return errBadTranslation
 		}
-		file.Close()
+		_ = file.Close()
 		tag, err := language.Parse(r.Language)
 		if err != nil || tag == language.Und || slices.Contains(langs, tag.String()) {
 			return errBadTranslation

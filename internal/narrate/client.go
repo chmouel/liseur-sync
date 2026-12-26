@@ -437,7 +437,7 @@ func writeTracks(ctx context.Context, mw *multipart.Writer, book io.Reader, trac
 func (s Server) Translate(ctx context.Context, book io.Reader, language, quality string) (Job, error) {
 	body, writer := io.Pipe()
 	done := make(chan struct{})
-	defer func() { body.Close(); <-done }()
+	defer func() { _ = body.Close(); <-done }()
 	form := multipart.NewWriter(writer)
 	go func() {
 		defer close(done)
