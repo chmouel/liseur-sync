@@ -8,16 +8,20 @@ import (
 	"testing"
 )
 
-func TestEngineOptInAndInvalidUpload(t *testing.T) {
+func TestEngineDisabled(t *testing.T) {
+	c := config.Default()
+	c.Narrate.Enabled = false
+	if e, err := Start(t.Context(), c, t.TempDir(), nil); e != nil || err != nil {
+		t.Fatal("disabled engine started", err)
+	}
+}
+
+func TestEngineDefaultAndInvalidUpload(t *testing.T) {
 	dir := t.TempDir()
 	c := config.Default()
-	if e, err := Start(t.Context(), c, dir, nil); e != nil || err != nil {
-		t.Fatal("engine enabled by default")
-	}
-	c.Narrate.Embedded = true
 	e, err := Start(t.Context(), c, dir, nil)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || e == nil {
+		t.Fatal("default engine failed to start", err)
 	}
 	defer e.Close()
 	if e.CanGenerate() {

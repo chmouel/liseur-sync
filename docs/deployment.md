@@ -49,7 +49,7 @@ Compose merges on every command run from that directory:
   `LISEUR_INSECURE_HTTP=true`, so logging in over `http://` works on a
   home network. **Proxy access** publishes on `127.0.0.1` only and
   trusts `X-Forwarded-Proto` from the Compose subnet; see [TLS](#tls).
-- Declining narration sets `LISEUR_NARRATE_EMBEDDED=false` in the override.
+- Declining narration sets `LISEUR_NARRATE_ENABLED=false` in the override.
   Re-run the installer interactively to change that choice.
 
 Re-running keeps `.env` and the books folder from the last run.
@@ -1076,12 +1076,10 @@ one second but cannot verify the remote audio hash.
 
 ### Narration server
 
-Compose enables narration inside Sync. For a standalone installation,
-enable it in **Settings → Administration → Narration**. That checkbox
-sets both `enabled` and `embedded` unless an environment variable
-controls one of them. For manual setup, set `embedded = true` in
-`[narrate]` and keep `enabled = true`. Restart Sync after saving changes. The same form and the same `[narrate]` table in
-[liseur-sync.toml](../liseur-sync.example.toml) apply to each server.
+Narration is on by default. You can turn it off in **Settings →
+Administration → Narration** or set `enabled = false` under `[narrate]`
+in [liseur-sync.toml](../liseur-sync.example.toml). Restart Sync after
+saving changes. Each server uses the same settings.
 Environment overrides are read-only in the form. Keep the configuration
 file and its backups private. Sync needs the original OpenAI key and
 outgoing worker token to make requests.
@@ -1122,7 +1120,7 @@ cannot retrieve another token's jobs. For direct uploads from the
 
 | `[narrate]` setting | Environment variable | Default |
 |---|---|---|
-| `enabled`, `embedded` | `LISEUR_NARRATE_ENABLED`, `LISEUR_NARRATE_EMBEDDED` | `enabled = true`, `embedded = false`. Compose sets `LISEUR_NARRATE_EMBEDDED=true` |
+| `enabled` | `LISEUR_NARRATE_ENABLED` | true |
 | `accept_incoming` | `LISEUR_NARRATE_ACCEPT_INCOMING` | false |
 | `openai_key` | `OPENAI_API_KEY` | None |
 | `remote_url`, `remote_token` | `LISEUR_NARRATE_REMOTE_URL`, `LISEUR_NARRATE_REMOTE_TOKEN` | Local generation |

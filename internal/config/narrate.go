@@ -17,7 +17,6 @@ import (
 
 type NarrateConfig struct {
 	Enabled        bool        `toml:"enabled"`
-	Embedded       bool        `toml:"embedded"`
 	AcceptIncoming bool        `toml:"accept_incoming"`
 	AllowDownload  bool        `toml:"allow_download"`
 	Verbose        bool        `toml:"verbose"`
@@ -42,8 +41,6 @@ type NarrateConfig struct {
 func defaultNarrate() NarrateConfig {
 	return NarrateConfig{Enabled: true, AllowDownload: true, Threads: max(1, runtime.NumCPU()/2), ChunkSeconds: 30, CPULimit: 90, Retention: Duration(24 * time.Hour), TextModel: "gpt-6-luna", AudioModel: "gpt-audio-1.5"}
 }
-func (c NarrateConfig) Active() bool { return c.Enabled && c.Embedded }
-
 type AudioPath struct {
 	From string `toml:"from"`
 	To   string `toml:"to"`
@@ -105,11 +102,6 @@ func NarrateLocked(key string) bool {
 	if key == "remote_url" && NarrateLocked("remote_token") {
 		return true
 	}
-	if key == "active" {
-		e, b := NarrateLocked("enabled"), NarrateLocked("embedded")
-		c := defaultNarrate().Effective()
-		return e && b || e && !c.Enabled || b && !c.Embedded
-	}
 	name := "LISEUR_NARRATE_" + strings.ToUpper(key)
 	if key == "openai_key" {
 		name = "OPENAI_API_KEY"
@@ -120,7 +112,6 @@ func NarrateLocked(key string) bool {
 
 func (c NarrateConfig) Effective() NarrateConfig {
 	setBool(&c.Enabled, "LISEUR_NARRATE_ENABLED")
-	setBool(&c.Embedded, "LISEUR_NARRATE_EMBEDDED")
 	setBool(&c.AllowDownload, "LISEUR_NARRATE_ALLOW_DOWNLOAD")
 	setBool(&c.AcceptIncoming, "LISEUR_NARRATE_ACCEPT_INCOMING")
 	setBool(&c.Verbose, "LISEUR_NARRATE_VERBOSE")

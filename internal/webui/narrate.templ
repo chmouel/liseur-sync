@@ -138,7 +138,7 @@ templ adminNarrate(prefix, csrf string, v narrateAdminView, flash Flash) {
 				<input type="hidden" name="csrf" value={ csrf }/>
 				<p>Every reader can request paid translations and recordings for books they can open. Previews also use the configured OpenAI account.</p>
 				<p class="muted">Environment settings are read-only.</p>
-				<label class="check"><input type="checkbox" name="enabled" checked?={ v.Config.Active() } disabled?={ config.NarrateLocked("active") }/>Enable narration</label>
+				<label class="check"><input type="checkbox" name="enabled" checked?={ v.Config.Enabled } disabled?={ config.NarrateLocked("enabled") }/>Enable narration</label>
 				<label class="check"><input type="checkbox" name="accept_incoming" checked?={ v.Config.AcceptIncoming } disabled?={ config.NarrateLocked("accept_incoming") }/>Accept authenticated jobs from scripts and Sync servers</label>
 				<label class="check"><input type="checkbox" name="verbose" checked?={ v.Config.Verbose } disabled?={ config.NarrateLocked("verbose") }/>Log processing stages</label>
 				<label class="check"><input type="checkbox" name="allow_download" checked?={ v.Config.AllowDownload } disabled?={ config.NarrateLocked("allow_download") }/>Download missing alignment models</label>

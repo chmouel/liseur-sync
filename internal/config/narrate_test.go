@@ -56,8 +56,8 @@ func TestANarrateSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
 func TestNarrateUpgrade(t *testing.T) {
 	path := writeMirrorConfig(t, "[narrate]\nenabled=true\nurl='http://old'\nsocket='/tmp/s'\n")
 	c, err := Load(path)
-	if err != nil || c.Narrate.Active() || c.Narrate.RemoteURL != "" {
-		t.Fatal("old settings enabled processing", err)
+	if err != nil || !c.Narrate.Enabled || c.Narrate.RemoteURL != "" {
+		t.Fatal("old endpoints changed narration settings", err)
 	}
 	n := c.Narrate
 	n.RemoteURL = "https://worker"

@@ -36,6 +36,21 @@ func TestForgedNarrateSaveIsAudited(t *testing.T) {
 	fileUnchanged(t, path, narrateAdminFile)
 }
 
+func TestNarrateAdminEnableSwitch(t *testing.T) {
+	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
+	for _, enabled := range []bool{false, true} {
+		form := narrateForm(csrf, nil)
+		if enabled {
+			form["enabled"] = []string{"on"}
+		}
+		code, _ := postForm(t, ts, cookie, "/ui/admin/narrate", form)
+		c, err := config.Load(path)
+		if code != http.StatusOK || err != nil || c.Narrate.Enabled != enabled {
+			t.Fatalf("enable narration %t: HTTP %d, enabled %t, %v", enabled, code, c.Narrate.Enabled, err)
+		}
+	}
+}
+
 func TestNarrateAdminSettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "env-private")
 	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
@@ -45,7 +60,7 @@ func TestNarrateAdminSettings(t *testing.T) {
 		t.Fatal("save or masking failed")
 	}
 	c, err := config.ReadNarrate(path)
-	if err != nil || !c.Active() || c.Threads != 3 || c.OpenAIKey != "" || c.RemoteToken != "worker-private" {
+	if err != nil || !c.Enabled || c.Threads != 3 || c.OpenAIKey != "" || c.RemoteToken != "worker-private" {
 		t.Fatal("incorrect disk settings", err)
 	}
 	form["remote_url"] = []string{"https://other"}

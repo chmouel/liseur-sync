@@ -78,18 +78,9 @@ func (s *Server) saveNarrate(r *http.Request) (string, error) {
 	}
 	old := c
 	locked := config.NarrateLocked
-	for key, dst := range map[string]*bool{"allow_download": &c.AllowDownload, "accept_incoming": &c.AcceptIncoming, "verbose": &c.Verbose} {
+	for key, dst := range map[string]*bool{"enabled": &c.Enabled, "allow_download": &c.AllowDownload, "accept_incoming": &c.AcceptIncoming, "verbose": &c.Verbose} {
 		if !locked(key) {
 			*dst = r.PostFormValue(key) == "on"
-		}
-	}
-	if !locked("active") {
-		on := r.PostFormValue("enabled") == "on"
-		if !locked("enabled") {
-			c.Enabled = on
-		}
-		if !locked("embedded") {
-			c.Embedded = on
 		}
 	}
 	for key, dst := range map[string]*string{"language": &c.Language, "text_model": &c.TextModel, "audio_model": &c.AudioModel, "instruction": &c.Instruction, "remote_url": &c.RemoteURL} {

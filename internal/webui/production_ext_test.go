@@ -57,7 +57,7 @@ func TestProductionRemoteAudiobook(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := &peer.api.Cfg.Narrate
-	n.Embedded, n.AcceptIncoming, n.OpenAIKey = true, true, "test-worker"
+	n.AcceptIncoming, n.OpenAIKey = true, "test-worker"
 	worker, err := narrate.Start(ctx, peer.api.Cfg, t.TempDir(), speechTransport(base64.StdEncoding.EncodeToString(wav)))
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestProductionRemoteAudiobook(t *testing.T) {
 		t.Fatal(err)
 	}
 	n = &f.ui.Cfg.Narrate
-	n.Embedded, n.RemoteURL, n.TokenURL, n.RemoteToken = true, server.URL, server.URL, secret
+	n.RemoteURL, n.TokenURL, n.RemoteToken = server.URL, server.URL, secret
 	primary, err := narrate.Start(ctx, f.ui.Cfg, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)

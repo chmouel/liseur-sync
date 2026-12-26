@@ -28,7 +28,7 @@ type Engine struct {
 
 func Start(ctx context.Context, c config.Config, dir string, transport http.RoundTripper) (*Engine, error) {
 	n := c.Narrate
-	if !n.Active() {
+	if !n.Enabled {
 		return nil, nil
 	}
 	provider, closeModels := acoustic(n, dir)

@@ -30,7 +30,6 @@ func TestNarrationWorkerAccess(t *testing.T) {
 	if code, _ := getJSON(t, base+"/capabilities", script); code != 503 {
 		t.Fatalf("disabled got %d", code)
 	}
-	f.srv.Cfg.Narrate.Embedded = true
 	f.srv.Cfg.Narrate.AcceptIncoming = true
 	e, err := narrate.Start(t.Context(), f.srv.Cfg, t.TempDir(), nil)
 	if err != nil {

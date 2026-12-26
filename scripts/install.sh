@@ -376,7 +376,7 @@ ask_library() {
 
 	if [ "$ARG_NARRATE" = no ]; then
 		NARRATE=0
-	elif ! asked && grep -Eq 'profiles: .*disabled|LISEUR_NARRATE_EMBEDDED: "false"' "$INSTALL_DIR/compose.override.yaml" 2>/dev/null; then
+	elif ! asked && grep -Eq 'profiles: .*disabled|LISEUR_NARRATE_ENABLED: "false"' "$INSTALL_DIR/compose.override.yaml" 2>/dev/null; then
 		NARRATE=0
 	elif asked; then
 		ui_dim "Narration syncs audiobooks to the text, word by word. It runs"
@@ -442,7 +442,7 @@ write_override() {
 		echo "  $app:"
 		echo "    environment:"
 		if [ "$NARRATE" = 0 ]; then
-			echo '      LISEUR_NARRATE_EMBEDDED: "false"'
+			echo '      LISEUR_NARRATE_ENABLED: "false"'
 		fi
 		if [ "$ACCESS" = local ]; then
 			echo '      LISEUR_INSECURE_HTTP: "true"'
@@ -465,7 +465,7 @@ install_docker() {
 	local compose_file="$INSTALL_DIR/compose.yaml" refresh=0
 
 	if [ -f "$compose_file" ] &&
-		{ ! grep -q 'LISEUR_NARRATE_EMBEDDED:' "$compose_file" ||
+		{ grep -q '^  liseur-narrate:' "$compose_file" ||
 			! grep -q 'LISEUR_CACHE_DIR:' "$compose_file" ||
 			{ [ "$DB" = "postgres" ] &&
 				{ ! grep -q 'content-data:/data' "$compose_file" ||
@@ -498,7 +498,9 @@ install_docker() {
 		local tmp
 		tmp=$(mktemp)
 		curl -fsSL "$COMPOSE_URL" -o "$tmp" || die "failed to fetch $COMPOSE_URL"
-		grep -q 'LISEUR_NARRATE_EMBEDDED:' "$tmp" || die "expected a compose file with embedded narration"
+		if grep -q '^  liseur-narrate:' "$tmp" || ! grep -q "^  $(app_service):" "$tmp" || ! grep -q 'LISEUR_CACHE_DIR:' "$tmp"; then
+			die "expected a Sync compose file with persistent storage and built-in narration"
+		fi
 		if [ "$refresh" = 1 ]; then
 			cp -p "$compose_file" "$compose_file.bak"
 			if grep -q '^  liseur-narrate:' "$compose_file"; then

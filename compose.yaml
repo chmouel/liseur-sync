@@ -48,7 +48,6 @@ services:
       LISEUR_DATABASE_DRIVER: sqlite
       LISEUR_DATABASE_URL: /data/liseur-sync.db
       LISEUR_CACHE_DIR: /data/cache
-      LISEUR_NARRATE_EMBEDDED: "true"
       # LISEUR_FOLDER_ROOTS: /books
     volumes:
       - sqlite-data:/data
@@ -92,7 +91,6 @@ services:
       LISEUR_DATABASE_DRIVER: postgres
       LISEUR_DATABASE_URL: postgres://liseur:${POSTGRES_PASSWORD}@postgres:5432/liseur_sync
       LISEUR_CACHE_DIR: /data/cache
-      LISEUR_NARRATE_EMBEDDED: "true"
       # LISEUR_FOLDER_ROOTS: /books
     volumes:
       - content-data:/data
@@ -112,7 +110,6 @@ services:
       LISEUR_DATABASE_DRIVER: postgres
       LISEUR_DATABASE_URL: ${LISEUR_DATABASE_URL:-}
       LISEUR_CACHE_DIR: /data/cache
-      LISEUR_NARRATE_EMBEDDED: "true"
       # LISEUR_FOLDER_ROOTS: /books
       # Reverse proxy on the docker host reaches the app via the bridge
       # gateway; trust X-Forwarded-Proto from the stack's subnet.

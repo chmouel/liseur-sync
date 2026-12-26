@@ -43,7 +43,7 @@ func Load(path string) (Config, error) {
 	}
 	warnRetiredSpeechToText(meta)
 	if keyDefined(meta, "narrate", "url") || keyDefined(meta, "narrate", "socket") || os.Getenv("LISEUR_NARRATE_URL") != "" || os.Getenv("LISEUR_NARRATE_SOCKET") != "" {
-		slog.Warn("standalone Narrate settings ignored. Configure embedded processing in Administration > Narration")
+		slog.Warn("standalone Narrate settings ignored. Configure narration in Administration > Narration")
 	}
 	c.applyEnv()
 	return c, c.Validate()

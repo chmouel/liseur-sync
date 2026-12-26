@@ -179,10 +179,9 @@ timeout = "20s"
 session_overlap = "10m"
 active_days = 30
 
-# Enable processing in Administration > Narration. Only speech
-# generation can be delegated to another Sync server.
+# Narration is on by default. Only speech generation can use another Sync server.
 [narrate]
-embedded = false
+enabled = true
 accept_incoming = false
 allow_download = true
 chunk_seconds = 30

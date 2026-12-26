@@ -678,8 +678,8 @@ page. Changes take effect on restart
 ### 7.5 Audiobook transcripts
 
 Readers can upload a liseur-narrate v1 file or start a job from the
-book page. Sync runs alignment and translation in its own process when
-embedded processing is enabled. It stages the EPUB and ordered audio
+book page. Sync runs alignment and translation in its own process by default.
+Administrators can disable narration. It stages the EPUB and ordered audio
 tracks under its cache directory and produces one recording timeline.
 Only audiobook generation can use another Sync server.
 [ADR-0079](adr/0079-embedded-narration.md) describes the worker lease,
