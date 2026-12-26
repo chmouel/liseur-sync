@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="internal/webui/static/icon.svg" alt="LiseurSync" width="84" height="84">
+  <img src="internal/webui/static/icon.svg" alt="" width="84" height="84">
 </p>
 
 <h1 align="center">LiseurSync</h1>
 
 <p align="center">
-  A self-hosted library and reading-sync server for Liseur, KOReader, CrossPoint, and the web.
+  A library for your ebooks and audiobooks that remembers where you left off.
 </p>
 
 <p align="center">
@@ -16,107 +16,115 @@
 
 <p align="center">
   <a href="https://chmouel.github.io/liseur-sync/">Website</a> ·
+  <a href="#readers">Supported readers</a> ·
   <a href="#install">Install</a> ·
-  <a href="#features">Features</a> ·
-  <a href="docs/deployment.md">Deployment guide</a>
+  <a href="docs/deployment.md">Setup guide</a>
 </p>
+
+Start a chapter on your e-reader at home and finish it on your phone
+on the train. If you have the audiobook too, you can listen on the way
+back and pick up the ebook where you stopped listening.
+
+LiseurSync runs on your own computer. It works with the books you
+already have, whether you keep them in ordinary folders or use Calibre.
 
 <p align="center">
-  <img src="docs/screenshots/library.png" alt="LiseurSync library" width="640">
+  <a href="docs/screenshots/library.png"><img src="docs/screenshots/library.png" alt="The LiseurSync library with books arranged by cover" width="600"></a>
 </p>
 
-LiseurSync keeps books, reading positions, and reading statistics together across devices. It runs as a single Go binary, with SQLite by default or PostgreSQL if preferred. It supports multiple users and leaves existing book folders unchanged unless uploads are enabled.
+## Your library
 
-## Features
+LiseurSync finds new ebooks in EPUB format as you add them and leaves
+the files where they are. Browse by author, see the books in a [series](docs/screenshots/library-series.png)
+in reading order, or search for a line you remember from a story.
 
-### Library
-
-- Index EPUBs from ordinary folders or a Calibre library without moving the files.
-- Search the library and the text of books.
-- Browse and download books from other reading apps through OPDS 1.2 and 2.0.
-- Upload and delete EPUBs and audiobooks in folders where uploads are enabled.
-- Give each person access to their own selection of folders.
-- Keep track of series and export the library and reading status as CSV.
-
-### Reading
-
-- Sync reading positions across devices, including precise paragraph locations. Older updates do not overwrite newer progress.
-- Sync highlights, notes, bookmarks, and reading preferences with supported readers.
-- Read EPUBs in the browser, or [save them for offline reading](https://chmouel.github.io/liseur-sync/ipad/) and sync when back online.
-- Play audiobooks stored beside EPUBs. The page follows the narration, with optional sentence highlighting.
-- Play M4Bs and [folders of MP3, OGG or Opus tracks](docs/deployment.md#local-audiobooks) alongside an EPUB.
-- Generate or upload [transcripts](docs/deployment.md#audiobook-transcripts) for local audiobooks and Audiobookshelf recordings. The library’s **Transcribed** filter shows books with saved transcripts across your folders.
-  See [why Liseur keeps them separate](https://chmouel.github.io/liseur-sync/narrate/#why-separate).
-- Sync reading and listening positions through transcribed passages with [Audiobookshelf](docs/deployment.md#following-an-audiobook-on-audiobookshelf).
-- Switch between EPUBs and [Spotify audiobooks](docs/deployment.md#resuming-an-ebook-from-spotify) with hourly sync and manual alignment.
-- Save vocabulary words and sync their reviews across devices.
-- Track reading time, sessions, streaks, reading speed, and daily activity.
-- Share cached sentence translations between your devices.
-- Translate a book for yourself or share several languages in one EPUB.
-- [Create an audiobook](docs/deployment.md#narration-server) from an EPUB with OpenAI. Preview the voices, download the M4B or attach it to the book. A second LiseurSync server can handle the recording.
-- Mirror reading positions to another LiseurSync, BookOrbit, or KOReader sync server.
-
-### Connections
-
-- [Liseur on Android](https://chmouel.github.io/liseur-sync/liseur/), [KOReader](https://chmouel.github.io/liseur-sync/koreader/), [CrossPoint](https://chmouel.github.io/liseur-sync/crosspoint/), and the built-in web reader.
-- Device setup for KOReader and CrossPoint from the web interface.
-- An optional [MCP connection for ChatGPT and other assistants](https://chmouel.github.io/liseur-sync/assistants/) to ask about books, characters, reading progress, highlights, and vocabulary. Readers can also opt in to library editing.
-- A [REST API](docs/openapi.yaml) for other clients.
+You choose which folders each person can see and where they can add or
+delete books. Two people can read the same copy of a novel and keep
+their own bookmarks, notes and reading histories. You can also export
+a list of your books and reading progress as a CSV file you can open
+in a spreadsheet.
 
 ## Readers
 
-| Reader | How it connects | Setup |
-| --- | --- | --- |
-| Liseur (Android) | Reading progress, annotations, statistics, and library access | [Guide](https://chmouel.github.io/liseur-sync/liseur/) |
-| KOReader | Progress sync, OPDS catalog, and reading time through KoInsight | [Guide](https://chmouel.github.io/liseur-sync/koreader/) |
-| CrossPoint (Xteink) | Reading progress, OPDS, and reading time | [Guide](https://chmouel.github.io/liseur-sync/crosspoint/) |
-| Web reader | EPUB reading, offline books, progress, highlights, and notes | [iPad setup](https://chmouel.github.io/liseur-sync/ipad/) |
-| Other OPDS apps | Browse and download books | [Client setup](docs/integrating.md) |
+The built-in reader works in a browser. You can [save books for offline
+reading](https://chmouel.github.io/liseur-sync/ipad/) before a trip.
+Your place, highlights and notes sync when you get back online.
 
-For KOReader, download the setup ZIP from Settings → Devices & integrations, copy the plugin folder to the reader, and start KOReader. The setup configures the catalog, position syncing, and KoInsight. The [KOReader guide](https://chmouel.github.io/liseur-sync/koreader/) covers the steps.
+| If you use | What you can do |
+| --- | --- |
+| [Liseur on Android](https://chmouel.github.io/liseur-sync/liseur/) | Download books, pick up where you left off and sync notes, highlights and reading time. |
+| [KOReader](https://chmouel.github.io/liseur-sync/koreader/) | Browse your library, sync your place and include reading time through KoInsight. |
+| [CrossPoint on an Xteink reader](https://chmouel.github.io/liseur-sync/crosspoint/) | Download books and keep track of your place and reading time. |
+| [Other apps that support OPDS](docs/integrating.md#opds-20) | Browse and download books in apps such as Readest, Moon+ Reader and Thorium. |
 
-For CrossPoint, the Devices page provides a pairing code for positions, an OPDS token for books, and a reading-statistics plugin. See the [CrossPoint guide](https://chmouel.github.io/liseur-sync/crosspoint/).
+If you already use BookOrbit, a KOReader sync server or another
+LiseurSync, you can [keep your place there too](docs/deployment.md#mirroring-reading-to-another-server).
+
+<p align="center">
+  <a href="docs/screenshots/reader.png"><img src="docs/screenshots/reader.png" alt="An ebook open in the built-in browser reader" width="680"></a>
+</p>
+
+## Reading history
+
+See how much time you spent reading this week, even if you switched
+devices halfway through a book. Look back at individual reading
+sessions, check your pace or see your streak on the
+[reading calendar](docs/screenshots/insights.png).
+
+If you’re learning a language, save unfamiliar words with the sentences
+you found them in. Review them later on another device. LiseurSync also
+remembers sentences you’ve already translated.
+
+## Audiobooks
+
+Play a recording you own, whether it’s a single M4B file or a
+[folder of audio tracks](docs/deployment.md#local-audiobooks).
+LiseurSync can [match the recording to the ebook](https://chmouel.github.io/liseur-sync/narrate/)
+on your computer, or use a transcript you already have. The browser
+highlights the passage you’re listening to as the narrator reads.
+
+With [Audiobookshelf](docs/deployment.md#following-an-audiobook-on-audiobookshelf),
+your place carries over in both directions. You can also
+[resume an ebook after listening on Spotify](https://chmouel.github.io/liseur-sync/spotify/).
+
+## Translations and new recordings
+
+LiseurSync can use OpenAI to [translate a book or make an audiobook](docs/deployment.md#narration-server).
+Keep a translation for yourself or share an EPUB that lets readers
+switch between languages.
+
+For a new audiobook, you can listen to a sample, choose a narrator
+and give different characters their own voices. Download the finished
+recording or add it to the book in your library. If you run LiseurSync
+on two computers, you can have the second one make the audiobook.
+
+If you turn these features on, anyone who can open a book can request
+a translation or recording. OpenAI receives the text and charges your
+account, even for previews.
+
+## Ask about your books
+
+You can [connect ChatGPT, Claude or another assistant](https://chmouel.github.io/liseur-sync/assistants/)
+to find a passage you highlighted or quiz you on words you saved.
+For a book you haven’t picked up in months, ask for a reminder of
+who’s who up to the chapter you’ve reached. You choose what
+the assistant can see and whether it can make changes to your library.
 
 ## Install
 
-You need Docker. The installer asks for your books folder, starts the server with audiobook narration, and creates your account with those books already in the library.
+The [installer](docs/deployment.md#install-script) works on Linux and
+macOS with Docker. It helps you choose your books folder and create
+your first account. You can manage the library and connect your devices
+from a browser.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/chmouel/liseur-sync/main/scripts/install.sh | bash
 ```
 
-Or use Docker Compose:
+The [setup guide](docs/deployment.md) covers Docker Compose, backups
+and access away from home. If you’re building a reading app, see the
+[integration guide](docs/integrating.md) and [API reference](docs/openapi.yaml).
 
-```sh
-git clone https://github.com/chmouel/liseur-sync.git
-cd liseur-sync
-docker compose --profile sqlite up -d
-```
+[Report a security issue privately](SECURITY.md) · [MIT license](LICENSE)
 
-Use `--profile postgres` for bundled PostgreSQL or `--profile external` for an existing PostgreSQL server. See the [deployment guide](docs/deployment.md) for configuration, TLS, storage, and backups.
-
-With Compose directly, open `/ui/` to create the first account and add a folder of books. Folders are read-only until you explicitly enable uploads.
-
-## Build from source
-
-```sh
-go tool templ generate ./internal/webui/
-go build ./cmd/liseur-sync
-./liseur-sync serve
-```
-
-## Documentation
-
-- [Website](https://chmouel.github.io/liseur-sync/) and [installation guide](docs/deployment.md)
-- [Connecting AI assistants](https://chmouel.github.io/liseur-sync/assistants/)
-- [Client integration and sync protocol](docs/integrating.md)
-- [API reference](docs/openapi.yaml)
-- [KOReader reference](docs/koreader.md) and [CrossPoint reference](docs/crosspoint.md)
-
-## Security
-
-Please report vulnerabilities as described in [SECURITY.md](SECURITY.md), not through public GitHub issues.
-
-## License
-
-[MIT](LICENSE). The screenshot uses public-domain editions from [Standard Ebooks](https://standardebooks.org) and is generated by `scripts/screenshots.sh`.
+The screenshots show public-domain books from [Standard Ebooks](https://standardebooks.org).
