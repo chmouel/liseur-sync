@@ -39,10 +39,11 @@ type queuedTranslation struct {
 }
 
 type edition struct {
-	Pending []queuedTranslation `json:"pending,omitempty"`
-	User    string              `json:"user,omitempty"`
-	Book    string              `json:"book,omitempty"`
-	Server  string              `json:"server,omitempty"`
+	ResumeJob string              `json:"resume_job,omitempty"`
+	Pending   []queuedTranslation `json:"pending,omitempty"`
+	User      string              `json:"user,omitempty"`
+	Book      string              `json:"book,omitempty"`
+	Server    string              `json:"server,omitempty"`
 	narrate.Edition
 }
 
@@ -282,7 +283,10 @@ func (s *Server) pollTranslation(start edition) bool {
 			_, _, _ = s.submitEdition(e)
 		}
 		return true
-	case "failed", "mismatch", "paused":
+	case "failed", "paused":
+		e.ResumeJob = e.Job
+		return finish("failed")
+	case "mismatch":
 		return finish("failed")
 	default:
 		e.State = job.State

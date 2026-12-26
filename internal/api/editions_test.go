@@ -309,3 +309,91 @@ func TestEditionQueueRecovery(t *testing.T) {
 		t.Fatal("submitted a translation for a disabled reader")
 	}
 }
+
+func TestRetryFailedTranslation(t *testing.T) {
+	for _, tc := range []struct {
+		name, quality, wantJob   string
+		resumeStatus             int
+		wantResumes, wantSubmits int32
+	}{
+		{"cached work", "literary", "old", 200, 1, 0},
+		{"expired work", "literary", "new", 404, 1, 1},
+		{"changed quality", "fast", "new", 200, 0, 1},
+		{"lost resume response", "literary", "", 0, 1, 0},
+		{"already resumed", "literary", "old", 0, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFolderFixture(t)
+			id, digest := f.publishAs(t, "retry", "Birds", nil)
+			user := f.user.ID
+			var resumes, submits atomic.Int32
+			peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/jobs/old":
+					if resumes.Load() > 0 && tc.wantJob == "old" {
+						fmt.Fprint(w, `{"state":"running"}`)
+					} else {
+						fmt.Fprint(w, `{"state":"failed"}`)
+					}
+				case "/jobs/old/resume":
+					resumes.Add(1)
+					if tc.resumeStatus == 0 {
+						panic(http.ErrAbortHandler)
+					}
+					w.WriteHeader(tc.resumeStatus)
+				case "/jobs/translate":
+					submits.Add(1)
+					fmt.Fprint(w, `{"id":"new"}`)
+				default:
+					t.Errorf("unexpected request %s", r.URL.Path)
+				}
+			}))
+			defer peer.Close()
+			f.srv.Narration = narratetest.Server(peer.URL)
+			dir := t.TempDir()
+			f.srv.StartTranslations(t.Context(), dir)
+			e := edition{
+				User: user, Book: id, Server: peer.URL,
+				Edition: narrate.Edition{Source: digest, Job: "old", Target: "fr", Quality: "literary", State: "running"},
+				Pending: []queuedTranslation{{Translation: narrate.Translation{Language: "de", Quality: "fast"}, User: user}},
+			}
+			if err := f.srv.translations.save(e); err != nil {
+				t.Fatal(err)
+			}
+			if !f.srv.pollTranslation(e) {
+				t.Fatal("failed job still being polled")
+			}
+			f.srv.StartTranslations(t.Context(), dir)
+			if err := f.srv.translations.load(&e); err != nil {
+				t.Fatal(err)
+			}
+			if e.Job != "" || e.State != "failed" {
+				t.Fatalf("unexpected failed state: %+v", e)
+			}
+			if err := f.st.SetUserDisabled(t.Context(), user, true, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			retry := narrate.EditionChange{Action: "retry", Source: digest, Version: e.Version, Quality: tc.quality, Languages: []string{"fr"}}
+			if _, code, _ := f.srv.ChangeEdition(t.Context(), user, id, retry); code != 404 || resumes.Load() != 0 || submits.Load() != 0 {
+				t.Fatal("disabled reader could retry")
+			}
+			job, code, err := f.srv.ChangeEdition(t.Context(), f.other.ID, id, retry)
+			if err := f.srv.translations.load(&e); err != nil {
+				t.Fatal(err)
+			}
+			if len(e.Pending) != 1 || e.Pending[0].Language != "de" {
+				t.Fatalf("retry changed pending languages: %+v", e.Pending)
+			}
+			if e.User != f.other.ID || resumes.Load() != tc.wantResumes || submits.Load() != tc.wantSubmits {
+				t.Fatalf("resumes %d, submissions %d, edition %+v", resumes.Load(), submits.Load(), e)
+			}
+			if tc.wantJob == "" {
+				if err == nil || code != 502 || e.State != "failed" || e.ResumeJob != "old" {
+					t.Fatalf("lost resume response: %v, edition %+v", err, e)
+				}
+			} else if err != nil || job != tc.wantJob || e.Job != job || e.State != "queued" || e.ResumeJob != "" {
+				t.Fatalf("retry job %q: %v, edition %+v", job, err, e)
+			}
+		})
+	}
+}

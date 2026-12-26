@@ -128,6 +128,7 @@ func (s *Server) editQueue(ctx context.Context, user string, e *edition, c narra
 			return 409, errors.New("queue is not paused")
 		}
 		e.Pending = nil
+		e.ResumeJob = ""
 		e.State, e.Target, e.Quality = "", "", ""
 	case "skip":
 		if !paused || len(e.Pending) == 0 {
@@ -182,6 +183,10 @@ func (s *Server) editQueue(ctx context.Context, user string, e *edition, c narra
 			seen[tag.String()] = true
 			jobs = append(jobs, queuedTranslation{Translation: narrate.Translation{Language: tag.String(), Quality: c.Quality}, User: user})
 		}
+		if c.Action == "retry" && e.ResumeJob != "" && e.Quality == c.Quality {
+			e.User, e.State = user, "submitting"
+			break
+		}
 		if c.Action == "retry" {
 			e.Pending = append(jobs, e.Pending...)
 		} else {
@@ -205,6 +210,7 @@ func (e *edition) promote() {
 	e.Pending = e.Pending[1:]
 	e.User, e.Target, e.Quality = q.User, q.Language, q.Quality
 	e.State = "submitting"
+	e.ResumeJob = ""
 	e.Job, e.Server, e.Progress = "", "", nil
 }
 
@@ -235,11 +241,29 @@ func (s *Server) submitEdition(e edition) (string, int, error) {
 		return fail(409, "source unavailable or changed")
 	}
 	defer f.Close()
-	job, err := server.Translate(ctx, f, e.Target, e.Quality)
-	if err != nil {
-		return fail(502, "translation submission failed")
+	// A retry can reuse paid steps until the engine expires the job.
+	// Never submit a second job if the resume outcome is uncertain.
+	if e.ResumeJob != "" && e.Server == server.URL {
+		err = server.Control(ctx, e.ResumeJob, "resume")
+		if err == nil {
+			e.Job = e.ResumeJob
+		} else if !errors.Is(err, narrate.ErrGone) {
+			// A crash can leave a resumed job running before its ID is saved.
+			current, checkErr := server.Status(ctx, e.ResumeJob)
+			if checkErr != nil || (current.State != "queued" && current.State != "running" && current.State != "done") {
+				return fail(502, "translation resume failed")
+			}
+			e.Job = e.ResumeJob
+		}
 	}
-	e.Job, e.Server, e.State = job.ID, server.URL, "queued"
+	if e.Job == "" {
+		job, err := server.Translate(ctx, f, e.Target, e.Quality)
+		if err != nil {
+			return fail(502, "translation submission failed")
+		}
+		e.Job = job.ID
+	}
+	e.Server, e.State, e.ResumeJob = server.URL, "queued", ""
 	e.Version = uuid.NewString()
 	if err := t.save(e); err != nil {
 		_ = server.Control(ctx, e.Job, "pause")
