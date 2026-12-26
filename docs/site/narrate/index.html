@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Read along with your audiobook · LiseurSync</title>
-<meta name="description" content="Match an audiobook to your ebook with Liseur Narrate. Follow the narrator in the web reader or pick up reading where you stopped listening.">
+<meta name="description" content="Match an audiobook to your ebook with LiseurSync. Follow the narrator in the web reader or pick up reading where you stopped listening.">
 <link rel="icon" href="../img/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../site.css">
 </head>
@@ -30,7 +30,7 @@
       <img class="product-mark" src="../img/integrations/narrate.svg" width="64" height="64" alt="Liseur Narrate">
       <h1>Read along with your audiobook</h1>
       <p class="lede">Pause halfway through a chapter and pick up reading where you stopped listening.</p>
-      <p><a href="https://github.com/chmouel/liseur-narrate">Liseur Narrate</a> listens to the narrator and finds the same words in your ebook. It saves a transcript that pairs each matching passage with the time you hear it.</p>
+      <p>LiseurSync listens to the narrator and finds the same words in your ebook. It saves a transcript that pairs each matching passage with the time you hear it.</p>
       <div class="actions">
         <a class="button" href="#start">Try it with a book</a>
         <a class="button ghost" href="../storyteller/">Compare with Storyteller</a>
@@ -114,45 +114,35 @@
     <h2 id="setup-title">Where does the work happen?</h2>
     <div class="features">
       <article>
-        <h3>On your usual server</h3>
-        <p>The standard setup starts Liseur Narrate alongside LiseurSync. LiseurSync finds it automatically and uses it whenever you choose <b>Generate transcript</b>.</p>
+        <h3>Matching an existing recording</h3>
+        <p>LiseurSync matches the words on your own server. The first book in each language downloads a speech model of about 76&nbsp;MB. The recording stays on your server.</p>
       </article>
       <article>
-        <h3>On a faster computer</h3>
-        <p>Long books can take a while. To speed things up, run Liseur Narrate on a more powerful computer on your home network. LiseurSync sends it the ebook and recording and saves the results in your library.</p>
+        <h3>Making a new recording</h3>
+        <p>If you have an EPUB without an audiobook, LiseurSync can send the text to OpenAI to record it. You can try different voices before recording the whole book. OpenAI charges for previews too.</p>
       </article>
     </div>
     <details>
-      <summary>How do I choose another computer?</summary>
-      <p>Once Liseur Narrate is running on that computer, open <b>Settings → Administration → Narration</b> in LiseurSync. Enter its address under <b>Server URL</b>, save and restart LiseurSync. Use a private network you trust.</p>
-      <p><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#narration-server">Server setup instructions</a></p>
+      <summary>Can I use a second computer?</summary>
+      <p>You can send audiobook generation to another LiseurSync server. It receives the EPUB and uses its own OpenAI key. Your library server still handles translations and matches existing recordings.</p>
+      <p><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#narration-server">Configure a second server</a></p>
     </details>
   </div>
 </section>
 <section class="band" id="deploy" aria-labelledby="deploy-title">
   <div class="wrap">
     <div>
-      <h2 id="deploy-title">Run it on its own computer</h2>
-      <p>You only need Docker. Download the Compose file, start it, and tell LiseurSync where it is. The first book downloads a speech model of about 76&nbsp;MB, then everything runs on your own hardware.</p>
-      <p>If you installed LiseurSync with its installer, Narrate is already running and you can skip this.</p>
+      <h2 id="deploy-title">Set up narration</h2>
+      <p>The standard LiseurSync container includes the tools for matching recordings. You can adjust the CPU limit and model downloads in <b>Administration → Narration</b>.</p>
       <div class="actions">
-        <a class="button" href="https://github.com/chmouel/liseur-narrate#deploy-with-docker-compose">Deployment steps</a>
-        <a class="button ghost" href="https://github.com/chmouel/liseur-narrate">Liseur Narrate on GitHub</a>
+        <a class="button" href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#narration-server">Deployment guide</a>
       </div>
-    </div>
-    <div>
-      <pre class="cmd"><span class="c"># on the faster computer</span>
-curl -fsSLO https://raw.githubusercontent.com/chmouel/liseur-narrate/main/compose.yaml
-LISEUR_NARRATE_BIND=0.0.0.0 docker compose up -d
-
-<span class="c"># then in LiseurSync: Settings → Administration →</span>
-<span class="c"># Narration → http://that-computer:8765</span></pre>
     </div>
   </div>
 </section>
 </main>
 <footer>
-  <div class="wrap"><p><a href="../#integrations">All integrations</a> · <a href="../storyteller/">Narrate vs. Storyteller</a> · <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#audiobook-transcripts">Text-synced audiobooks</a> · <a href="https://github.com/chmouel/liseur-narrate">Liseur Narrate on GitHub</a></p></div>
+  <div class="wrap"><p><a href="../#integrations">All integrations</a> · <a href="../storyteller/">Narrate vs. Storyteller</a> · <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#audiobook-transcripts">Text-synced audiobooks</a> · <a href="https://github.com/chmouel/liseur-sync">LiseurSync on GitHub</a></p></div>
 </footer>
 </body>
 </html>

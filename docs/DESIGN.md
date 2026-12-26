@@ -682,6 +682,8 @@ book page. Sync runs alignment and translation in its own process when
 embedded processing is enabled. It stages the EPUB and ordered audio
 tracks under its cache directory and produces one recording timeline.
 Only audiobook generation can use another Sync server.
+[ADR-0079](adr/0079-embedded-narration.md) describes the worker lease,
+private downloads and explicit attachment.
 
 Sync caches job IDs so it can resume polling after a restart. Before
 import it rechecks the recording and the reader’s access. A temporary

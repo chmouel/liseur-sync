@@ -29,8 +29,8 @@ recover a server-wide furthest position after reinstalling.
 
 `scripts/install.sh` sets up Docker Compose (SQLite or bundled
 PostgreSQL) in `~/.local/share/liseur-sync`. It asks for a books folder,
-how the server will be reached, and whether to run the bundled
-narration server, then starts everything, waits for `/healthz`, creates the
+how the server will be reached, and whether to enable narration.
+It starts Sync, waits for `/healthz`, creates the
 first account as an administrator, and adds the books folder to that
 account's library.
 
@@ -41,19 +41,19 @@ curl -fsSL https://raw.githubusercontent.com/chmouel/liseur-sync/main/scripts/in
 Its choices go in `compose.override.yaml` next to `compose.yaml`, which
 Compose merges on every command run from that directory:
 
-- The books folder is mounted at the same path in the app and the
-  narration server, read-only unless you allowed uploads, and becomes
+- The books folder is mounted at its original path in Sync, read-only
+  unless you allowed uploads, and becomes
   `LISEUR_FOLDER_ROOTS`. Allowing uploads only makes the mount writable:
   tick **Accepts uploads** on the folder in the admin settings as well.
 - **Local access** publishes the port on all interfaces and sets
   `LISEUR_INSECURE_HTTP=true`, so logging in over `http://` works on a
   home network. **Proxy access** publishes on `127.0.0.1` only and
   trusts `X-Forwarded-Proto` from the Compose subnet; see [TLS](#tls).
-- Declining narration moves `liseur-narrate` into a profile that
-  is never started.
+- Declining narration sets `LISEUR_NARRATE_EMBEDDED=false` in the override.
+  Re-run the installer interactively to change that choice.
 
-Re-running is safe: it keeps `.env`, the existing `compose.yaml` unless
-you ask for a fresh one, and the books folder from the last run.
+Re-running keeps `.env` and the books folder from the last run.
+Refresh older Compose files interactively before an unattended upgrade.
 
 Non-interactive: `--yes --db=sqlite|postgres --port=N --books=PATH
 --access=local|proxy --no-narrate --install-dir=PATH`. In that mode
@@ -1053,14 +1053,13 @@ in the reader with position sync.
 
 On the book page, pair a local audiobook or link an Audiobookshelf recording.
 Choose **Generate transcript** to align the EPUB with the recording.
-Narrate accepts a single M4B or up to 1,000 MP3, OGG or Opus tracks.
+Sync accepts a single M4B or up to 1,000 MP3, OGG or Opus tracks.
 Local tracks follow filename order. For Audiobookshelf, Sync skips
-excluded tracks and follows the server's playback order. Split recordings need a Narrate server that lists
-`tracks` in its `/healthz` response.
+excluded tracks and follows the server's playback order.
 You can close the page while it runs. Return to the book to pause, resume
 or cancel the job. If it fails, choose **Retry** before the deadline shown
-to continue from the last saved point. Narrate keeps failed jobs for 24
-hours and paused jobs until you resume or cancel them. Cancelling discards the
+to continue from the last saved point. Sync keeps failed jobs for 24
+hours by default and paused jobs until you resume or cancel them. Cancelling discards the
 job and leaves the originals intact.
 
 To use an existing transcript, open **⋯** next to **Generate transcript**.
@@ -1077,53 +1076,80 @@ one second but cannot verify the remote audio hash.
 
 ### Narration server
 
-When Narrate has an OpenAI API key, every signed-in reader can request
-translations of EPUBs in their folders. Narrate sends the book text to
-OpenAI and charges the server account for each language. Everyone who can
-open the book shares one multilingual EPUB and can manage its queue.
-The original file stays unchanged.
+Compose enables narration inside Sync. For a standalone installation,
+enable it in **Settings → Administration → Narration**. That checkbox
+sets both `enabled` and `embedded` unless an environment variable
+controls one of them. For manual setup, set `embedded = true` in
+`[narrate]` and keep `enabled = true`. Restart Sync after saving changes. The same form and the same `[narrate]` table in
+[liseur-sync.toml](../liseur-sync.example.toml) apply to each server.
+Environment overrides are read-only in the form. Keep the configuration
+file and its backups private. Sync needs the original OpenAI key and
+outgoing worker token to make requests.
 
-Before upgrading from private editions, finish any running jobs and
-download the copies you want to keep. Sync leaves those files in the
-cache and starts a fresh shared queue for each book.
+The container includes FFmpeg, ffprobe and ONNX Runtime. Alignment runs
+locally and downloads a QuartzNet model (about 76 MB per language) into
+the Sync cache on first use. You can turn off downloads and mount a
+model directory at `LISEUR_MODEL_DIR`. Static binaries can translate
+and use a remote worker. Local speech generation needs FFmpeg and
+ffprobe on the search path. Local alignment also needs a CGO build
+and ONNX Runtime (`LISEUR_ORT_LIB`).
 
-Compose starts [liseur-narrate](https://github.com/chmouel/liseur-narrate)
-by default. It downloads each language's QuartzNet model (~76 MB) on first
-use into the `narrate-models` volume. In `.env`, set
-`LISEUR_ALLOW_DOWNLOAD=0` to disable downloads or
-`LISEUR_MODEL_DIR=/srv/models/quartznet` to mount a pre-downloaded model
-read-only. `LISEUR_NARRATE_THREADS` defaults to 2.
+**Costs and access.** Anyone who can open an EPUB can request paid
+translations and recordings, including previews. OpenAI receives the
+text and charges the account on the server doing the work. The shared
+translation queue builds a multilingual EPUB for everyone with access.
+Private copies, previews and audiobook downloads belong to the requesting
+reader. **Attach to book** adds a full M4B under the usual upload rules.
+It requires a writable folder that accepts uploads and cannot replace
+a recording. You can also build a narrated EPUB from an existing recording.
 
-To use another server, open **Narration** in the admin settings.
-Enter one URL or a comma-separated list in priority order, such as
-`http://gpu:8765, http://cpu:8765`. Save and restart Sync. Each new job
-uses the first server that passes the health check. Each unreachable
-server can add up to 1.5 seconds to discovery. Existing jobs stay
-on the server that accepted them, even after a restart. Keep that URL in
-the list until its jobs finish.
+#### Use a second Sync server for audiobook generation
 
-Add `--scale liseur-narrate=0` to
-`docker compose up` to skip the bundled service. Keep the server on a
-trusted network. It has no TLS.
+1. On the worker, enable narration and incoming jobs. Set its OpenAI
+   key, models and resource limits, save and restart. Create a token
+   for an administrator with only the `narrate-generate` scope.
+2. On the library server, enable narration and enter the worker's HTTPS
+   base URL and token. Test the connection, save and restart. Keep
+   incoming jobs off here unless scripts or another server need them.
 
-Sync pairs with each server the first time it reaches it: the server
-hands over a token, Sync saves it in its database and sends it with every
-request. After that the server turns away other clients, so there is
-nothing to configure. If the admin page says the server is paired with
-another client, or you reset Sync's database, stop the server, delete
-`pairing-token` from its jobs folder and start it again. Sync pairs again
-on its next check.
+Sync sends the EPUB and voice choices to the worker. Translation and
+alignment stay on the library server. It needs its own OpenAI key for
+translations. If the worker goes offline, Sync waits for it. Finish
+pending jobs before changing the URL or rotating the token. A new token
+cannot retrieve another token's jobs. For direct uploads from the
+[command-line scripts](integrating.md#narration-jobs), use a separate
+`narrate` token on the server that will process the files.
 
 | `[narrate]` setting | Environment variable | Default |
 |---|---|---|
-| `enabled` | `LISEUR_NARRATE_ENABLED` | `true` |
-| `url` (comma-separated, in priority order) | `LISEUR_NARRATE_URL` | localhost, then `liseur-narrate`, on port 8765 |
-| `socket` | `LISEUR_NARRATE_SOCKET` | `$XDG_RUNTIME_DIR/liseur-narrate.sock` or `~/.local/share/liseur-narrate.sock` |
+| `enabled`, `embedded` | `LISEUR_NARRATE_ENABLED`, `LISEUR_NARRATE_EMBEDDED` | `enabled = true`, `embedded = false`. Compose sets `LISEUR_NARRATE_EMBEDDED=true` |
+| `accept_incoming` | `LISEUR_NARRATE_ACCEPT_INCOMING` | false |
+| `openai_key` | `OPENAI_API_KEY` | None |
+| `remote_url`, `remote_token` | `LISEUR_NARRATE_REMOTE_URL`, `LISEUR_NARRATE_REMOTE_TOKEN` | Local generation |
+| `threads`, `cpu_limit`, `chunk_seconds` | `LISEUR_NARRATE_THREADS`, `LISEUR_NARRATE_CPU_LIMIT`, `LISEUR_NARRATE_CHUNK_SECONDS` | Half the CPUs, 90%, 30 seconds |
+| `retention`, `allow_download` | `LISEUR_NARRATE_RETENTION`, `LISEUR_NARRATE_ALLOW_DOWNLOAD` | 24h, true |
 | `audiobookshelf_paths` | `LISEUR_NARRATE_AUDIOBOOKSHELF_PATHS` | No mappings |
 
-Mount the library at the same path in both containers to avoid uploads.
-Sync streams the files over HTTP if the server is remote, the port is
-forwarded or the files are inaccessible.
+When editing TOML directly, set `token_url` to the same URL as
+`remote_url`. For environment configuration supply both worker variables
+together. Set `audio_roots` in TOML to the local mounts an administrator
+may select in the web form.
+
+#### Upgrading from a separate Narrate service
+
+Finish running jobs and download any results you need before upgrading.
+Keep the Sync data volumes. Existing library recordings and transcripts
+stay in place. The old service's queue, models and pairing token do not
+move into Sync. Remove its Compose service and socket mounts, including
+any overrides, and refresh the Compose file. The interactive installer
+can refresh it for you. The old `url` and `socket` settings are ignored.
+Configure the OpenAI key on each server that will use it.
+
+If you used `LISEUR_ALLOW_DOWNLOAD=0`, set
+`LISEUR_NARRATE_ALLOW_DOWNLOAD=false` in the Sync service environment
+before upgrading. The old Compose `.env` entry alone will no longer
+prevent downloads. Move any read-only model mounts to Sync and point
+`LISEUR_MODEL_DIR` at the directory inside the container.
 
 ### Audiobookshelf recordings
 
@@ -1141,8 +1167,7 @@ configured folder roots (their library folders if no roots are set)
 or enter another absolute path.
 
 **Stream from Audiobookshelf** requires download
-permission. Sync keeps the API key and streams the audio without saving
-a copy.
+permission. Sync uses the API key to stage a temporary copy in its job cache.
 
 If you used the old alignment worker, remove it and its Compose override.
 Existing M4B links and reading positions stay intact.
@@ -1418,7 +1443,7 @@ edit already changed an identifier, Sync cannot recover the old one.
 
 Live speech-to-text is gone: the server no longer transcribes audio clips
 to pin a listening position to a sentence. A short transcript made by
-[liseur-narrate](#audiobook-transcripts) does the same job, and better,
+[Sync](#audiobook-transcripts) does the same job, and better,
 for an audiobook that should follow the page. Locate still answers, from
 chapter interpolation or from the transcript's own passage timings.
 

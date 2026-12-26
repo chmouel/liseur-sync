@@ -62,7 +62,7 @@
           </tr>
           <tr>
             <th scope="row">Long books</th>
-            <td><span class="col-label">Liseur Narrate</span>You can <a href="../narrate/#setup">use a faster computer</a> for the matching and leave your library on your home server. If you pause or the job fails, you have 24 hours by default to resume from the last saved point.</td>
+            <td><span class="col-label">Liseur Narrate</span>LiseurSync <a href="../narrate/#setup">matches recordings locally</a>. You can resume a paused job or retry a failed job from the last saved point. Sync keeps failed jobs for 24 hours by default.</td>
             <td><span class="col-label">Storyteller</span>You can queue several books at once. If a book needs another pass, you can reuse the work Storyteller saved or start over with a different speech model.</td>
           </tr>
           <tr>
@@ -116,12 +116,12 @@
           </tr>
           <tr>
             <th scope="row">Languages</th>
-            <td><span class="col-label">Liseur Narrate</span>The <a href="https://github.com/chmouel/liseur-narrate#acoustic-models">QuartzNet language packs</a>, including English, French, German, Italian, Spanish, Portuguese, Polish, Russian and Japanese.</td>
+            <td><span class="col-label">Liseur Narrate</span>The <a href="https://github.com/chmouel/liseur-sync/blob/main/internal/narrate/ctc/models.go">QuartzNet language packs</a>, including English, French, German, Italian, Spanish, Portuguese, Polish, Russian and Japanese.</td>
             <td><span class="col-label">Storyteller</span>MMS covers <a href="https://storyteller.sh/blog/20260920_quartznet/">more than 1,000 languages</a>. If your book is in a rare language, Storyteller is the safer choice.</td>
           </tr>
           <tr>
             <th scope="row">Hardware</th>
-            <td><span class="col-label">Liseur Narrate</span>CPU only. It runs next to LiseurSync or on any computer you point LiseurSync at, and it pauses when the machine is busy.</td>
+            <td><span class="col-label">Liseur Narrate</span>LiseurSync uses the CPU on your library server. You can set a usage limit in the narration settings.</td>
             <td><span class="col-label">Storyteller</span>CPU, NVIDIA or AMD graphics cards, Apple Silicon, or a second machine running its helper tool. Storyteller reports <a href="https://storyteller.sh/blog/20260920_quartznet/">much faster runs on a GPU</a>.</td>
           </tr>
           <tr>
@@ -165,7 +165,7 @@
     <div class="prose">
       <p>Start with the same translation and an unabridged recording. A narrator might skip a printed introduction or read an extra page of credits. If you pause during credits that have no match in the text, LiseurSync leaves your ebook in place.</p>
       <p>A different translation can change nearly every sentence. Narrate can reject the pair if it finds too little in common. If you switch narrators, generate a fresh transcript even if the words are identical. Each narrator reads at a different pace.</p>
-      <p>Narrate uses <a href="https://storyteller-platform.dev/blog/20260920_quartznet/">speech models published by Storyteller</a>. Check the <a href="https://github.com/chmouel/liseur-narrate#acoustic-models">supported languages</a> before you start. To compare accuracy on your own book, play the same chapter break in both readers and check where the highlight lands after a skipped heading or a long pause.</p>
+      <p>Narrate uses <a href="https://storyteller-platform.dev/blog/20260920_quartznet/">speech models published by Storyteller</a>. Check the <a href="https://github.com/chmouel/liseur-sync/blob/main/internal/narrate/ctc/models.go">supported languages</a> before you start. To compare accuracy on your own book, play the same chapter break in both readers and check where the highlight lands after a skipped heading or a long pause.</p>
     </div>
     <div class="actions">
       <a class="button" href="../narrate/">Set up Liseur Narrate</a>
@@ -175,7 +175,7 @@
 </section>
 </main>
 <footer>
-  <div class="wrap"><p><a href="../#integrations">All integrations</a> · <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#audiobook-transcripts">Audiobook setup</a> · <a href="https://github.com/chmouel/liseur-narrate">Liseur Narrate on GitHub</a></p></div>
+  <div class="wrap"><p><a href="../#integrations">All integrations</a> · <a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#audiobook-transcripts">Audiobook setup</a> · <a href="https://github.com/chmouel/liseur-sync">LiseurSync on GitHub</a></p></div>
 </footer>
 </body>
 </html>

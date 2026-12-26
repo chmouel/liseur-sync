@@ -102,6 +102,7 @@ loose ends that must come before any of it, are in
 | [0076](0076-audiobookshelf-transcripts.md) | Audiobookshelf transcript requirement | Now | Accepted | Supersedes the mapping rules in ADR-0055 |
 | [0077](0077-integration-settings.md) | Integration settings authorization | Now | Accepted | An admin session and CSRF token authorize integration settings |
 | [0078](0078-catalog-audiobooks.md) | Audiobook availability in the catalog | Client | Implemented | Nothing outstanding |
+| [0079](0079-embedded-narration.md) | Embedded narration and audiobook workers | Server | Implemented | Nothing outstanding |
 
 ## Convention
 
