@@ -20,6 +20,7 @@ const ASSETS = [
   new URL('./assets/audio-media-session.js', self.location).href,
   new URL('./assets/audio-seek.js', self.location).href,
   new URL('./assets/audio-wake-lock.js', self.location).href,
+  new URL('./assets/field-help.js', self.location).href,
   new URL('./assets/offline-account.js', self.location).href,
   new URL('./assets/offline-storage.js', self.location).href,
   new URL('./assets/offline-sync.js', self.location).href,

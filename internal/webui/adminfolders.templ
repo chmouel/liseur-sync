@@ -216,11 +216,11 @@ templ adminFolderForm(prefix string, csrf string, roots []string, acceptsUploads
 				}
 			</p>
 		}
-		<label>
+		<label title="The name readers see in the library. It can differ from the directory name.">
 			Name
 			<input type="text" name="name" required maxlength="120" autocomplete="off"/>
 		</label>
-		<label>
+		<label title="The full path to the folder as seen by Sync. In a container, use the path inside the container.">
 			Root path
 			<input type="text" name="root" required placeholder="/srv/books" autocomplete="off" aria-describedby="folder-root-hint"/>
 		</label>
@@ -228,7 +228,7 @@ templ adminFolderForm(prefix string, csrf string, roots []string, acceptsUploads
 			A Calibre library or a plain tree of books; the kind is read off
 			the disk, not chosen here.
 		</p>
-		<label class="check"><input type="checkbox" name="accepts_uploads" checked?={ acceptsUploads }/> Allow uploads and book deletion</label>
+		<label title="Allow uploads and permanent file deletion in this folder. Leave off to keep it read-only." class="check"><input type="checkbox" name="accepts_uploads" checked?={ acceptsUploads }/> Allow uploads and book deletion</label>
 		<p class="muted folder-hint">Uploads create files in this directory. Book deletion removes files. Uncheck this for a read-only library.</p>
 		<div class="form-actions">
 			<button type="submit" class="primary">Watch this folder</button>

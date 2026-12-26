@@ -102,7 +102,7 @@ templ adminMirrorEditForm(prefix string, csrf string, users []store.User, v mirr
 				<input type="hidden" name="legacy" value="1"/>
 			}
 			if v.Original == "" {
-				<label>Name
+				<label title="A short name that identifies this connection. Use lowercase letters, numbers and hyphens.">Name
 					<input name="name" required pattern="[a-z0-9][a-z0-9-]{0,31}" value={ v.Config.Name } placeholder="orbit" autocomplete="off"/>
 				</label>
 				<p class="muted">
@@ -114,7 +114,7 @@ templ adminMirrorEditForm(prefix string, csrf string, users []store.User, v mirr
 			} else {
 				<p>Name <code>{ v.Config.Name }</code></p>
 			}
-			<label class="check">
+			<label title="Exchange reading positions with the other server. Switch it off to pause the connection and keep its settings." class="check">
 				if v.Config.Enabled {
 					<input type="checkbox" name="enabled" checked/>
 				} else {
@@ -122,7 +122,7 @@ templ adminMirrorEditForm(prefix string, csrf string, users []store.User, v mirr
 				}
 				Enable this mirror
 			</label>
-			<label>Protocol
+			<label title="Choose the service running on the other server. Changing protocols clears the saved sign-in credential.">Protocol
 				<select name="protocol" required>
 					if v.BookOrbit {
 						<option value="kosync">KOReader sync</option>
@@ -137,14 +137,14 @@ templ adminMirrorEditForm(prefix string, csrf string, users []store.User, v mirr
 				Changing the protocol clears the saved credential, because
 				the two are not interchangeable.
 			</p>
-			<label>Peer URL
+			<label title="The address of the other server’s sync service. Include its API path.">Peer URL
 				if v.BookOrbit {
 					<input name="base_url" type="url" required value={ v.Config.BaseURL } placeholder="https://orbit.example/api/v1"/>
 				} else {
 					<input name="base_url" type="url" required value={ v.Config.BaseURL } placeholder="https://reader.example/sync"/>
 				}
 			</label>
-			<label>Local account
+			<label title="The Sync account whose reading positions are exchanged with the other server.">Local account
 				<select name="account" required>
 					for _, user := range users {
 						if user.Name == v.Config.Account {
@@ -155,10 +155,10 @@ templ adminMirrorEditForm(prefix string, csrf string, users []store.User, v mirr
 					}
 				</select>
 			</label>
-			<label>Peer username
+			<label title="The username used to sign in on the other server.">Peer username
 				<input name="remote_user" required value={ v.Config.RemoteUser } autocomplete="username"/>
 			</label>
-			<label>Peer password
+			<label title="Use the password for the other server. Leave blank to keep the saved credential.">Peer password
 				<input name="remote_password" type="password" autocomplete="new-password" placeholder={ mirrorPasswordPlaceholder(v.HasKey) }/>
 			</label>
 			if v.CredentialFromEnv != "" {
@@ -179,7 +179,7 @@ templ adminMirrorEditForm(prefix string, csrf string, users []store.User, v mirr
 				<p class="muted">On KOReader sync, the password is converted to the KOReader key and never stored or shown.</p>
 			}
 			<p class="muted">Leave the password blank to keep the saved credential.</p>
-			<label>Device name on peer
+			<label title="How this Sync server appears in the other server’s list of devices.">Device name on peer
 				<input name="device_id" required value={ v.Config.DeviceID } placeholder="liseur-sync"/>
 			</label>
 			if v.BookOrbit {
@@ -192,10 +192,10 @@ templ adminMirrorEditForm(prefix string, csrf string, users []store.User, v mirr
 					size and filename. Leave both blank if the two servers do not
 					share storage.
 				</p>
-				<label>Library directory on the peer
+				<label title="Where BookOrbit sees the shared library. Set both directories if the two servers use different paths for the same files.">Library directory on the peer
 					<input name="peer_path_prefix" value={ v.Config.PeerPathPrefix } placeholder="/books"/>
 				</label>
-				<label>The same directory here
+				<label title="Where Sync sees the shared library. This replaces the matching part of the BookOrbit path.">The same directory here
 					<input name="local_path_prefix" value={ v.Config.LocalPathPrefix } placeholder="/srv/library"/>
 				</label>
 			}

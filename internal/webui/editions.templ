@@ -83,15 +83,15 @@ templ editionPicker(path, csrf string, v editionView) {
 			} else {
 				@editionFields(csrf, "add", v)
 				<h2 id="edition-heading">Add languages to the shared EPUB</h2>
-				<label class="edition-search" hidden>
+				<label title="Filter the languages shown below without clearing your selections." class="edition-search" hidden>
 					Find a language
 					<input type="search" autocomplete="off" placeholder="Search languages"/>
 				</label>
 				<fieldset class="edition-options">
-					<legend>Choose languages</legend>
+					<legend title="Choose translations to add to the shared book. Each language is billed separately.">Choose languages</legend>
 					<div>
 						for _, l := range v.choices() {
-							<label class="check"><input type="checkbox" name="language" value={ l.Code }/>{ l.Name }</label>
+							<label title="Add this language to the shared EPUB for everyone who can open the book." class="check"><input type="checkbox" name="language" value={ l.Code }/>{ l.Name }</label>
 						}
 					</div>
 				</fieldset>
@@ -101,9 +101,9 @@ templ editionPicker(path, csrf string, v editionView) {
 				<p>Narrate will convert a copy to EPUB 3. The original EPUB 2 file stays unchanged.</p>
 			}
 			<fieldset class="edition-quality">
-				<legend>Translation quality</legend>
+				<legend title="Extra review passes check consistency and style and use more of the OpenAI budget.">Translation quality</legend>
 				for _, q := range []string{"fast","standard","literary"} {
-					<label class="check">
+					<label title="Choose how many checks to run on the translation. A more thorough review costs more." class="check">
 						<input type="radio" name="quality" value={ q } checked?={ q==v.defaultQuality() } required/>
 						<span>
 							{ qualityName(q) }
@@ -123,7 +123,7 @@ templ editionPicker(path, csrf string, v editionView) {
 			</fieldset>
 			<div class="edition-consent">
 				Narrate will send the full book text to OpenAI. Each language adds a separate translation charge.
-				<label class="check"><input type="checkbox" name="consent" value="yes" required/>I agree to send the text and bill the server’s OpenAI account.</label>
+				<label title="Authorize sending the book to OpenAI and charging the server’s account for each selected language." class="check"><input type="checkbox" name="consent" value="yes" required/>I agree to send the text and bill the server’s OpenAI account.</label>
 			</div>
 			<div class="edition-actions">
 				<button type="button" class="edition-close" hidden>Cancel</button>

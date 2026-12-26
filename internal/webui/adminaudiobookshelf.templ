@@ -78,7 +78,7 @@ templ adminAudiobookshelfForm(prefix string, csrf string, v audiobookshelfAdminV
 		<h3>Settings</h3>
 		<form method="post" action={ prefix + "admin/audiobookshelf" } autocomplete="off">
 			<input type="hidden" name="csrf" value={ csrf }/>
-			<label class="check">
+			<label title="Connect Sync to Audiobookshelf so it can follow listening progress and link recordings to ebooks." class="check">
 				if v.SavedEnabled {
 					<input type="checkbox" name="enabled" checked/>
 				} else {
@@ -86,7 +86,7 @@ templ adminAudiobookshelfForm(prefix string, csrf string, v audiobookshelfAdminV
 				}
 				Follow this account's audiobooks
 			</label>
-			<label>Server URL
+			<label title="The base address of your Audiobookshelf server, including any path prefix.">Server URL
 				<input name="base_url" type="url" value={ v.SavedURL } placeholder="https://audiobooks.example.com"/>
 			</label>
 			<p class="muted">
@@ -94,7 +94,7 @@ templ adminAudiobookshelfForm(prefix string, csrf string, v audiobookshelfAdminV
 				carry a username, password, query string or fragment. HTTPS is
 				required unless the server runs with <code>insecure_http</code>.
 			</p>
-			<label>Local account
+			<label title="Only this Sync account follows the listening activity from the connected Audiobookshelf account.">Local account
 				<select name="account" required>
 					if v.SavedAccount == "" {
 						<option value="" selected>Choose an account</option>
@@ -114,7 +114,7 @@ templ adminAudiobookshelfForm(prefix string, csrf string, v audiobookshelfAdminV
 				The local liseur-sync account whose reading is followed. Only
 				that account sees the matching page.
 			</p>
-			<label>API key
+			<label title="A key from the Audiobookshelf account whose recordings and listening activity you want to use.">API key
 				<input name="api_key" type="password" autocomplete="new-password" placeholder={ v.KeyPlaceholder() }/>
 			</label>
 			<p class="muted">

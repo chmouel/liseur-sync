@@ -400,7 +400,7 @@ func TestReaderPageCarriesTheReadingFooter(t *testing.T) {
 		`id="reader-goto-input"`,
 		`id="reader-size-down"`,
 		`id="reader-size-up"`,
-		`<label for="reader-footer-mode">Footer</label>`,
+		`for="reader-footer-mode">Footer</label>`,
 		`<select id="reader-footer-mode" name="footer">`,
 		`<option value="chapter">Chapter</option>`,
 		`<option value="positions-chapter">Positions left in chapter</option>`,

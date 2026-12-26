@@ -114,7 +114,7 @@ templ searchBody(prefix, csrf string, v SearchView) {
 // the same.
 templ searchForm(prefix string, v SearchView, autofocus bool) {
 	<form class="searchform" method="get" action={ prefix + "folders/" + v.FolderID + "/search" }>
-		<label class="visually-hidden" for="search-q">Find a book in this folder</label>
+		<label title="Search within this folder instead of the whole library." class="visually-hidden" for="search-q">Find a book in this folder</label>
 		<input
 			id="search-q"
 			type="search"

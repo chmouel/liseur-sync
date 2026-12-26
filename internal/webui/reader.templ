@@ -145,23 +145,23 @@ templ readerPage(v ReaderView, csrf string) {
 						<summary class="reader-icon-btn" title="Reader settings" aria-label="Reader settings">Aa</summary>
 						<form id="reader-settings-form" autocomplete="off">
 							<fieldset>
-								<legend>Theme</legend>
-								<label class="chip"><input type="radio" name="theme" value="original"/> Publisher</label>
-								<label class="chip"><input type="radio" name="theme" value="light"/> Light</label>
-								<label class="chip"><input type="radio" name="theme" value="sepia"/> Sepia</label>
-								<label class="chip"><input type="radio" name="theme" value="dark"/> Dark</label>
-								<label class="chip"><input type="radio" name="theme" value="tokyo-night"/> Tokyo Night</label>
-								<label class="chip"><input type="radio" name="theme" value="rose-pine"/> Rosé Pine</label>
-								<label class="chip"><input type="radio" name="theme" value="black"/> Black</label>
+								<legend title="Choose how the page and text look in this browser.">Theme</legend>
+								<label title="Keep the book’s own text and background colors." class="chip"><input type="radio" name="theme" value="original"/> Publisher</label>
+								<label title="Use dark text on a light page." class="chip"><input type="radio" name="theme" value="light"/> Light</label>
+								<label title="Use a warm, paper-colored background." class="chip"><input type="radio" name="theme" value="sepia"/> Sepia</label>
+								<label title="Use light text on a dark background." class="chip"><input type="radio" name="theme" value="dark"/> Dark</label>
+								<label title="Use a dark blue background with cool text colors." class="chip"><input type="radio" name="theme" value="tokyo-night"/> Tokyo Night</label>
+								<label title="Use a muted dark background with soft, warm text." class="chip"><input type="radio" name="theme" value="rose-pine"/> Rosé Pine</label>
+								<label title="Use a black background for reading in low light." class="chip"><input type="radio" name="theme" value="black"/> Black</label>
 							</fieldset>
 							<fieldset>
-								<legend>Font</legend>
-								<label class="chip"><input type="radio" name="font" value="publisher"/> Publisher</label>
-								<label class="chip"><input type="radio" name="font" value="serif"/> Serif</label>
-								<label class="chip"><input type="radio" name="font" value="sans"/> Sans-serif</label>
+								<legend title="Choose the typeface used to display the book.">Font</legend>
+								<label title="Use the typefaces specified by the book." class="chip"><input type="radio" name="font" value="publisher"/> Publisher</label>
+								<label title="Use a typeface with small strokes at the ends of letters." class="chip"><input type="radio" name="font" value="serif"/> Serif</label>
+								<label title="Use a typeface with simple strokes and no serifs." class="chip"><input type="radio" name="font" value="sans"/> Sans-serif</label>
 							</fieldset>
 							<div class="row row-size">
-								<label for="reader-size-range">Font size</label>
+								<label title="Make the book text larger or smaller. Changing the size can change how many pages fit in a chapter." for="reader-size-range">Font size</label>
 								<div class="reader-size-control">
 									<button type="button" id="reader-size-down" class="reader-size-step" aria-label="Decrease font size">−</button>
 									<input id="reader-size-range" type="range" name="size" min="70" max="350" step="5"/>
@@ -169,7 +169,7 @@ templ readerPage(v ReaderView, csrf string) {
 								</div>
 								<output id="reader-size-out"></output>
 							</div>
-							<label class="row">
+							<label title="Adjust the space between lines. Publisher keeps the spacing set in the book." class="row">
 								Line spacing
 								<select name="spacing">
 									<option value="0">Publisher</option>
@@ -181,11 +181,11 @@ templ readerPage(v ReaderView, csrf string) {
 								</select>
 							</label>
 							<div class="row2">
-								<label class="chip"><input type="checkbox" name="justify"/> Justify</label>
-								<label class="chip"><input type="checkbox" name="hyphenate"/> Hyphenate</label>
-								<label class="chip"><input type="checkbox" name="autohide"/> Auto-hide bars</label>
+								<label title="Adjust the space between words so both edges of a paragraph line up." class="chip"><input type="checkbox" name="justify"/> Justify</label>
+								<label title="Allow long words to break at the end of a line when the browser supports the book’s language." class="chip"><input type="checkbox" name="hyphenate"/> Hyphenate</label>
+								<label title="Hide the reading controls while you read to leave more room for the page." class="chip"><input type="checkbox" name="autohide"/> Auto-hide bars</label>
 							</div>
-							<label class="row">
+							<label title="Choose one or two columns, or let the reader choose based on the available width." class="row">
 								Columns
 								<select name="columns">
 									<option value="auto">Auto</option>
@@ -193,7 +193,7 @@ templ readerPage(v ReaderView, csrf string) {
 									<option value="2">2</option>
 								</select>
 							</label>
-							<label class="row">
+							<label title="Adjust the blank space on either side of the text." class="row">
 								Margins
 								<select name="margin">
 									<option value="none">None</option>
@@ -203,7 +203,7 @@ templ readerPage(v ReaderView, csrf string) {
 								</select>
 							</label>
 							<div class="row">
-								<label for="reader-footer-mode">Footer</label>
+								<label title="Choose what appears at the bottom of the page, such as the chapter or estimated reading time left." for="reader-footer-mode">Footer</label>
 								<select id="reader-footer-mode" name="footer">
 									<option value="chapter">Chapter</option>
 									<option value="positions-chapter">Positions left in chapter</option>
@@ -440,7 +440,7 @@ templ readerPage(v ReaderView, csrf string) {
 				<form id="reader-goto-form" method="dialog">
 					<h2 id="reader-goto-title">Go to</h2>
 					<div class="reader-goto-row">
-						<label for="reader-goto-input" id="reader-goto-label" class="reader-goto-label">Location</label>
+						<label title="Jump to a different place in this book using the location shown here." for="reader-goto-input" id="reader-goto-label" class="reader-goto-label">Location</label>
 						<input
 							type="number"
 							id="reader-goto-input"

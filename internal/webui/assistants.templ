@@ -30,9 +30,9 @@ templ consentBody(prefix string, csrf string, v consentView) {
 				<input type="hidden" name={ f.Name } value={ f.Value }/>
 			}
 			<fieldset class="consent-scopes">
-				<legend>Allow this assistant to access</legend>
+				<legend title="Select which information and actions the assistant can use on your behalf.">Allow this assistant to access</legend>
 				for _, sc := range v.Scopes {
-					<label class="check consent-scope">
+					<label class="check consent-scope" title={ sc.Description }>
 						<input type="checkbox" name="grant" value={ sc.Name } checked?={ !sc.OptIn() }/>
 						<span>
 							<b>{ sc.Title }</b>
@@ -200,12 +200,12 @@ templ adminAssistantsBody(prefix string, csrf string, v adminAssistantsView) {
 					<input type="hidden" name="csrf" value={ csrf }/>
 					<input type="hidden" name="kind" value="metadata"/>
 					<p>
-						<label for="oauth-metadata-url">Client ID Metadata Document URL</label>
+						<label title="The HTTPS address of the document that describes this app and its allowed callback addresses." for="oauth-metadata-url">Client ID Metadata Document URL</label>
 						<input id="oauth-metadata-url" name="metadata_url" type="url" required placeholder="https://example.com/oauth/client.json"/>
 						<span class="muted">The exact HTTPS URL the application uses as its client ID. Its redirect URIs are read from that document every time it connects.</span>
 					</p>
 					<p>
-						<label for="oauth-metadata-name">Name (optional)</label>
+						<label title="A display name to help you recognize this assistant later." for="oauth-metadata-name">Name (optional)</label>
 						<input id="oauth-metadata-name" name="name" maxlength="80"/>
 					</p>
 					<button type="submit" class="primary">Allow</button>
@@ -217,15 +217,15 @@ templ adminAssistantsBody(prefix string, csrf string, v adminAssistantsView) {
 					<input type="hidden" name="csrf" value={ csrf }/>
 					<input type="hidden" name="kind" value="registered"/>
 					<p>
-						<label for="oauth-client-name">Name</label>
+						<label title="The application name readers will see when granting access." for="oauth-client-name">Name</label>
 						<input id="oauth-client-name" name="name" maxlength="80" required/>
 					</p>
 					<p>
-						<label for="oauth-client-redirects">Redirect URIs, one per line</label>
+						<label title="Allowed addresses for returning to the app after authorization. Each must match the address the app sends." for="oauth-client-redirects">Redirect URIs, one per line</label>
 						<textarea id="oauth-client-redirects" name="redirect_uris" rows="3" required placeholder="https://client.example/callback"></textarea>
 						<span class="muted">HTTPS, or http on 127.0.0.1 or localhost for a desktop application.</span>
 					</p>
-					<label class="check"><input type="checkbox" name="confidential"/> Issue a client secret (for an application that runs on a server)</label>
+					<label title="For a server app that can keep a credential private. Browser and mobile apps generally cannot keep a secret." class="check"><input type="checkbox" name="confidential"/> Issue a client secret (for an application that runs on a server)</label>
 					<button type="submit" class="primary">Register</button>
 				</form>
 			</details>

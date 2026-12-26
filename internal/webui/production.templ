@@ -16,8 +16,8 @@ templ productionCard(prefix, csrf string, b BookView) {
 				}
 				<form class="edition-form" method="post" action={ path }>
 					@productionFields(csrf, b.SHA256, "generate")
-					<label>Language or regional accent<input name="language" placeholder="Use the book’s language"/></label>
-					<label>
+					<label title="Choose how the narrator pronounces the text, for example en-GB for British English. Leave blank to use the book’s language.">Language or regional accent<input name="language" placeholder="Use the book’s language"/></label>
+					<label title="Choose the voice that reads the story. Automatic lets the recording service choose.">
 						Narrator
 						<select name="narrator">
 							<option value="">Automatic</option>
@@ -26,8 +26,8 @@ templ productionCard(prefix, csrf string, b BookView) {
 							}
 						</select>
 					</label>
-					<label class="check"><input type="checkbox" name="single_voice"/>Use one voice throughout</label>
-					<label>Character voices (optional JSON)<textarea name="overrides" placeholder={ `{"Claire":"coral"}` }></textarea></label>
+					<label title="Use the narrator’s voice for dialogue too, instead of assigning voices to different characters." class="check"><input type="checkbox" name="single_voice"/>Use one voice throughout</label>
+					<label title="Give specific characters a voice by entering pairs of character names and voice names in JSON.">Character voices (optional JSON)<textarea name="overrides" placeholder={ `{"Claire":"coral"}` }></textarea></label>
 					<button name="preview" value="1">Record preview</button>
 					<button class="primary" name="preview" value="0">Record full book</button>
 				</form>
@@ -38,10 +38,10 @@ templ productionCard(prefix, csrf string, b BookView) {
 				<summary>Translate a private copy</summary>
 				<form class="edition-form" method="post" action={ path }>
 					@productionFields(csrf, b.SHA256, "translate")
-					<label>Target language<input name="language" required placeholder="fr"/></label>
-					<label>Quality<select name="quality"><option>literary</option><option>standard</option><option>fast</option></select></label>
-					<label>Glossary (optional JSON)<textarea name="overrides" placeholder={ `{"The Watch":"La Garde"}` }></textarea></label>
-					<label class="check"><input type="checkbox" name="output" value="multilingual"/>Keep the original in the full EPUB (full translation only)</label>
+					<label title="The language you want to read, entered as a code such as fr for French or pt-BR for Brazilian Portuguese.">Target language<input name="language" required placeholder="fr"/></label>
+					<label title="Fast uses one pass. Standard also checks names and terms. Literary reviews tone and phrasing at higher cost.">Quality<select name="quality"><option>literary</option><option>standard</option><option>fast</option></select></label>
+					<label title="Use this JSON list of original terms and preferred translations to keep names and phrases consistent.">Glossary (optional JSON)<textarea name="overrides" placeholder={ `{"The Watch":"La Garde"}` }></textarea></label>
+					<label title="Include both languages in the full EPUB so you can switch between them while reading." class="check"><input type="checkbox" name="output" value="multilingual"/>Keep the original in the full EPUB (full translation only)</label>
 					<button name="preview" value="1">Translate preview</button>
 					<button class="primary" name="preview" value="0">Translate full book</button>
 				</form>

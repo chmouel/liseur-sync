@@ -203,7 +203,7 @@ templ spanPicker(current insights.Span) {
 	// No action: insights is the only page this draws on, and a
 	// form without one submits to wherever it already is.
 	<form class="spanpick" method="get">
-		<label class="visually-hidden" for="span-pick">How far back</label>
+		<label title="Choose how far back to include reading activity in the chart." class="visually-hidden" for="span-pick">How far back</label>
 		<select id="span-pick" name="span">
 			for _, s := range insights.Spans {
 				if s == current {

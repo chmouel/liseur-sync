@@ -507,6 +507,27 @@ details.advanced[open] > summary::before { content: "−"; }
 /* The reader prompt is a piece of writing rather than a field: it gets
    room to be read back whole, and a grip to make it taller. */
 #reader-prompt-template { min-height: 13rem; line-height: 1.5; resize: vertical; }
+label[data-help], legend[data-help] { cursor: help; }
+@media (any-pointer: coarse) {
+	label[data-help], legend[data-help] { user-select: none; -webkit-touch-callout: none; }
+	label[data-help] :is(input, textarea) { user-select: text; -webkit-touch-callout: default; }
+}
+.field-help {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	width: max-content;
+	max-width: min(34ch, 100vw - 1rem);
+	padding: .55rem .75rem;
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	background: var(--ink);
+	color: var(--surface);
+	font-size: .85rem;
+	line-height: 1.45;
+	box-shadow: var(--shadow);
+}
+
 .card form.inline { align-items: flex-end; }
 .card form.inline > label { margin-bottom: 0; }
 

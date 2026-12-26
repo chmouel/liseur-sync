@@ -92,7 +92,7 @@ templ audioPlayer(v audioPlayerView) {
 				/>
 			</div>
 			<div class="reader-audio-settings-row">
-				<label class="reader-audio-rate-label" for="reader-audio-rate">Speed</label>
+				<label title="Play the recording faster or slower. Choose 1× for the original speed." class="reader-audio-rate-label" for="reader-audio-rate">Speed</label>
 				<select id="reader-audio-rate" class="reader-audio-rate" aria-label="Playback speed">
 					<option value="0.75">0.75×</option>
 					<option value="1" selected>1.0×</option>
@@ -103,7 +103,7 @@ templ audioPlayer(v audioPlayerView) {
 				</select>
 				if v.Inline {
 					if len(v.Chapters) > 0 {
-						<label class="reader-audio-rate-label" for="reader-audio-chapters">Chapter</label>
+						<label title="Jump to the beginning of a chapter in the recording." class="reader-audio-rate-label" for="reader-audio-chapters">Chapter</label>
 						<select id="reader-audio-chapters" class="reader-audio-rate" aria-label="Chapter">
 							for _, c := range v.Chapters {
 								<option value={ c.Value }>{ c.Clock + " · " + orPlaceholder(c.Title) }</option>

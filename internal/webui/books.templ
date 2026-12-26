@@ -183,7 +183,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 			<div class="reading-state">
 				<form class="reading-status-picker" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
 					<input type="hidden" name="csrf" value={ csrf }/>
-					<label>
+					<label title="Choose how this book appears in your reading lists.">
 						if b.Status == reading.StatusFinished {
 							<span class="tag done">Finished</span>
 						} else if b.Status == reading.StatusWantToRead {
@@ -413,7 +413,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 						<input type="hidden" name="csrf" value={ csrf }/>
 						<div class="book-danger-controls">
 							<button class="danger" type="submit">Delete this book</button>
-							<label class="check muted">
+							<label title="Remove your own saved reading history as well as deleting the shared file. Other readers keep their history." class="check muted">
 								<input type="checkbox" name="forget_reading" value="true"/>
 								Also delete my reading history for it
 							</label>

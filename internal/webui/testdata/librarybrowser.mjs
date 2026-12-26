@@ -167,6 +167,17 @@ if (consoleErrors.length) {
 
 console.log('library refresh ok: ' + page.cards + ' card(s) redrawn');
 
+const point = await evalIn(`(() => {
+  const box = document.getElementById('folder-pick').getBoundingClientRect();
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+})()`);
+await S('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+await waitFor(`document.querySelector('[role="tooltip"]:popover-open')?.textContent.includes('folder')`,
+  'hover help on the refreshed folder picker');
+await S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
+await S('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape' });
+check(await evalIn(`!document.querySelector('[role="tooltip"]:popover-open')`), 'Escape should dismiss help');
+
 // Desktop uses the same filter and settings controls as the phone.
 check(await evalIn(`document.querySelector('[popovertarget="shelf-filters"]').offsetHeight > 0 &&
   !document.querySelector('#shelf-filters').offsetHeight &&

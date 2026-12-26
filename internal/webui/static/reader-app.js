@@ -1,6 +1,7 @@
 // Reader controls and native sync over the Readium publication engine.
 
 import "./reader-engine.js";
+import "./field-help.js";
 import { audioPanel } from "./reader-audio-panel.js";
 import { recordingClock, seekScrubber } from "./audio-seek.js";
 import { screenWakeLock } from "./audio-wake-lock.js";

@@ -70,13 +70,13 @@ templ adminUsersBody(prefix string, csrf string, users []store.User, next string
 		}
 		<form method="post" action={ prefix + "admin/users" }>
 			<input type="hidden" name="csrf" value={ csrf }/>
-			<label>Name <input name="name" value={ create.Name } required autocomplete="off"/></label>
+			<label title="The account name this reader will use to sign in.">Name <input name="name" value={ create.Name } required autocomplete="off"/></label>
 			if !usingOIDC(ctx) {
-				<label>Password <input name="password" type="password" required autocomplete="new-password"/></label>
-				<label>Repeat <input name="repeat" type="password" required autocomplete="new-password"/></label>
+				<label title="Set the initial sign-in password for the new reader.">Password <input name="password" type="password" required autocomplete="new-password"/></label>
+				<label title="Type the same password again to check for mistakes.">Repeat <input name="repeat" type="password" required autocomplete="new-password"/></label>
 			}
 			<fieldset>
-				<legend>Folder access</legend>
+				<legend title="Choose the folders this reader can open. Even administrators need folder access.">Folder access</legend>
 				if create.Unmanageable {
 					<p class="muted">
 						This instance watches too many folders for this form to
@@ -101,7 +101,7 @@ templ adminUsersBody(prefix string, csrf string, users []store.User, next string
 						rights do not grant reading access; only these grants do.
 					</p>
 					for _, f := range create.Folders {
-						<label class="check">
+						<label title="Allow this reader to see books in this folder. Clearing the box removes access through this folder." class="check">
 							<input type="checkbox" name="folders" value={ f.Folder.ID } checked?={ f.Granted }/>
 							{ f.Folder.Name }
 						</label>
@@ -189,7 +189,7 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 				<p class="muted">No folders are watched.</p>
 			} else {
 				for _, f := range v.Folders {
-					<label class="check">
+					<label title="Allow this reader to see books in this folder. Clearing the box removes access through this folder." class="check">
 						<input type="checkbox" name="folders" value={ f.Folder.ID } checked?={ f.Granted }/>
 						{ f.Folder.Name }
 					</label>
@@ -254,7 +254,7 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 			</p>
 			<form method="post" action={ prefix + "admin/users/" + v.User.ID + "/tokens" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<label>Name <input name="name" required autocomplete="off" placeholder="Boox Palma"/></label>
+				<label title="A name for this token so you can recognize and revoke it later.">Name <input name="name" required autocomplete="off" placeholder="Boox Palma"/></label>
 				<div class="scope-pills">
 					@scopeChoice(store.ScopeSync, true)
 					@scopeChoice(store.ScopeReadInsights, false)
@@ -354,7 +354,7 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 			</p>
 			<form method="post" action={ prefix + "admin/users/" + v.User.ID + "/koplugin" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<label>Device name <input name="name" required autocomplete="off" placeholder="Kobo Libra"/></label>
+				<label title="Choose a recognizable name for this device pairing.">Device name <input name="name" required autocomplete="off" placeholder="Kobo Libra"/></label>
 				@adminPasswordField()
 				<button type="submit" class="primary">Create capability</button>
 			</form>
@@ -393,8 +393,8 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 					hx-confirm="Reset this user's password? Their web sessions will be revoked."
 				>
 					<input type="hidden" name="csrf" value={ csrf }/>
-					<label>New password <input name="password" type="password" required autocomplete="new-password"/></label>
-					<label>Repeat <input name="repeat" type="password" required autocomplete="new-password"/></label>
+					<label title="Replace this reader’s sign-in password.">New password <input name="password" type="password" required autocomplete="new-password"/></label>
+					<label title="Type the same password again to check for mistakes.">Repeat <input name="repeat" type="password" required autocomplete="new-password"/></label>
 					@adminPasswordField()
 					<button type="submit" class="danger">Reset password</button>
 				</form>
@@ -497,7 +497,7 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 
 templ adminPasswordField() {
 	if !usingOIDC(ctx) {
-		<label>
+		<label title="Enter your own administrator password to authorize this change.">
 			Confirm with your password
 			<input name="admin_password" type="password" required autocomplete="current-password"/>
 		</label>

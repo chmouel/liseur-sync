@@ -57,7 +57,7 @@ templ settingsSpotifyCard(prefix string, csrf string, callback, lastSync string,
 			<form method="post" action={ prefix + "spotify/connect" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
 				<input type="hidden" name="return_to" value="/ui/settings"/>
-				<label>Personal client ID (optional)<input name="client_id" maxlength="32"/></label>
+				<label title="Use your own Spotify app for this account instead of the server’s default app.">Personal client ID (optional)<input name="client_id" maxlength="32"/></label>
 				<button type="submit" class="btn primary">Connect Spotify</button>
 			</form>
 		}
@@ -130,7 +130,7 @@ templ bookSpotifyCard(prefix string, csrf string, v BookSpotifyView) {
 					class="spotify-link-form"
 				>
 					<input type="hidden" name="csrf" value={ csrf }/>
-					<label for="spotify-link-url" class="visually-hidden">Or paste a Spotify audiobook link</label>
+					<label title="Paste the link to the matching audiobook from Spotify." for="spotify-link-url" class="visually-hidden">Or paste a Spotify audiobook link</label>
 					<input
 						type="text"
 						id="spotify-link-url"
@@ -276,7 +276,7 @@ templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {
 				>
 					<input type="hidden" name="csrf" value={ csrf }/>
 					<input type="hidden" name="linear" value="1"/>
-					<label class="spotify-choice" for="spotify-confirm-whole-book">
+					<label title="Estimate the reading position from the fraction of audio played. Use this only for an unabridged recording of the entire book." class="spotify-choice" for="spotify-confirm-whole-book">
 						<input type="checkbox" id="spotify-confirm-whole-book" name="confirm_whole_book" value="1" required/>
 						<span>This audiobook covers the whole book</span>
 					</label>
@@ -363,7 +363,7 @@ templ bookSpotifyPreviewBody(prefix string, csrf string, v BookSpotifyView) {
 				{{ defaultIdx := firstMappedIndex(v.Preview) }}
 				<fieldset class="spotify-choices">
 					for i, c := range v.Preview.Candidates {
-						<label class="spotify-choice">
+						<label title="Choose which saved Spotify chapter position to use for this book." class="spotify-choice">
 							<input
 								type="radio"
 								name="candidate_index"
@@ -451,7 +451,7 @@ templ spotifyControls(prefix, csrf string, v BookSpotifyView) {
 		<details open?={ st.Listening == nil }>
 			<summary>Choose a chapter and time</summary>
 			@spotifyForm(prefix, csrf, v) {
-				<label>
+				<label title="Select the chapter you are listening to in Spotify.">
 					Chapter
 					<select name="chapter" required>
 						for _, ch := range st.Chapters {
@@ -459,7 +459,7 @@ templ spotifyControls(prefix, csrf string, v BookSpotifyView) {
 						}
 					</select>
 				</label>
-				<label>Time (m:ss)<input name="time" value="0:00" required pattern="([0-9]+:)?[0-9]+:[0-5][0-9]"/></label>
+				<label title="Enter the elapsed time within the selected chapter. For example, 3:15 means three minutes and fifteen seconds.">Time (m:ss)<input name="time" value="0:00" required pattern="([0-9]+:)?[0-9]+:[0-5][0-9]"/></label>
 				<button class="btn" name="action" value="align">Save alignment</button>
 			}
 		</details>

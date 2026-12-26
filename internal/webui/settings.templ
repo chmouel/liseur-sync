@@ -60,7 +60,7 @@ templ settingsProfileBody(prefix string, u userCtx, csrf string, v settingsView)
 		}
 		<form method="post" action={ prefix + "settings" }>
 			<input type="hidden" name="csrf" value={ csrf }/>
-			<label>Timezone
+			<label title="Determines which day gets credit for a reading session and when your reading day changes.">Timezone
 				<select name="timezone">
 					for _, z := range v.Zones {
 						if z == u.User.Timezone {
@@ -72,8 +72,8 @@ templ settingsProfileBody(prefix string, u userCtx, csrf string, v settingsView)
 				</select>
 			</label>
 			<fieldset>
-				<legend>Adapters</legend>
-				<label class="check">
+				<legend title="Connect readers that use KOReader protocols. Each device needs its own pairing.">Adapters</legend>
+				<label title="Sync the last reading position using the Progress sync feature built into KOReader." class="check">
 					if u.User.KosyncEnabled {
 						<input type="checkbox" name="kosync_enabled" checked/>
 					} else {
@@ -81,7 +81,7 @@ templ settingsProfileBody(prefix string, u userCtx, csrf string, v settingsView)
 					}
 					kosync (stock KOReader position sync)
 				</label>
-				<label class="check">
+				<label title="Let a paired statistics plugin send reading sessions to your account for Insights." class="check">
 					if u.User.KopluginEnabled {
 						<input type="checkbox" name="koplugin_enabled" checked/>
 					} else {
@@ -91,14 +91,14 @@ templ settingsProfileBody(prefix string, u userCtx, csrf string, v settingsView)
 				</label>
 			</fieldset>
 			<fieldset>
-				<legend>Reader prompt</legend>
+				<legend title="Set the text copied with a highlighted passage when you ask an assistant about it.">Reader prompt</legend>
 				<p class="muted">
 					Highlight a passage in the web reader and a button copies this
 					text to your clipboard with the placeholders filled in, ready
 					to paste into an assistant. Leave it empty and no button
 					appears.
 				</p>
-				<label>
+				<label title="Sync fills in the book and passage details before copying this prompt. Leave blank to hide the copy button.">
 					Prompt
 					<textarea name="reader_prompt" rows="9" maxlength={ readerPromptMaxLength() } id="reader-prompt-template" spellcheck="true">{ u.User.ReaderPromptTemplate }</textarea>
 				</label>
@@ -133,9 +133,9 @@ templ settingsProfileBody(prefix string, u userCtx, csrf string, v settingsView)
 			}
 			<form method="post" action={ prefix + "settings/password" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<label>Current password <input name="current" type="password" required autocomplete="current-password"/></label>
-				<label>New password <input name="new" type="password" required minlength="8" autocomplete="new-password"/></label>
-				<label>Repeat new password <input name="repeat" type="password" required minlength="8" autocomplete="new-password"/></label>
+				<label title="Verify your identity before changing your sign-in password.">Current password <input name="current" type="password" required autocomplete="current-password"/></label>
+				<label title="Choose a new password of at least eight characters for this account.">New password <input name="new" type="password" required minlength="8" autocomplete="new-password"/></label>
+				<label title="Enter the same new password again to check for typing mistakes.">Repeat new password <input name="repeat" type="password" required minlength="8" autocomplete="new-password"/></label>
 				<button type="submit" class="primary">Change password</button>
 			</form>
 		</section>

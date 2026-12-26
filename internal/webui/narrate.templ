@@ -53,7 +53,7 @@ templ generateTranscript(prefix, csrf, book, provider, generation string, passag
 			<input type="hidden" name="provider" value={ provider }/>
 			<input type="hidden" name="generation" value={ generation }/>
 			if provider == "audiobookshelf" {
-				<label>
+				<label title="Automatic uses the local recording when it can find one. Otherwise it streams the audio from Audiobookshelf.">
 					Recording source
 					<select name="source">
 						<option value="auto">Automatic</option>
@@ -63,7 +63,7 @@ templ generateTranscript(prefix, csrf, book, provider, generation string, passag
 				</label>
 				<input type="hidden" name="mapping"/>
 				<div class="recording-path">
-					<label for="recording-path">M4B file or track folder</label>
+					<label title="Choose a single M4B or the folder containing the tracks for this recording. Use the same edition as the audiobook." for="recording-path">M4B file or track folder</label>
 					<input id="recording-path" type="text" name="path" placeholder="/audiobooks/Book"/>
 					<button
 						type="button"
@@ -174,7 +174,7 @@ templ adminNarrate(prefix, csrf string, v narrateAdminView, flash Flash) {
 }
 
 templ sharedOpenAI(c config.NarrateConfig) {
-	<label>
+	<label title="This server uses the key to translate books and record audio with OpenAI. Remote workers use their own keys.">
 		OpenAI API key
 		if config.NarrateLocked("openai_key") {
 			<input type="password" disabled placeholder="Set by the server"/>
@@ -185,14 +185,14 @@ templ sharedOpenAI(c config.NarrateConfig) {
 		}
 	</label>
 	if c.OpenAIKey!="" && !config.NarrateLocked("openai_key") {
-		<label class="check"><input type="checkbox" name="clear_openai_key"/>Clear saved key for both features</label>
+		<label title="Remove the key from this server when you save. After restart, local translations and recordings will be unavailable." class="check"><input type="checkbox" name="clear_openai_key"/>Clear saved key for both features</label>
 	}
 	<p class="muted">Translation and Audiobooks share this key and the text model on this server.</p>
 }
 
 templ sharedTextModel(c config.NarrateConfig) {
 	<input type="hidden" name="original_text_model" value={ c.TextModel }/>
-	<label>Shared text model<input type="text" name="text_model" value={ c.TextModel } disabled?={ config.NarrateLocked("text_model") }/></label>
+	<label title="OpenAI uses this model to translate text and identify characters for voice selection. Changing it affects both features.">Shared text model<input type="text" name="text_model" value={ c.TextModel } disabled?={ config.NarrateLocked("text_model") }/></label>
 }
 
 templ audiobookSettings(c config.NarrateConfig, problem bool) {
@@ -216,26 +216,26 @@ templ audiobookSettings(c config.NarrateConfig, problem bool) {
 	</details>
 	<details class="advanced" open?={ problem }>
 		<summary>Advanced</summary>
-		<label class="check"><input type="checkbox" name="accept_incoming" checked?={ c.AcceptIncoming } disabled?={ config.NarrateLocked("accept_incoming") }/>Accept authenticated jobs from scripts and Sync servers</label>
+		<label title="Turn this on to let scripts or other Sync servers submit jobs here with a token. Leave it off if you only send jobs to other servers." class="check"><input type="checkbox" name="accept_incoming" checked?={ c.AcceptIncoming } disabled?={ config.NarrateLocked("accept_incoming") }/>Accept authenticated jobs from scripts and Sync servers</label>
 		@sharedTextModel(c)
-		<label>Audio model<input type="text" name="audio_model" value={ c.AudioModel } disabled?={ config.NarrateLocked("audio_model") }/></label>
-		<label>Voice instructions<input type="text" name="instruction" value={ c.Instruction } disabled?={ config.NarrateLocked("instruction") }/></label>
+		<label title="The OpenAI speech model that reads the book aloud on this server. Remote workers choose their own model.">Audio model<input type="text" name="audio_model" value={ c.AudioModel } disabled?={ config.NarrateLocked("audio_model") }/></label>
+		<label title="Describe how the voice should sound, for example, “Read slowly and pause between scenes.” Leave blank for the usual delivery.">Voice instructions<input type="text" name="instruction" value={ c.Instruction } disabled?={ config.NarrateLocked("instruction") }/></label>
 	</details>
 }
 
 templ alignmentSettings(c config.NarrateConfig, problem bool) {
-	<label class="check"><input type="checkbox" name="enabled" checked?={ c.Enabled } disabled?={ config.NarrateLocked("enabled") }/>Enable narration</label>
+	<label title="Match words in an ebook to times in an existing recording. Switching this off also stops translations and new audiobook generation." class="check"><input type="checkbox" name="enabled" checked?={ c.Enabled } disabled?={ config.NarrateLocked("enabled") }/>Enable narration</label>
 	<p>Match a recording to its ebook to keep reading and listening in sync. Turning narration off also disables translation and audiobook generation.</p>
-	<label>Fallback language<input type="text" name="language" value={ c.Language } disabled?={ config.NarrateLocked("language") }/></label>
+	<label title="Sync uses this language when neither you nor the book specify one. Enter a language code such as en for English or fr for French.">Fallback language<input type="text" name="language" value={ c.Language } disabled?={ config.NarrateLocked("language") }/></label>
 	<details class="advanced" open?={ problem }>
 		<summary>Advanced</summary>
-		<label class="check"><input type="checkbox" name="allow_download" checked?={ c.AllowDownload } disabled?={ config.NarrateLocked("allow_download") }/>Download missing alignment models</label>
-		<label>Alignment threads<input type="text" name="threads" value={ strconv.Itoa(c.Threads) } disabled?={ config.NarrateLocked("threads") }/></label>
-		<label>CPU limit (%), 0 disables<input type="text" name="cpu_limit" value={ strconv.Itoa(c.CPULimit) } disabled?={ config.NarrateLocked("cpu_limit") }/></label>
-		<label>Chunk length (seconds)<input type="text" name="chunk_seconds" value={ strconv.Itoa(c.ChunkSeconds) } disabled?={ config.NarrateLocked("chunk_seconds") }/></label>
-		<label>Keep completed jobs for<input type="text" name="retention" value={ c.Retention.Duration().String() } disabled?={ config.NarrateLocked("retention") }/></label>
-		<label class="check"><input type="checkbox" name="verbose" checked?={ c.Verbose } disabled?={ config.NarrateLocked("verbose") }/>Log processing stages</label>
-		<label>Audiobookshelf folder mappings<textarea name="paths" disabled?={ config.NarrateLocked("audiobookshelf_paths") } placeholder="/remote => /local">{ c.MappingText() }</textarea></label>
+		<label title="Fetch the speech recognition model for a language the first time Sync needs it. Turn this off if you supply models yourself." class="check"><input type="checkbox" name="allow_download" checked?={ c.AllowDownload } disabled?={ config.NarrateLocked("allow_download") }/>Download missing alignment models</label>
+		<label title="How many processor threads can match speech to text at once. Fewer threads leave more room for other apps.">Alignment threads<input type="text" name="threads" value={ strconv.Itoa(c.Threads) } disabled?={ config.NarrateLocked("threads") }/></label>
+		<label title="When overall CPU use exceeds this percentage, Sync waits before processing more audio. Set 0 to skip this check.">CPU limit (%), 0 disables<input type="text" name="cpu_limit" value={ strconv.Itoa(c.CPULimit) } disabled?={ config.NarrateLocked("cpu_limit") }/></label>
+		<label title="How much audio to match at a time, from 10 to 300 seconds. Shorter chunks use less memory.">Chunk length (seconds)<input type="text" name="chunk_seconds" value={ strconv.Itoa(c.ChunkSeconds) } disabled?={ config.NarrateLocked("chunk_seconds") }/></label>
+		<label title="How long finished results stay available for download. Use 24h for one day or 168h for a week. Attached books stay in the library.">Keep completed jobs for<input type="text" name="retention" value={ c.Retention.Duration().String() } disabled?={ config.NarrateLocked("retention") }/></label>
+		<label title="Write extra job progress messages to the server log. Turn this on when diagnosing a stalled job." class="check"><input type="checkbox" name="verbose" checked?={ c.Verbose } disabled?={ config.NarrateLocked("verbose") }/>Log processing stages</label>
+		<label title="Match a folder on Audiobookshelf to the same folder on Sync, one pair per line. Leave empty to stream the audio.">Audiobookshelf folder mappings<textarea name="paths" disabled?={ config.NarrateLocked("audiobookshelf_paths") } placeholder="/remote => /local">{ c.MappingText() }</textarea></label>
 		<p class="muted">Use one mapping per line. Local mounts must be listed in narrate.audio_roots. Leave blank to stream recordings.</p>
 	</details>
 }
@@ -243,12 +243,12 @@ templ alignmentSettings(c config.NarrateConfig, problem bool) {
 templ workerRow(index int, base string, locked bool) {
 	<fieldset disabled?={ locked }>
 		if base == "" {
-			<legend>Add a worker (optional)</legend>
+			<legend title="Save the worker URL and token to add this server. A new empty row appears after saving.">Add a worker (optional)</legend>
 		} else {
-			<legend>Worker { strconv.Itoa(index+1) }</legend>
+			<legend title="This server can record audiobooks and previews. It uses its own OpenAI account.">Worker { strconv.Itoa(index+1) }</legend>
 		}
-		<label>Priority<input type="number" min="1" name="worker_priority" value={ strconv.Itoa((index + 1) * 10) }/></label>
-		<label>Worker Sync URL<input type="url" name="worker_url" value={ base } placeholder="https://worker.example.org"/></label>
-		<label>Worker token<input type="password" name="worker_token" autocomplete="new-password"/></label>
+		<label title="Sync tries lower numbers first for each new recording. Existing jobs stay on the worker that accepted them.">Priority<input type="number" min="1" name="worker_priority" value={ strconv.Itoa((index + 1) * 10) }/></label>
+		<label title="The base address of another Sync server, including any path prefix. Clear it to remove this worker after its jobs finish.">Worker Sync URL<input type="url" name="worker_url" value={ base } placeholder="https://worker.example.org"/></label>
+		<label title="Create a token with only the narrate-generate permission on that worker. Leave blank to keep the token for this address.">Worker token<input type="password" name="worker_token" autocomplete="new-password"/></label>
 	</fieldset>
 }

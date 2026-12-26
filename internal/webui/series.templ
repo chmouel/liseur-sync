@@ -123,12 +123,12 @@ templ seriesRenameForm(prefix, csrf string, v SeriesShelfView) {
 			action={ prefix + "entities/series/" + v.SeriesID + "/name" }
 		>
 			<input type="hidden" name="csrf" value={ csrf }/>
-			<label>
+			<label title="Change the name displayed on this shelf without renaming any book files.">
 				Name
 				<input type="text" name="name" value={ v.Name } maxlength="512" required/>
 			</label>
 			if v.CanShare {
-				<label class="check">
+				<label title="Apply this name to the shared shelf. Leave unchecked to change only your own view." class="check">
 					<input
 						type="checkbox"
 						name="scope"
@@ -183,7 +183,7 @@ templ seriesReshapeCard(prefix, csrf string, v SeriesShelfView) {
 			hx-confirm="Merge this shelf? The books move to the other shelf with their numbers kept, and this shelf's name keeps leading there. Nobody's reading position changes."
 		>
 			<input type="hidden" name="csrf" value={ csrf }/>
-			<label>
+			<label title="Move this shelf’s books to the selected series for all readers. Their volume numbers stay the same.">
 				Merge this shelf into
 				<input
 					type="text"
@@ -216,7 +216,7 @@ templ seriesReshapeCard(prefix, csrf string, v SeriesShelfView) {
 				hx-confirm="Split this folder's books onto a shelf of their own? Only this folder's claim changes; the shared shelf keeps every other folder."
 			>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<label>
+				<label title="Move the books from this folder to their own series. Other folders keep the existing shelf.">
 					Give one folder a shelf of its own
 					<select name="folder_id">
 						for _, f := range v.SplitFolders {
@@ -224,7 +224,7 @@ templ seriesReshapeCard(prefix, csrf string, v SeriesShelfView) {
 						}
 					</select>
 				</label>
-				<label>
+				<label title="Choose a new series name for the books from this folder.">
 					Call it
 					<input type="text" name="name" maxlength="512" required/>
 				</label>
@@ -351,7 +351,7 @@ templ seriesAssignForm(prefix, csrf string, v SeriesAssignView) {
 				all to say it is in none.
 			</p>
 			if v.CanShare {
-				<label class="check">
+				<label title="Share these series assignments with other readers. Leave unchecked to organize only your own shelves." class="check">
 					<input type="checkbox" name="scope" value="shared" checked?={ v.Shared }/>
 					Everybody sees this
 				</label>
@@ -398,7 +398,7 @@ templ seriesAssignForm(prefix, csrf string, v SeriesAssignView) {
 // own for anybody not looking at the column headings.
 templ seriesAssignRowFields(prefix string, row SeriesAssignRow) {
 	<p class="assignrow">
-		<input
+		<input title="Enter a series name or choose a suggestion. Clear the name to remove the book from this series."
 			type="text"
 			name="name"
 			value={ row.Name }
@@ -412,7 +412,7 @@ templ seriesAssignRowFields(prefix string, row SeriesAssignRow) {
 			hx-swap="innerHTML"
 			hx-sync="this:replace"
 		/>
-		<input
+		<input title="The book’s place in the series. Use a decimal such as 1.5 for a story between volumes."
 			type="text"
 			name="position"
 			value={ row.Position }

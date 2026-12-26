@@ -17,10 +17,10 @@ templ adminOIDCBody(prefix string, csrf string, v oidcAdminView, flash Flash) {
 		} else {
 			<form method="post" action={ prefix + "admin/oidc" } autocomplete="off">
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<label>Callback URL <input type="url" name="redirect_url" required value={ v.RedirectURL }/></label>
-				<label>Issuer URL <input type="url" name="issuer" placeholder="https://id.example.org" required readonly?={ v.Issuer!="" } value={ v.Issuer }/></label>
-				<label>Client ID <input name="client_id" required readonly?={ v.Issuer!="" } value={ v.ClientID }/></label>
-				<label>Client secret <input type="password" name="client_secret" autocomplete="new-password"/></label>
+				<label title="The address where the identity provider sends readers after sign-in. Register this exact address with the provider.">Callback URL <input type="url" name="redirect_url" required value={ v.RedirectURL }/></label>
+				<label title="The address that identifies your OpenID Connect provider. Sync uses it to find the sign-in service.">Issuer URL <input type="url" name="issuer" placeholder="https://id.example.org" required readonly?={ v.Issuer!="" } value={ v.Issuer }/></label>
+				<label title="The application ID assigned to Sync by your identity provider.">Client ID <input name="client_id" required readonly?={ v.Issuer!="" } value={ v.ClientID }/></label>
+				<label title="The private credential issued for the Sync application by your identity provider. Leave blank to keep a saved secret.">Client secret <input type="password" name="client_secret" autocomplete="new-password"/></label>
 				if v.HasSecret {
 					<p class="muted">Leave blank to keep the saved secret.</p>
 				} else {
@@ -55,7 +55,7 @@ templ adminOIDCLink(prefix string, csrf string, v adminUserView) {
 			<p>Copy this reader’s subject (<code>sub</code>) from your provider. Leave blank to remove sign-in access. Changing the link signs this reader out of all browsers. Device tokens keep working.</p>
 			<form method="post" action={ prefix + "admin/users/" + v.User.ID + "/oidc" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<label>Subject <input name="subject" value={ v.Subject } maxlength="255" autocomplete="off"/></label>
+				<label title="The unique identifier called sub that the provider assigns to this person. It links their sign-in to this Sync account.">Subject <input name="subject" value={ v.Subject } maxlength="255" autocomplete="off"/></label>
 				<button type="submit" class="primary">Save link</button>
 			</form>
 		}

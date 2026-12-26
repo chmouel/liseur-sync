@@ -61,7 +61,7 @@ templ devicesBody(prefix string, u userCtx, csrf string, view string, toks []sto
 			if u.User.KosyncEnabled && u.User.KopluginEnabled {
 				<form method="post" action={ prefix + "koreader/setup" } class="inline">
 					<input type="hidden" name="csrf" value={ csrf }/>
-					<input name="name" placeholder="Kobo Libra" maxlength="100" required/>
+					<input title="Give the KOReader device a name so you can find its credentials later." name="name" placeholder="Kobo Libra" maxlength="100" required/>
 					<button type="submit" class="primary">Download KOReader setup</button>
 				</form>
 			} else {
@@ -141,7 +141,7 @@ templ devicesBody(prefix string, u userCtx, csrf string, view string, toks []sto
 			}
 			<form method="post" action={ prefix + "tokens" } class="inline token-create">
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<input name="name" placeholder="Boox Palma" required/>
+				<input title="Name the app or device using this token so you can revoke it separately." name="name" placeholder="Boox Palma" required/>
 				<div class="scope-pills">
 					@scopeChoice(store.ScopeSync, true)
 					@scopeChoice(store.ScopeReadInsights, false)
@@ -270,7 +270,7 @@ templ devicesBody(prefix string, u userCtx, csrf string, view string, toks []sto
 					for _, d := range kosyncDevs {
 						<form method="post" action={ prefix + "kosync/" + url.PathEscape(d.DeviceSlot) + "/crosspoint" }>
 							<input type="hidden" name="csrf" value={ csrf }/>
-							<label>
+							<label title="Enter the password issued for this device when you paired it with KoSync.">
 								{ d.DeviceSlot } — existing KoSync pairing password
 								<input type="password" name="password" autocomplete="off" required/>
 							</label>
@@ -307,7 +307,7 @@ templ devicesBody(prefix string, u userCtx, csrf string, view string, toks []sto
 				</details>
 				<form method="post" action={ prefix + "koplugin" } class="inline">
 					<input type="hidden" name="csrf" value={ csrf }/>
-					<input name="name" placeholder="Kobo Clara" required/>
+					<input title="Name the reader for which you are creating a statistics upload address." name="name" placeholder="Kobo Clara" required/>
 					<button type="submit" class="primary">New capability</button>
 				</form>
 				if len(kopluginDevs) > 0 {
@@ -405,8 +405,20 @@ templ deviceIcon(devType string) {
 	</span>
 }
 
+var scopeHelp = map[store.Scope]string{
+	store.ScopeSync: "Sync reading positions and sessions for this account.",
+	store.ScopeReadInsights: "Read this account’s reading statistics.",
+	store.ScopeLibraryRead: "Browse and download books this account can access.",
+	store.ScopeLibraryManage: "Organize series and shelves without changing book files.",
+	store.ScopeLibraryUpload: "Add books or recordings to folders that accept uploads.",
+	store.ScopeLibraryDelete: "Permanently delete books from writable folders for everyone.",
+	store.ScopeAdmin: "Use administrative features on behalf of this administrator.",
+	store.ScopeNarrate: "Submit narration and translation jobs from a script. Paid jobs use this server’s OpenAI account.",
+	store.ScopeNarrateGenerate: "Let another Sync server send audiobook generation jobs here. Use this permission by itself.",
+}
+
 templ scopeChoice(scope store.Scope, checked bool) {
-	<label class="check">
+	<label class="check" title={ scopeHelp[scope] }>
 		if checked {
 			<input type="checkbox" name="scopes" value={ string(scope) } checked/>
 		} else {

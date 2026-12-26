@@ -40,6 +40,7 @@ templ layout(title string, prefix string, u userCtx, csrf string, body templ.Com
 			<link rel="stylesheet" href={ prefix + "static/style.css" }/>
 			<script src={ prefix + "static/htmx.min.js" } defer></script>
 			<script src={ prefix + "static/ui.js" } defer></script>
+			<script src={ prefix + "static/field-help.js" } defer></script>
 			if u.Offline {
 				<script type="module" src={ prefix + "static/offline-account.js" } defer></script>
 				<script type="module" src={ prefix + "static/offline-download.js" } defer></script>
@@ -247,8 +248,8 @@ templ loginBody(prefix string, errMsg string, next string) {
 				if next != "" {
 					<input type="hidden" name="next" value={ next }/>
 				}
-				<label>Username <input name="username" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false"/></label>
-				<label>Password <input name="password" type="password" required autocomplete="current-password"/></label>
+				<label title="Enter the account name you use on this Sync server.">Username <input name="username" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false"/></label>
+				<label title="Use your Sync account password, not a device pairing code.">Password <input name="password" type="password" required autocomplete="current-password"/></label>
 				<button type="submit" class="auth-submit">Sign in <span aria-hidden="true">→</span></button>
 			</form>
 		} else {
@@ -351,15 +352,15 @@ templ setupBody(prefix string, form setupForm, errMsg string) {
 			<p class="error" role="alert">{ errMsg }</p>
 		}
 		<form class="auth-form" method="post" action={ prefix + "setup" }>
-			<label>Username <input name="username" value={ form.Username } required autofocus autocomplete="username" autocapitalize="none" spellcheck="false"/></label>
-			<label>
+			<label title="Choose the account name you will use to sign in.">Username <input name="username" value={ form.Username } required autofocus autocomplete="username" autocapitalize="none" spellcheck="false"/></label>
+			<label title="Choose a private password for this Sync account.">
 				Password
 				<input name="password" type="password" required autocomplete="new-password" minlength={ minPasswordLength } aria-describedby="password-hint"/>
 				<span class="auth-hint" id="password-hint">At least { minPasswordLength } characters.</span>
 			</label>
-			<label>Confirm password <input name="repeat" type="password" required autocomplete="new-password"/></label>
+			<label title="Retype your new password to check for mistakes.">Confirm password <input name="repeat" type="password" required autocomplete="new-password"/></label>
 			<fieldset class="auth-folder">
-				<legend>Your books <span class="auth-optional">optional</span></legend>
+				<legend title="You can connect an existing library now or add a folder later.">Your books <span class="auth-optional">optional</span></legend>
 				<p class="auth-hint">
 					Name a directory your books already live in and this server
 					starts reading it straight away. A Calibre library is
@@ -372,9 +373,9 @@ templ setupBody(prefix string, form setupForm, errMsg string) {
 					If it refuses the one you name, the account is still made
 					and you can try another path from Folders.
 				</p>
-				<label>Folder name <input name="folder_name" value={ form.FolderName } maxlength="120" autocomplete="off" placeholder="My books"/></label>
-				<label>Root path <input name="folder_root" value={ form.FolderRoot } autocomplete="off" placeholder="/srv/books"/></label>
-				<label class="check"><input type="checkbox" name="folder_uploads" checked?={ form.FolderUploads }/> Allow uploads and book deletion</label>
+				<label title="The display name of the folder in your library.">Folder name <input name="folder_name" value={ form.FolderName } maxlength="120" autocomplete="off" placeholder="My books"/></label>
+				<label title="The full path to your books as seen by this server.">Root path <input name="folder_root" value={ form.FolderRoot } autocomplete="off" placeholder="/srv/books"/></label>
+				<label title="Allow readers with permission to add and permanently delete files in this folder." class="check"><input type="checkbox" name="folder_uploads" checked?={ form.FolderUploads }/> Allow uploads and book deletion</label>
 				<p class="auth-hint">Uploads create files in this directory. Book deletion removes files. Uncheck this for a read-only library.</p>
 			</fieldset>
 			<button type="submit" class="auth-submit">Create administrator <span aria-hidden="true">→</span></button>

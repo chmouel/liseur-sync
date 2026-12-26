@@ -189,7 +189,7 @@ templ transcriptForm(prefix, csrf, bookID, provider, generation string, passages
 		<div class="audio-setting">
 			@uiIcon("Pages")
 			<div>
-				<label for={ "transcript-" + provider }>Transcript</label>
+				<label title="Use a transcript made for this exact recording to match its playback times to passages in the ebook." for={ "transcript-" + provider }>Transcript</label>
 				if passages == 0 {
 					<span class="muted transcript-empty">None attached</span>
 				}

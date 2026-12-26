@@ -24,7 +24,7 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 			<h1>Library</h1>
 			if v.HasGrant() && (len(v.Folders) > 1 || v.Filter == filterTranscribed) {
 				<form class="folderpick" method="get" action={ prefix + "library" }>
-					<label class="visually-hidden" for="folder-pick">Folder</label>
+					<label title="Choose which folder to browse. This only changes your view of the library." class="visually-hidden" for="folder-pick">Folder</label>
 					<div class="folderselect-wrap">
 						<span class="folder-glyph" aria-hidden="true">@uiIcon("Folders")</span>
 						<select id="folder-pick" name="folder">
@@ -143,7 +143,7 @@ templ libraryBody(prefix, csrf string, admin bool, v LibraryView) {
 						<input type="hidden" name="csrf" value={ csrf }/>
 						<input type="hidden" name="back" value={ v.Back }/>
 						<input type="hidden" name="set" value="series"/>
-						<label class="check" for="group-series-toggle">
+						<label title="Show books in the same series together instead of listing each volume separately." class="check" for="group-series-toggle">
 							<input
 								id="group-series-toggle"
 								type="checkbox"
@@ -200,7 +200,7 @@ templ sortPicker(prefix string, v LibraryView) {
 			<input type="hidden" name="folder" value={ v.Selected }/>
 		}
 		<input type="hidden" name="filter" value={ v.Filter }/>
-		<label class="visually-hidden" for="sort-pick">Sort by</label>
+		<label title="Choose the order of the books on this shelf." class="visually-hidden" for="sort-pick">Sort by</label>
 		<select id="sort-pick" name="sort">
 			<option value={ sortRecent } selected?={ v.Sort == sortRecent }>Recently added</option>
 			<option value={ sortLastRead } selected?={ v.Sort == sortLastRead }>Last read</option>
@@ -638,7 +638,7 @@ templ uploadDialog(prefix, csrf, folder string) {
 			enctype="multipart/form-data"
 			action={ prefix + "library/upload?folder=" + folder + "&csrf=" + csrf }
 		>
-			<label for="upload-dialog-file" class="upload-dropzone" id="upload-dropzone">
+			<label title="Add a book file to the selected library folder. Readers with folder access can open it." for="upload-dialog-file" class="upload-dropzone" id="upload-dropzone">
 				<span class="upload-dropzone-glyph" aria-hidden="true">@uiIcon("Upload")</span>
 				<p class="upload-dropzone-prompt">
 					<strong>Drop EPUB files here</strong> or <span class="upload-browse-link">browse files</span>
