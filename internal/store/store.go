@@ -228,8 +228,10 @@ const (
 	// questions. It bounds a token rather than dividing users — any
 	// account may mint it — so its job is to stop a sync token from
 	// deleting a library by accident or by compromise.
-	ScopeLibraryDelete Scope = "library-delete"
-	ScopeAdmin         Scope = "admin"
+	ScopeLibraryDelete   Scope = "library-delete"
+	ScopeAdmin           Scope = "admin"
+	ScopeNarrate         Scope = "narrate"
+	ScopeNarrateGenerate Scope = "narrate-generate"
 )
 
 var scopeOrder = map[Scope]int{
@@ -240,6 +242,7 @@ var scopeOrder = map[Scope]int{
 	ScopeLibraryUpload: 4,
 	ScopeLibraryDelete: 5,
 	ScopeAdmin:         6,
+	ScopeNarrate:       7, ScopeNarrateGenerate: 8,
 }
 
 // ScopeSet is the canonical, duplicate-free set of capabilities on a token.
@@ -261,6 +264,9 @@ func NormalizeScopes(scopes []Scope) (ScopeSet, error) {
 			out = append(out, scope)
 		}
 	}
+	if len(out) > 1 && out.IsNarration() {
+		return nil, errors.New("a narration token must have one scope only")
+	}
 	sort.Slice(out, func(i, j int) bool {
 		return scopeOrder[out[i]] < scopeOrder[out[j]]
 	})
@@ -277,11 +283,17 @@ func (s ScopeSet) Contains(scope Scope) bool {
 	return false
 }
 
-// Allows reports whether the set grants a requested capability. Admin
-// implies everything; nothing else implies anything, since the catalog
-// is read-only to every credential (ADR-0017).
+func (s ScopeSet) IsNarration() bool {
+	return s.Contains(ScopeNarrate) || s.Contains(ScopeNarrateGenerate)
+}
+
+func (s ScopeSet) RequiresAdmin() bool {
+	return s.Contains(ScopeAdmin) || s.IsNarration()
+}
+
+// Narration jobs require a dedicated credential even for administrators.
 func (s ScopeSet) Allows(scope Scope) bool {
-	return s.Contains(ScopeAdmin) || s.Contains(scope)
+	return s.Contains(scope) || (s.Contains(ScopeAdmin) && !(ScopeSet{scope}).IsNarration())
 }
 
 // Legacy returns the deprecated scalar representation for singleton sets.

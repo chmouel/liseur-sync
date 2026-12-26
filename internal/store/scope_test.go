@@ -25,3 +25,14 @@ func TestNormalizeScopes(t *testing.T) {
 		t.Fatal("multi-scope set exposed a legacy scalar")
 	}
 }
+
+func TestNarrationScopes(t *testing.T) {
+	for _, scope := range []Scope{ScopeNarrate, ScopeNarrateGenerate} {
+		if _, err := NormalizeScopes([]Scope{ScopeSync, scope}); err == nil {
+			t.Fatal("mixed scope accepted")
+		}
+		if (ScopeSet{ScopeAdmin}).Allows(scope) || (ScopeSet{scope}).Allows(ScopeSync) {
+			t.Fatal("implicit narration capability")
+		}
+	}
+}

@@ -733,8 +733,9 @@ Designed as the direct negation of the KoInsight findings.
   per-device API tokens: random 256-bit, stored hashed (SHA-256), shown
   once, revocable individually, named by device.
 - Tokens carry scope sets containing `sync`, `read-insights`,
-  `library-read`, `library-manage`, or `admin`. `admin` implies all
-  scopes. `library-manage` permits stating series claims (ADR-0018) and
+  `library-read`, `library-manage`, or `admin`. Admin implies these ordinary scopes.
+  Dedicated `narrate` and `narrate-generate` tokens require an enabled
+  administrator and cannot carry any other scope. Demotion revokes them. `library-manage` permits stating series claims (ADR-0018) and
   grants no catalog reads of its own. Existing singleton tokens remain
   wire-compatible, and explicit in-place scope updates preserve a token's
   device identity and secret. `admin` is never self-grantable.

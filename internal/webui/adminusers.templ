@@ -264,6 +264,9 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 					@scopeChoice(store.ScopeLibraryDelete, false)
 					if v.User.IsAdmin {
 						@scopeChoice(store.ScopeAdmin, false)
+ @scopeChoice(store.ScopeNarrate, false)
+ @scopeChoice(store.ScopeNarrateGenerate, false)
+ <small>For scripts choose narrate alone. For a Sync worker choose narrate-generate alone.</small>
 					}
 				</div>
 				@adminPasswordField()

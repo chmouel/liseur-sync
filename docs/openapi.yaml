@@ -13,7 +13,7 @@ info:
       token secret. Login returns a short-lived *auth token* usable only
       for token management; device tokens carry one or more scopes
       (`sync`, `read-insights`, `library-read`, `library-manage`,
-      `library-upload`, `library-delete`, `admin`).
+      `library-upload`, `library-delete`, `admin`, `narrate`, `narrate-generate`).
     - **Folder access**: catalog scopes and folder grants are independent.
       Catalog listings contain only books from folders explicitly granted to
       the token's account. Direct access to an inaccessible folder, book or
@@ -5343,7 +5343,7 @@ components:
 
     Scope:
       type: string
-      enum: [sync, read-insights, library-read, library-manage, library-upload, library-delete, admin]
+      enum: [sync, read-insights, library-read, library-manage, library-upload, library-delete, admin, narrate, narrate-generate]
       description: |
         `sync` writes and reads positions, `read-insights` reads
         statistics, `library-read` reads the catalog, and
@@ -5354,10 +5354,9 @@ components:
         everyone's are different questions. `library-manage` does
         not grant catalog reads; request `library-read` too when a
         client needs both. Scopes never imply folder grants, including
-        `admin`. `admin` implies all scopes. No other scope implies
-        another. `admin` cannot be self-granted: creating or
-        updating a token to include it requires an existing admin token
-        or the admin CLI.
+        `admin`. Only admin accounts can hold `admin`, `narrate` or
+        `narrate-generate`. Each narration scope must be the token's
+        only scope. Admin implies all other scopes except these two.
     ScopeSet:
       type: array
       minItems: 1

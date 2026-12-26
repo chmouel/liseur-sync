@@ -69,6 +69,24 @@ func testAdminRole(t *testing.T, open OpenFunc) {
 		t.Fatalf("scope update to admin for a non-admin: want ErrAdminGrantRequiresAdmin, got %v", err)
 	}
 
+	for _, scope := range []store.Scope{store.ScopeNarrate, store.ScopeNarrateGenerate} {
+		if ok, err := s.TokenAllows(ctx, alice.ID, adminTok.ID, scope, time.Now()); err != nil || ok {
+			t.Fatalf("admin implicitly grants %s: %v", scope, err)
+		}
+		if err := s.UpdateTokenScopes(ctx, bob.ID, plain.ID, store.ScopeSet{scope}); !errors.Is(err, store.ErrAdminGrantRequiresAdmin) {
+			t.Fatalf("non-admin granted %s: %v", scope, err)
+		}
+		tok := adminTok
+		tok.ID = string(scope)
+		tok.SHA256 = tok.ID
+		tok.Scopes = store.ScopeSet{scope}
+		if err := s.CreateToken(ctx, tok); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.TokenAllows(ctx, alice.ID, tok.ID, scope, time.Now()); err != nil || !ok {
+			t.Fatalf("explicit %s: %v", scope, err)
+		}
+	}
 	// The last enabled admin cannot be demoted.
 	if err := s.SetUserAdmin(ctx, alice.ID, false); !errors.Is(err, store.ErrLastAdmin) {
 		t.Fatalf("demoting the last admin: want ErrLastAdmin, got %v", err)
@@ -91,7 +109,7 @@ func testAdminRole(t *testing.T, open OpenFunc) {
 		t.Fatal(err)
 	}
 	for _, tok := range toks {
-		if tok.ID == adminTok.ID && tok.RevokedAt == nil {
+		if tok.Scopes.RequiresAdmin() && tok.RevokedAt == nil {
 			t.Fatal("demotion left an unrevoked admin-scoped token")
 		}
 	}
@@ -158,6 +176,12 @@ func testConcurrentAdminDemotion(t *testing.T, open OpenFunc) {
 // order they land in, no usable admin-scoped token may belong to a
 // non-admin account afterwards.
 func testConcurrentAdminTokenMint(t *testing.T, open OpenFunc) {
+	for _, scope := range []store.Scope{store.ScopeAdmin, store.ScopeNarrate, store.ScopeNarrateGenerate} {
+		t.Run(string(scope), func(t *testing.T) { raceTokenMint(t, open, scope) })
+	}
+}
+
+func raceTokenMint(t *testing.T, open OpenFunc, scope store.Scope) {
 	s := open(t)
 	ctx := context.Background()
 	alice := MkUser(t, s, "alice")
@@ -177,7 +201,7 @@ func testConcurrentAdminTokenMint(t *testing.T, open OpenFunc) {
 		<-start
 		mintErr = s.CreateToken(ctx, store.Token{
 			ID: "t-race", UserID: alice.ID, DeviceID: "d1", Name: "race",
-			Scopes: store.ScopeSet{store.ScopeAdmin}, SHA256: "h-race",
+			Scopes: store.ScopeSet{scope}, SHA256: "h-race",
 			CreatedAt: time.Now(),
 		})
 	}()
@@ -207,7 +231,7 @@ func testConcurrentAdminTokenMint(t *testing.T, open OpenFunc) {
 		t.Fatal(err)
 	}
 	for _, tok := range toks {
-		if tok.Scopes.Contains(store.ScopeAdmin) && tok.RevokedAt == nil {
+		if tok.Scopes.RequiresAdmin() && tok.RevokedAt == nil {
 			t.Fatalf("a non-admin account kept a live admin-scoped token: %+v", tok)
 		}
 	}

@@ -71,9 +71,9 @@ func (s *Store) SetUserAdmin(ctx context.Context, userID string, admin bool) err
 			`UPDATE tokens SET revoked_at = ?
 			 WHERE user_id = ? AND revoked_at IS NULL AND id IN (
 			     SELECT token_id FROM token_scopes
-			     WHERE user_id = ? AND scope = ?)`,
+			     WHERE user_id = ? AND scope IN (?, ?, ?))`,
 			formatTime(time.Now().UTC()), userID, userID,
-			string(store.ScopeAdmin)); err != nil {
+			store.ScopeAdmin, store.ScopeNarrate, store.ScopeNarrateGenerate); err != nil {
 			return err
 		}
 	}
@@ -95,7 +95,7 @@ func lockAdminRole(ctx context.Context, tx *sql.Tx) error {
 // outside it would pass, then land a dormant admin token after a
 // concurrent demotion had already revoked the ones that existed.
 func requireAdminAccount(ctx context.Context, tx *sql.Tx, userID string, scopes store.ScopeSet) error {
-	if !scopes.Contains(store.ScopeAdmin) {
+	if !scopes.RequiresAdmin() {
 		return nil
 	}
 	if err := lockAdminRole(ctx, tx); err != nil {
@@ -176,13 +176,17 @@ func (s *Store) CreateToken(ctx context.Context, t store.Token) error {
 }
 
 func (s *Store) TokenAllows(ctx context.Context, userID, tokenID string, scope store.Scope, now time.Time) (bool, error) {
+	implied := store.ScopeAdmin
+	if !(store.ScopeSet{implied}).Allows(scope) {
+		implied = scope
+	}
 	var expires sql.NullString
 	err := s.db.QueryRowContext(ctx, `SELECT t.expires_at FROM tokens t
 		JOIN users u ON u.id = t.user_id
 		WHERE t.user_id = ? AND t.id = ? AND u.disabled_at IS NULL AND t.revoked_at IS NULL
 		AND EXISTS (SELECT 1 FROM token_scopes s WHERE s.user_id = t.user_id
 			AND s.token_id = t.id AND s.scope IN (?, ?))`,
-		userID, tokenID, scope, store.ScopeAdmin).Scan(&expires)
+		userID, tokenID, scope, implied).Scan(&expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

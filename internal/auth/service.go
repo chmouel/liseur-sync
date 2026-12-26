@@ -339,7 +339,7 @@ func (s *Service) CheckScopeGrant(ctx context.Context, userID string, scopes sto
 	if err != nil {
 		return err
 	}
-	if !normalized.Contains(store.ScopeAdmin) {
+	if !normalized.RequiresAdmin() {
 		return nil
 	}
 	isAdmin, err := s.IsAdmin(ctx, userID)
@@ -392,7 +392,7 @@ func (s *Service) AuthenticateToken(ctx context.Context, secret string) (store.T
 	if t.RevokedAt != nil || (t.ExpiresAt != nil && s.Now().After(*t.ExpiresAt)) {
 		return t, errors.New("token revoked or expired")
 	}
-	if t.Scopes.Contains(store.ScopeAdmin) {
+	if t.Scopes.RequiresAdmin() {
 		isAdmin, err := s.IsAdmin(ctx, t.UserID)
 		if err != nil {
 			return t, err

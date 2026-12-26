@@ -107,7 +107,7 @@ templ devicesBody(prefix string, u userCtx, csrf string, view string, toks []sto
 									for _, scope := range t.Scopes {
 										<span class="tag">{ string(scope) }</span>
 									}
-									if !hasScope(t.Scopes, store.ScopeAdmin) {
+									if !t.Scopes.RequiresAdmin() {
 										<details class="scope-disclosure">
 											<summary>Edit</summary>
 											<form method="post" action={ prefix + "tokens/" + t.ID + "/scopes" }>

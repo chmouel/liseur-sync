@@ -136,8 +136,8 @@ func (s *Store) SetUserAdmin(ctx context.Context, userID string, admin bool) err
 			`UPDATE tokens SET revoked_at = ?
 			 WHERE user_id = ? AND revoked_at IS NULL AND id IN (
 			     SELECT token_id FROM token_scopes
-			     WHERE user_id = ? AND scope = ?)`),
-			time.Now().UTC(), userID, userID, string(store.ScopeAdmin)); err != nil {
+			     WHERE user_id = ? AND scope IN (?, ?, ?))`),
+			time.Now().UTC(), userID, userID, store.ScopeAdmin, store.ScopeNarrate, store.ScopeNarrateGenerate); err != nil {
 			return err
 		}
 	}
@@ -148,7 +148,7 @@ func (s *Store) SetUserAdmin(ctx context.Context, userID string, admin bool) err
 // is not an enabled admin, inside the caller's transaction and under
 // the same lock a demotion takes.
 func requireAdminAccount(ctx context.Context, tx *sql.Tx, userID string, scopes store.ScopeSet) error {
-	if !scopes.Contains(store.ScopeAdmin) {
+	if !scopes.RequiresAdmin() {
 		return nil
 	}
 	if err := lockAdminRole(ctx, tx); err != nil {
@@ -210,13 +210,17 @@ func (s *Store) CreateToken(ctx context.Context, t store.Token) error {
 const tokenCols = `id, user_id, device_id, name, sha256, created_at, expires_at, last_used, revoked_at`
 
 func (s *Store) TokenAllows(ctx context.Context, userID, tokenID string, scope store.Scope, now time.Time) (bool, error) {
+	implied := store.ScopeAdmin
+	if !(store.ScopeSet{implied}).Allows(scope) {
+		implied = scope
+	}
 	var expires sql.NullTime
 	err := s.db.QueryRowContext(ctx, q(`SELECT t.expires_at FROM tokens t
 		JOIN users u ON u.id = t.user_id
 		WHERE t.user_id = ? AND t.id = ? AND u.disabled_at IS NULL AND t.revoked_at IS NULL
 		AND EXISTS (SELECT 1 FROM token_scopes s WHERE s.user_id = t.user_id
 			AND s.token_id = t.id AND s.scope IN (?, ?))`),
-		userID, tokenID, scope, store.ScopeAdmin).Scan(&expires)
+		userID, tokenID, scope, implied).Scan(&expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

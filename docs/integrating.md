@@ -90,9 +90,11 @@ Only a mint through `/v1/login` can ask for one; a bearer secret pasted
 from elsewhere carries whatever device id it was minted with.
 
 The scopes are `sync`, `read-insights`, `library-read`,
-`library-manage`, `library-upload`, `library-delete`, and `admin`. `admin` implies every scope and is not
-self-grantable: requesting it returns `403` unless the account is
-already an administrator. Clients normally need only `sync`; add
+`library-manage`, `library-upload`, `library-delete`, `admin`, `narrate` and
+`narrate-generate`. The last three require an administrator account.
+Each narration credential has a single explicit scope. Use `narrate`
+for scripts or `narrate-generate` for a Sync worker. The `admin` scope
+implies all ordinary reader and library scopes. Clients normally need only `sync`; add
 `library-read` to browse and download books, `read-insights` to show
 statistics, and `library-manage` only when the client lets readers state
 series claims. `library-manage` does not grant catalog reads, so a
