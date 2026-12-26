@@ -584,11 +584,11 @@
     });
   })();
 
-  // Book page: unified Audiobook tabs and inline panel toggles.
+  // Audiobook providers and advanced narration settings.
   (function () {
     function selectAudiobookTab(section, name, moveFocus) {
       if (!section || !name) return;
-      section.open = true;
+      if (section.id === 'audiobook') section.open = true;
       const tabs = section.querySelectorAll('[data-audiobook-tab]');
       const panels = section.querySelectorAll('[data-audiobook-panel]');
       let activeTab = null;
@@ -603,6 +603,17 @@
         panel.hidden = panel.dataset.audiobookPanel !== name;
       });
       if (moveFocus && activeTab) activeTab.focus();
+    }
+
+    const advanced = document.getElementById('narrate-advanced');
+    if (advanced) {
+      selectAudiobookTab(advanced, 'workers', false);
+      advanced.querySelector('[role="tablist"]').hidden = false;
+      advanced.addEventListener('invalid', function (e) {
+        advanced.open = true;
+        const panel = e.target.closest('[data-audiobook-panel]');
+        selectAudiobookTab(advanced, panel.dataset.audiobookPanel, false);
+      }, true);
     }
 
     function openAudioTarget() {
@@ -620,7 +631,7 @@
     document.addEventListener('click', function (e) {
       const tab = e.target.closest && e.target.closest('[data-audiobook-tab]');
       if (tab) {
-        const section = tab.closest('.book-audiobook');
+        const section = tab.closest('details');
         selectAudiobookTab(section, tab.dataset.audiobookTab, false);
         return;
       }
@@ -679,7 +690,7 @@
     document.addEventListener('keydown', function (e) {
       const tab = e.target.closest && e.target.closest('[data-audiobook-tab]');
       if (!tab) return;
-      const section = tab.closest('.book-audiobook');
+      const section = tab.closest('details');
       if (!section) return;
       const tabs = Array.prototype.slice.call(section.querySelectorAll('[data-audiobook-tab]'));
       const idx = tabs.indexOf(tab);
