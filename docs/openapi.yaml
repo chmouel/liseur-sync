@@ -54,6 +54,167 @@ tags:
       of this API.
 
 paths:
+  /v1/narrate/capabilities:
+    get:
+      operationId: narrationCapabilities
+      summary: Check processing capabilities and token identity
+      security: [{ deviceToken: [] }]
+      responses:
+        "200": { description: Successful response }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/narrate/jobs:
+    post:
+      operationId: narrationAlign
+      summary: Align an EPUB with one M4B or ordered tracks
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [epub]
+              properties:
+                epub: { type: string, format: binary }
+                m4b: { type: string, format: binary }
+                tracks: { type: array, items: { type: string, format: binary } }
+      parameters:
+        - { name: Idempotency-Key, in: header, description: Required for workers. Use 32 lowercase hex digits., schema: { type: string } }
+        - { name: language, in: query, schema: { type: string } }
+      responses:
+        "202": { description: Queued job snapshot }
+        "200": { description: Successful response }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/narrate/jobs/translate:
+    post:
+      operationId: narrationTranslate
+      summary: Translate an EPUB
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [epub]
+              properties:
+                epub: { type: string, format: binary }
+                glossary: { type: string, format: binary }
+      parameters:
+        - { name: Idempotency-Key, in: header, description: Required for workers. Use 32 lowercase hex digits., schema: { type: string } }
+        - { name: language, in: query, schema: { type: string } }
+        - { name: preview, in: query, schema: { type: string } }
+        - { name: quality, in: query, schema: { type: string } }
+        - { name: output, in: query, schema: { type: string } }
+      responses:
+        "202": { description: Queued job snapshot }
+        "200": { description: Successful response }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/narrate/jobs/generate:
+    post:
+      operationId: narrationGenerate
+      summary: Generate an M4B from an EPUB
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [epub]
+              properties:
+                epub: { type: string, format: binary }
+                voices: { type: string, format: binary }
+      parameters:
+        - { name: Idempotency-Key, in: header, description: Required for workers. Use 32 lowercase hex digits., schema: { type: string } }
+        - { name: language, in: query, schema: { type: string } }
+        - { name: single_voice, in: query, schema: { type: string } }
+        - { name: preview, in: query, schema: { type: string } }
+        - { name: narrator, in: query, schema: { type: string } }
+      responses:
+        "202": { description: Queued job snapshot }
+        "200": { description: Successful response }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/narrate/requests/{request}:
+    get:
+      operationId: narrationLookup
+      summary: Recover a submission by its request ID
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: request, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Successful response }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/narrate/jobs/{id}:
+    get:
+      operationId: narrationStatus
+      summary: Read the current job snapshot
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Successful response }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: narrationDelete
+      summary: Cancel a job and remove its files
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/narrate/jobs/{id}/events:
+    get:
+      operationId: narrationEvents
+      summary: Follow job changes over server-sent events
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Successful response }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/narrate/jobs/{id}/result:
+    get:
+      operationId: narrationResult
+      summary: Download a completed result
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: format, in: query, schema: { type: string } }
+      responses:
+        "200": { description: Result file with X-Content-SHA256 header }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/narrate/jobs/{id}/pause:
+    post:
+      operationId: narrationPause
+      summary: Pause a job
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Successful response }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/narrate/jobs/{id}/resume:
+    post:
+      operationId: narrationResume
+      summary: Resume a paused or failed job
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Successful response }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/narrate/jobs/{id}/lease:
+    post:
+      operationId: narrationLease
+      summary: Renew the worker authorization for 60 seconds
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Successful response }
+        default: { $ref: "#/components/responses/Error" }
   /adapter/kosync/sessions:
     post:
       tags: [sessions]

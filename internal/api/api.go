@@ -24,6 +24,7 @@ import (
 
 // Server bundles dependencies for the native API.
 type Server struct {
+	worker         *workerAPI
 	Narration      narrate.Server
 	translations   *translationStore
 	Audiobookshelf *audiobookshelf.Service

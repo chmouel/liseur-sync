@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Translate an EPUB with the server's OpenAI account. Charges apply.
+#
+# Usage:
+#   scripts/translate -l TAG [options] Book.epub
+#   scripts/translate --job JOB_ID [options]
+#
+#   -l, --language TAG   target language (fr, en-GB, pt-BR)
+#       --quality MODE   literary (default), standard, fast
+#       --glossary FILE  JSON map of terms to preferred translations
+#       --multilingual   keep the original and previous languages in one EPUB
+#       --preview        translate opening paragraphs only (up to 2,500 characters)
+#   -o, --output PATH    output file or directory (default Book-TAG.epub)
+#   -j, --job ID         follow or download an existing job
+#   -s, --server URL     $LISEUR_SYNC_URL or http://127.0.0.1:8585
+#   -t, --token TOKEN    narrate token ($LISEUR_SYNC_TOKEN)
+#       --token-file F   read the narrate token from F
+#   -h, --help           show this help
+set -euo pipefail
+
+die() { printf 'translate: %s\n' "$*" >&2; exit 1; }
+need() { [[ $# -ge 2 && -n $2 ]] || die "$1 needs a value"; }
+server=${LISEUR_SYNC_URL:-http://127.0.0.1:8585}
+token=${LISEUR_SYNC_TOKEN:-}
+language='' quality='' glossary='' output='' job='' preview=0 multilingual=0
+args=()
+while (($#)); do
+    case $1 in
+    -l | --language) need "$@"; language=$2; shift 2 ;;
+    --quality) need "$@"; quality=$2; shift 2 ;;
+    --glossary) need "$@"; glossary=$2; shift 2 ;;
+    --multilingual) multilingual=1; shift ;;
+    --preview) preview=1; shift ;;
+    -o | --output) need "$@"; output=$2; shift 2 ;;
+    -j | --job) need "$@"; job=$2; shift 2 ;;
+    -s | --server) need "$@"; server=$2; shift 2 ;;
+    -t | --token) need "$@"; token=$2; shift 2 ;;
+    --token-file) need "$@"; token=$(tr -d '[:space:]' <"$2"); shift 2 ;;
+    -h | --help) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+    --) shift; args+=("$@"); break ;;
+    -*) die "unknown option $1 (see --help)" ;;
+    *) args+=("$1"); shift ;;
+    esac
+done
+
+for cmd in curl jq; do command -v "$cmd" >/dev/null || die "$cmd is required"; done
+server=${server%/}/v1/narrate
+[[ -n $token ]] || die "set LISEUR_SYNC_TOKEN to a Sync narrate token"
+[[ $server == https://* || $server == http://127.0.0.1:* || $server == http://localhost:* || ${LISEUR_INSECURE_HTTP:-} == true ]] || die "use HTTPS or explicitly set LISEUR_INSECURE_HTTP=true"
+[[ $server == http://* || $server == https://* ]] || die "expected an http(s) URL"
+auth=()
+[[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
+api() {
+    local body
+    body=$(curl -sS --connect-timeout 10 "${auth[@]}" "$@") || die "cannot reach $server"
+    jq -e '.kind == "translate"' <<<"$body" >/dev/null ||
+        die "$(jq -r '.error // "expected a translation job"' <<<"$body")"
+    printf '%s' "$body"
+}
+field() { local p=${2//\\/\\\\}; printf '%s=@"%s"' "$1" "${p//\"/\\\"}"; }
+resolve_output() {
+    local name=$1
+    if [[ -z $output ]]; then
+        output="$name.epub"
+    elif [[ -d $output || $output == */ ]]; then
+        output="${output%/}/$name.epub"
+    fi
+    [[ ! -e $output && ! -L $output ]] || die "$output exists; choose a different path with --output"
+}
+
+if [[ -n $job ]]; then
+    [[ $job =~ ^[a-f0-9]{32}$ ]] || die "invalid job ID"
+    [[ ${#args[@]} == 0 && -z $language$quality$glossary && $preview == 0 && $multilingual == 0 ]] ||
+        die "--job takes no EPUB or translation options"
+    body=$(api "$server/jobs/$job")
+    name=$job
+    if jq -e '.translation.preview' <<<"$body" >/dev/null; then name+=-preview; fi
+    resolve_output "$name"
+else
+    ((${#args[@]} == 1)) || die "expected one EPUB (see --help)"
+    epub=${args[0]}
+    [[ -f $epub && -r $epub ]] || die "cannot read $epub"
+    [[ $language =~ ^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{1,8})*$ ]] || die "provide a target language with --language"
+    case ${quality:=literary} in
+    fast | standard | literary) ;;
+    *) die "expected --quality fast, standard or literary" ;;
+    esac
+    name=$(basename -- "$epub")
+    name=${name%.*}-$language
+    if ((preview)); then name+=-preview; fi
+    resolve_output "$name"
+    form=(-F "$(field epub "$epub")")
+    if [[ -n $glossary ]]; then
+        [[ -f $glossary && -r $glossary ]] || die "cannot read $glossary"
+        form+=(-F "$(field glossary "$glossary")")
+    fi
+    query="preview=$preview&quality=$quality&language=$language"
+    if ((multilingual)); then query+="&output=multilingual"; fi
+    body=$(api "${form[@]}" "$server/jobs/translate?$query")
+    job=$(jq -r .id <<<"$body")
+    [[ $job =~ ^[a-f0-9]{32}$ ]] || die "invalid job ID"
+fi
+printf 'job %s\n' "$job" >&2
+printf 'Estimated USD at GPT-6 Luna standard rates, excluding cache adjustments.\n' >&2
+url=$server/jobs/$job
+trap 'printf "\nStopped following. To pause, POST %s/pause\n" "$url" >&2; exit 130' INT
+last=''
+while :; do
+    # https://developers.openai.com/api/docs/models/gpt-6-luna (USD per million tokens)
+    read -r state stage percent completed total cost milestone < <(jq -r '
+        .translation as $t | $t.usage as $u | (.progress_percent // 0) as $pct |
+        [.state, (.stage // .state), $pct,
+         $t.completed_paragraphs, $t.paragraphs,
+         (($u.input_tokens * 0.10 + $u.output_tokens * 0.50) / 1000000),
+         ($pct / 5 | floor)] | @tsv
+    ' <<<"$body")
+    [[ $state == running ]] || stage=$state
+    LC_ALL=C printf -v line '%6.2f%%  ~$%.3f  %s' "$percent" "$cost" "$stage"
+    if [[ $total != 0 ]]; then line+="  $completed/$total paragraphs"; fi
+    if [[ -t 2 ]]; then
+        [[ $line == "$last" ]] || printf '\r\033[K%s' "$line" >&2
+        last=$line
+    elif [[ $last != "$state-$milestone" ]]; then
+        printf '%s\n' "$line" >&2
+        last=$state-$milestone
+    fi
+    case $state in
+    done | paused | failed) break ;;
+    esac
+    sleep 3
+    body=$(api "$url")
+done
+trap - INT
+if [[ -t 2 ]]; then printf '\n' >&2; fi
+jq -r '.translation | "\(.usage.input_tokens) input tokens, \(.usage.output_tokens) output tokens", (.warnings[]? | "warning: \(.)")' <<<"$body" >&2
+[[ $state == "done" ]] || die "$(jq -r '.error // .state' <<<"$body"). To resume, POST $url/resume"
+mkdir -p -- "$(dirname -- "$output")"
+tmp=$(mktemp -- "$output.part.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+curl -fsS "${auth[@]}" -o "$tmp" "$url/result?format=epub"
+mv -n -- "$tmp" "$output"
+[[ ! -e $tmp ]] || die "$output appeared during download; refusing to overwrite it"
+printf '%s\n' "$output"

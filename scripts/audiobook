@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Generate an AI-narrated M4B on a Liseur Sync server. OpenAI charges apply.
+#
+# Usage:
+#   scripts/audiobook [options] Book.epub
+#   scripts/audiobook [options] --job JOB_ID
+#
+#   -l, --language TAG   override the EPUB language (fr-FR, en-GB)
+#       --narrator ID    narrator voice (default alloy)
+#       --voices FILE    JSON map of character IDs or names to voice IDs
+#       --single-voice   skip character analysis
+#       --preview        up to 500 words or 2,500 characters
+#   -o, --output PATH    output file or directory (default Book.m4b)
+#   -j, --job ID         follow or download an existing job
+#   -s, --server URL     $LISEUR_SYNC_URL or http://127.0.0.1:8585
+#   -t, --token TOKEN    narrate token ($LISEUR_SYNC_TOKEN)
+#       --token-file F   read the narrate token from F
+#   -h, --help           show this help
+set -euo pipefail
+
+die() { printf 'audiobook: %s\n' "$*" >&2; exit 1; }
+need() { [[ $# -ge 2 && -n $2 ]] || die "$1 needs a value"; }
+server=${LISEUR_SYNC_URL:-http://127.0.0.1:8585}
+token=${LISEUR_SYNC_TOKEN:-}
+language='' narrator='' voices='' output='' job='' preview=0 single=0
+args=()
+while (($#)); do
+    case $1 in
+    -l | --language) need "$@"; language=$2; shift 2 ;;
+    --narrator) need "$@"; narrator=$2; shift 2 ;;
+    --voices) need "$@"; voices=$2; shift 2 ;;
+    --single-voice) single=1; shift ;;
+    --preview) preview=1; shift ;;
+    -o | --output) need "$@"; output=$2; shift 2 ;;
+    -j | --job) need "$@"; job=$2; shift 2 ;;
+    -s | --server) need "$@"; server=$2; shift 2 ;;
+    -t | --token) need "$@"; token=$2; shift 2 ;;
+    --token-file) need "$@"; token=$(tr -d '[:space:]' <"$2"); shift 2 ;;
+    -h | --help) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+    --) shift; args+=("$@"); break ;;
+    -*) die "unknown option $1 (see --help)" ;;
+    *) args+=("$1"); shift ;;
+    esac
+done
+
+for cmd in curl jq; do command -v "$cmd" >/dev/null || die "$cmd is required"; done
+server=${server%/}/v1/narrate
+[[ -n $token ]] || die "set LISEUR_SYNC_TOKEN to a Sync narrate token"
+[[ $server == https://* || $server == http://127.0.0.1:* || $server == http://localhost:* || ${LISEUR_INSECURE_HTTP:-} == true ]] || die "use HTTPS or explicitly set LISEUR_INSECURE_HTTP=true"
+[[ $server == http://* || $server == https://* ]] || die "expected an http(s) URL"
+auth=()
+[[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
+api() {
+    local body
+    body=$(curl -sS --connect-timeout 10 "${auth[@]}" "$@") || die "cannot reach $server"
+    jq -e '.kind == "generate"' <<<"$body" >/dev/null ||
+        die "$(jq -r '.error // "expected a generation job"' <<<"$body")"
+    printf '%s' "$body"
+}
+field() { local p=${2//\\/\\\\}; printf '%s=@"%s"' "$1" "${p//\"/\\\"}"; }
+resolve_output() {
+    local name=$1
+    if [[ -z $output ]]; then
+        output="$name.m4b"
+    elif [[ -d $output || $output == */ ]]; then
+        output="${output%/}/$name.m4b"
+    fi
+    [[ ! -e $output && ! -L $output ]] || die "$output exists; choose a different path with --output"
+}
+
+if [[ -n $job ]]; then
+    [[ $job =~ ^[a-f0-9]{32}$ ]] || die "invalid job ID"
+    [[ ${#args[@]} == 0 && -z $language$narrator$voices && $preview$single == 00 ]] ||
+        die "--job takes no EPUB or generation options"
+    body=$(api "$server/jobs/$job")
+    name=$job
+    if jq -e '.generation.preview' <<<"$body" >/dev/null; then name+=-preview; fi
+    resolve_output "$name"
+else
+    ((${#args[@]} == 1)) || die "expected one EPUB (see --help)"
+    epub=${args[0]}
+    [[ -f $epub && -r $epub ]] || die "cannot read $epub"
+    [[ $language =~ ^[a-zA-Z0-9-]*$ && $narrator =~ ^[a-z]*$ ]] || die "invalid language or narrator"
+    name=$(basename "$epub")
+    name=${name%.*}
+    if ((preview)); then name+=-preview; fi
+    resolve_output "$name"
+    form=(-F "$(field epub "$epub")")
+    if [[ -n $voices ]]; then
+        [[ -f $voices && -r $voices ]] || die "cannot read $voices"
+        form+=(-F "$(field voices "$voices")")
+    fi
+    query="preview=$preview&single_voice=$single&language=$language&narrator=$narrator"
+    body=$(api "${form[@]}" "$server/jobs/generate?$query")
+    job=$(jq -r .id <<<"$body")
+    [[ $job =~ ^[a-f0-9]{32}$ ]] || die "invalid job ID"
+fi
+printf 'job %s\n' "$job" >&2
+url=$server/jobs/$job
+trap 'echo "Stopped following. To pause, POST $url/pause" >&2; exit 130' INT
+last=''
+while :; do
+    line=$(jq -r '.generation as $g | "\(.state) \(.stage // "") chapter \($g.chapter)/\($g.chapters) clips \($g.completed_clips)/\($g.clips) usage \($g.usage)", ($g.warnings[]? | "warning: \(.)")' <<<"$body")
+    [[ $line == "$last" ]] || printf '%s\n' "$line" >&2
+    last=$line
+    case $(jq -r .state <<<"$body") in
+    done) break ;;
+    paused | failed) die "$(jq -r '.error // .state' <<<"$body"). To resume, POST $url/resume" ;;
+    esac
+    sleep 3
+    body=$(api "$url")
+done
+trap - INT
+mkdir -p -- "$(dirname -- "$output")"
+tmp=$(mktemp -- "$output.part.XXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+curl -fsS "${auth[@]}" -o "$tmp" "$url/result?format=m4b"
+mv -n -- "$tmp" "$output"
+[[ ! -e $tmp ]] || die "$output appeared during download; refusing to overwrite it"
+printf '%s\n' "$output"

@@ -385,6 +385,19 @@ func (s *Server) Routes() *http.ServeMux {
 			auth.RequireScope(s.Auth, store.ScopeSync, h))
 	}
 
+	mux.Handle("GET /v1/narrate/capabilities", s.workerHandler("capabilities"))
+	mux.Handle("POST /v1/narrate/jobs", s.workerHandler("align"))
+	mux.Handle("POST /v1/narrate/jobs/translate", s.workerHandler("translate"))
+	mux.Handle("POST /v1/narrate/jobs/generate", s.workerHandler("generate"))
+	mux.Handle("GET /v1/narrate/requests/{request}", s.workerHandler("lookup"))
+	mux.Handle("GET /v1/narrate/jobs/{id}", s.workerHandler("status"))
+	mux.Handle("DELETE /v1/narrate/jobs/{id}", s.workerHandler("delete"))
+	mux.Handle("GET /v1/narrate/jobs/{id}/events", s.workerHandler("events"))
+	mux.Handle("GET /v1/narrate/jobs/{id}/result", s.workerHandler("result"))
+	mux.Handle("POST /v1/narrate/jobs/{id}/pause", s.workerHandler("pause"))
+	mux.Handle("POST /v1/narrate/jobs/{id}/resume", s.workerHandler("resume"))
+	mux.Handle("POST /v1/narrate/jobs/{id}/lease", s.workerHandler("lease"))
+
 	// sync scope.
 	mux.Handle("POST /v1/works/resolve", syncH(s.HandleResolve))
 	mux.Handle("POST /v1/works/{id}/split", syncH(s.HandleSplit))

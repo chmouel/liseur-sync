@@ -302,6 +302,9 @@ func cmdServe(args []string) error {
 	if err := uiServer.StartNarrate(bgCtx, cache.Root()); err != nil {
 		return fmt.Errorf("start narration: %w", err)
 	}
+	if err := apiSrv.StartWorker(bgCtx); err != nil {
+		return fmt.Errorf("start worker: %w", err)
+	}
 	apiSrv.StartTranslations(bgCtx, filepath.Join(cache.Root(), "translations"))
 	mux := apiSrv.Handler()
 	materializerDone := make(chan struct{})

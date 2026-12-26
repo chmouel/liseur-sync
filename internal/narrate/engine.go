@@ -59,6 +59,8 @@ func (e *Engine) HasSpace(need int64) bool {
 }
 
 type Input struct {
+	BeforeQueue func() error
+	Managed     bool
 	ID          string
 	Book        io.Reader
 	Tracks      []Track
@@ -83,6 +85,11 @@ func (e *Engine) Stage(ctx context.Context, input Input) (jobs.Snapshot, error) 
 		return zero, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
+	if input.Managed {
+		if err := os.WriteFile(filepath.Join(dir, "managed"), nil, 0600); err != nil {
+			return zero, err
+		}
+	}
 	h := sha256.New()
 	save := func(name string, r io.Reader, limit int64) (int64, error) {
 		f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
@@ -132,6 +139,11 @@ func (e *Engine) Stage(ctx context.Context, input Input) (jobs.Snapshot, error) 
 		if err := tr.Validate(); err != nil {
 			return zero, err
 		}
+		if input.BeforeQueue != nil {
+			if err := input.BeforeQueue(); err != nil {
+				return zero, err
+			}
+		}
 		return e.EnqueueTranslation(id, dir, digest, "", *tr)
 	}
 	if opts := input.Speech; opts != nil {
@@ -140,6 +152,11 @@ func (e *Engine) Stage(ctx context.Context, input Input) (jobs.Snapshot, error) 
 		}
 		if err := opts.Validate(); err != nil {
 			return zero, err
+		}
+		if input.BeforeQueue != nil {
+			if err := input.BeforeQueue(); err != nil {
+				return zero, err
+			}
 		}
 		return e.EnqueueGeneration(id, dir, digest, "", *opts)
 	}
@@ -164,6 +181,11 @@ func (e *Engine) Stage(ctx context.Context, input Input) (jobs.Snapshot, error) 
 			return zero, err
 		}
 		remaining -= size
+	}
+	if input.BeforeQueue != nil {
+		if err := input.BeforeQueue(); err != nil {
+			return zero, err
+		}
 	}
 	return e.Enqueue(id, dir, input.Language, digest, "", nil)
 }

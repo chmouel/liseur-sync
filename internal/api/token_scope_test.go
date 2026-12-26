@@ -131,21 +131,22 @@ func TestTokenScopeSetCompatibilityAndUpdate(t *testing.T) {
 type routeGate int
 
 const (
-	gatePublic            routeGate = iota // no credential at all
-	gateSync                               // bearer, scope sync
-	gateInsights                           // bearer, scope read-insights
-	gateLibraryRead                        // bearer, scope library-read
-	gateLibraryManage                      // bearer, scope library-manage
-	gateBookTranslation                    // bearer, both library-read and library-manage
-	gateLibraryUpload                      // bearer, scope library-upload
-	gateLibraryDelete                      // bearer, scope library-delete
-	gateResolveBoth                        // bearer, library-read AND sync
-	gateOPDS                               // HTTP Basic, scope library-read
-	gateTokenSelf                          // bearer, no scope beyond authenticating
-	gateLiveEvents                         // bearer, authenticated then filtered per topic
-	gateLoginCred                          // the short-lived login credential, not a device token
-	gateAudioStreamTicket                  // HMAC stream ticket bound to an active library-read token
-	gateMCP                                // OAuth access token for /mcp; no API token of any scope
+	gatePublic          routeGate = iota // no credential at all
+	gateSync                             // bearer, scope sync
+	gateInsights                         // bearer, scope read-insights
+	gateLibraryRead                      // bearer, scope library-read
+	gateLibraryManage                    // bearer, scope library-manage
+	gateBookTranslation                  // bearer, both library-read and library-manage
+	gateLibraryUpload                    // bearer, scope library-upload
+	gateLibraryDelete                    // bearer, scope library-delete
+	gateResolveBoth                      // bearer, library-read AND sync
+	gateOPDS                             // HTTP Basic, scope library-read
+	gateNarrate
+	gateTokenSelf         // bearer, no scope beyond authenticating
+	gateLiveEvents        // bearer, authenticated then filtered per topic
+	gateLoginCred         // the short-lived login credential, not a device token
+	gateAudioStreamTicket // HMAC stream ticket bound to an active library-read token
+	gateMCP               // OAuth access token for /mcp; no API token of any scope
 )
 
 // registeredRouteGates is the hand-kept half of the matrix: what each
@@ -306,7 +307,19 @@ var registeredRouteGates = map[string]routeGate{
 	"GET /opds/v2/books/{id}/audiobook":          gateOPDS,
 	"HEAD /opds/v2/books/{id}/audiobook":         gateOPDS,
 
-	"GET /v1/token": gateTokenSelf,
+	"GET /v1/narrate/capabilities":       gateNarrate,
+	"POST /v1/narrate/jobs":              gateNarrate,
+	"POST /v1/narrate/jobs/translate":    gateNarrate,
+	"POST /v1/narrate/jobs/generate":     gateNarrate,
+	"GET /v1/narrate/requests/{request}": gateNarrate,
+	"GET /v1/narrate/jobs/{id}":          gateNarrate,
+	"DELETE /v1/narrate/jobs/{id}":       gateNarrate,
+	"GET /v1/narrate/jobs/{id}/events":   gateNarrate,
+	"GET /v1/narrate/jobs/{id}/result":   gateNarrate,
+	"POST /v1/narrate/jobs/{id}/pause":   gateNarrate,
+	"POST /v1/narrate/jobs/{id}/resume":  gateNarrate,
+	"POST /v1/narrate/jobs/{id}/lease":   gateNarrate,
+	"GET /v1/token":                      gateTokenSelf,
 
 	"GET /v1/events": gateLiveEvents,
 
@@ -570,6 +583,10 @@ func TestScopeMatrixCoversEveryRegisteredRoute(t *testing.T) {
 				}
 				if got := basic(method, path, libraryReadOnly); got == http.StatusUnauthorized || got == http.StatusForbidden {
 					t.Errorf("library-read credential on an OPDS route: %d, should have passed the gate", got)
+				}
+			case gateNarrate:
+				if bearer(method, path, "") != 401 || bearer(method, path, syncOnly) != 403 {
+					t.Error("expected dedicated narration credential")
 				}
 			case gateTokenSelf:
 				if got := bearer(method, path, ""); got != http.StatusUnauthorized {

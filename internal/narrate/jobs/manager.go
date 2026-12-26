@@ -601,7 +601,7 @@ func (m *Manager) restore() error {
 		if IsActive(job.State) {
 			if _, err := os.Stat(m.ResultPath(job.ID, job.Kind)); err == nil {
 				_ = m.saveLocked(job, StateDone)
-			} else if job.State == StatePausing {
+			} else if _, err := os.Stat(filepath.Join(m.JobDir(job.ID), "managed")); job.State == StatePausing || !errors.Is(err, os.ErrNotExist) {
 				_ = m.saveLocked(job, StatePaused)
 			} else {
 				// Both queued and running records already persist the intent to run.

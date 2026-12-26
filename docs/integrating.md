@@ -2472,3 +2472,19 @@ the normal position pull, so an unchanged Spotify bookmark does not undo
 an EPUB rewind. Use `import` with the displayed `checked` and `reading`
 only after explicitly choosing to move back. Positions arrive via the
 ordinary changes feed. See [Spotify API limits](adr/0070-spotify-audiobooks.md).
+
+## Narration jobs
+
+Enable incoming jobs in Administration → Narration and mint a dedicated
+token. The scripts use `LISEUR_SYNC_URL` and `LISEUR_SYNC_TOKEN`. Use a
+`narrate` token for scripts. Each token sees only its own jobs.
+
+A Sync worker uses `narrate-generate` for generation and its job controls.
+Send a unique 32-character lowercase hexadecimal `Idempotency-Key` with
+each upload. Recover an uncertain submission with
+`GET /v1/narrate/requests/{request}`. The snapshot includes the
+job ID, request ID, input digest, state and progress. Renew authorization
+every 20 seconds via `POST /v1/narrate/jobs/{id}/lease`. After 60 seconds
+without renewal the worker pauses. Renewal resumes a lease pause.
+Download the result, verify `X-Content-SHA256` and save it before deleting
+the job. An expired or deleted result returns 410.

@@ -1,0 +1,348 @@
+#!/usr/bin/env bash
+# Align an EPUB with its recording on a Liseur Sync server and
+# download the narrated EPUB 3 (word-level media overlays).
+#
+# Usage:
+#   scripts/narrate [options] EPUB AUDIO...
+#   scripts/narrate [options] -j JOB_ID
+#
+# AUDIO is one .m4b/.m4a file, one directory of tracks, or several track
+# files (.mp3, .ogg, .opus) in playback order. Directory tracks are sorted
+# by name with numbers in natural order.
+#
+# With EPUB or AUDIO missing and fzf on a terminal, they are picked from
+# --epub-root and --audio-root.
+#
+# Options:
+#   -s, --server URL      server base URL ($LISEUR_SYNC_URL,
+#                         default http://127.0.0.1:8585)
+#   -t, --token TOKEN     narrate token ($LISEUR_SYNC_TOKEN)
+#       --token-file F    read the narrate token from F
+#   -l, --language CODE   language hint such as fr or en (server default)
+#   -o, --output PATH     output file or directory (default: ./<epub
+#                         name>-narrated.epub)
+#   -j, --job ID          wait for and download an existing job
+#   -c, --convert         convert EPUB 2 books to EPUB 3 with calibre's
+#                         ebook-convert without asking (on a terminal,
+#                         the script offers to otherwise)
+#   -n, --dry-run         print the curl commands instead of running them
+#       --no-wait         submit, print the job id and exit
+#       --epub-root DIR   where to pick EPUBs from ($LISEUR_EPUB_ROOT, .)
+#       --audio-root DIR  where to pick recordings from ($LISEUR_AUDIO_ROOT, .)
+#   -h, --help            show this help
+#
+set -euo pipefail
+
+TRACK_EXT='mp3|ogg|opus'
+SINGLE_EXT='m4b|m4a|mp4'
+
+usage() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p}' "$0"; }
+die() { printf 'narrate: %s\n' "$*" >&2; exit 1; }
+note() { printf '%s\n' "$*" >&2; }
+
+server=${LISEUR_SYNC_URL:-http://127.0.0.1:8585}
+token=${LISEUR_SYNC_TOKEN:-}
+epub_root=${LISEUR_EPUB_ROOT:-.}
+audio_root=${LISEUR_AUDIO_ROOT:-.}
+language='' output='' job='' dry_run='' no_wait='' convert='' name=''
+args=()
+cleanup=()
+trap 'rm -rf "${cleanup[@]}"' EXIT
+
+need() { [[ $# -ge 2 && -n $2 ]] || die "$1 needs a value"; }
+while (($#)); do
+    case $1 in
+    -s | --server) need "$@"; server=$2; shift 2 ;;
+    -t | --token) need "$@"; token=$2; shift 2 ;;
+    --token-file) need "$@"; [[ -r $2 ]] || die "cannot read $2"; token=$(tr -d '[:space:]' <"$2"); shift 2 ;;
+    -l | --language) need "$@"; language=$2; shift 2 ;;
+    -o | --output) need "$@"; output=$2; shift 2 ;;
+    -j | --job) need "$@"; job=$2; shift 2 ;;
+    -n | --dry-run) dry_run=1; shift ;;
+    -c | --convert) convert=1; shift ;;
+    --no-wait) no_wait=1; shift ;;
+    --epub-root) need "$@"; epub_root=$2; shift 2 ;;
+    --audio-root) need "$@"; audio_root=$2; shift 2 ;;
+    -h | --help) usage; exit 0 ;;
+    --) shift; args+=("$@"); break ;;
+    -*) die "unknown option $1 (see --help)" ;;
+    *) args+=("$1"); shift ;;
+    esac
+done
+
+for cmd in curl jq; do command -v "$cmd" >/dev/null || die "$cmd is required"; done
+server=${server%/}/v1/narrate
+[[ -n $token ]] || die "set LISEUR_SYNC_TOKEN to a Sync narrate token"
+[[ $server == https://* || $server == http://127.0.0.1:* || $server == http://localhost:* || ${LISEUR_INSECURE_HTTP:-} == true ]] || die "use HTTPS or explicitly set LISEUR_INSECURE_HTTP=true"
+[[ $server == http://* || $server == https://* ]] || die "server must be an http(s) URL: $server"
+[[ -z $language || $language =~ ^[a-z]{2,3}$ ]] || die "language must be a 2-3 letter code such as fr"
+[[ -z $job || $job =~ ^[a-f0-9]{32}$ ]] || die "job id must be 32 hex characters"
+
+auth=()
+[[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
+
+# api METHOD PATH [curl args...]: sets $status and $body. Fails on
+# transport errors only; callers decide what each HTTP status means.
+status='' body=''
+api() {
+    local method=$1 path=$2 out
+    shift 2
+    out=$(curl -sS --connect-timeout 10 -X "$method" "${auth[@]}" -w '\n%{http_code}' "$@" "$server$path") || return 1
+    status=${out##*$'\n'}
+    body=${out%$'\n'*}
+}
+
+api_error() {
+    local body=$1 msg
+    msg=$(jq -r 'if type == "object" then
+        [.error_code, .error] | map(select(. != null and . != "")) | join(": ")
+        else empty end' <<<"$body" 2>/dev/null) || msg=''
+    if [[ $status == 401 ]]; then
+        msg="${msg:-unauthorized}; pass the narrate token with --token or LISEUR_SYNC_TOKEN"
+    fi
+    printf 'HTTP %s%s' "$status" "${msg:+ ($msg)}"
+}
+
+check_server() {
+    api GET /capabilities || die "cannot reach $server"
+    [[ $status == 200 ]] && jq -e '.align' <<<"$body" >/dev/null || die "alignment unavailable"
+    max_upload=0
+}
+
+# The server only finds out it cannot export a book after transcribing it,
+# so refuse what it would refuse before uploading anything.
+check_epub() {
+    local opf pkg
+    command -v unzip >/dev/null || { note "unzip not found; skipping EPUB checks"; return 0; }
+    if grep -qxE 'META-INF/(encryption|signatures)\.xml' < <(unzip -Z1 "$1" 2>/dev/null); then
+        die "$1 is encrypted or signed (or uses font obfuscation); the server cannot add narration to it"
+    fi
+    opf=$(unzip -p "$1" META-INF/container.xml 2>/dev/null | grep -o 'full-path="[^"]*"' | head -1 | cut -d'"' -f2)
+    [[ -n $opf ]] || die "$1 has no package document in META-INF/container.xml"
+    pkg=$(unzip -p "$1" "$opf" 2>/dev/null | tr '\n' ' ')
+    [[ -n $pkg ]] || die "$1: cannot read $opf"
+    if [[ ! $pkg =~ \<([a-z]+:)?package[^\>]*version=[\"\']3 ]]; then
+        [[ -n $dry_run ]] && die "$1 is not EPUB 3; convert it first, or run without --dry-run"
+        [[ -n $convert ]] && return 3
+        if [[ -t 0 && -t 2 ]] && command -v ebook-convert >/dev/null; then
+            local answer
+            read -rp "$(basename "$1") is EPUB 2 and the server only narrates EPUB 3. Convert a copy with calibre first? [Y/n] " answer
+            if [[ -z $answer || $answer == [Yy]* ]]; then
+                convert=1
+                return 3
+            fi
+        fi
+        die "$1 is not EPUB 3; pass --convert to convert it with calibre's ebook-convert"
+    fi
+    [[ ! $pkg =~ rendition:layout[\"\'][^\<]*\>[[:space:]]*pre-paginated ]] ||
+        die "$1 is fixed-layout; the server cannot add narration to it"
+    [[ ! $pkg =~ media-overlay= ]] || die "$1 already has media overlays"
+}
+
+progress_line() {
+    jq -r '[.state, (.stage // empty),
+        (if .progress_percent then "\(.progress_percent | floor)%" else empty end),
+        (if .speed_x then "\(.speed_x * 10 | floor / 10)x" else empty end),
+        (if .eta_seconds then "eta \(.eta_seconds / 60 | ceil)m" else empty end),
+        (if .queue_position then "queue #\(.queue_position)" else empty end),
+        (.wait_reason // empty)] | join(" ")'
+}
+
+wait_for() {
+    local id=$1 state line last='' failures=0
+    trap 'note ""; note "stopped waiting; the job keeps running. Resume with: $0 -s ${server%/v1/narrate} -j $id"; exit 130' INT
+    while :; do
+        if ! api GET "/jobs/$id" || [[ $status == 5?? ]]; then
+            ((++failures <= 10)) || die "server unreachable; resume later with -j $id"
+            note "server unreachable, retrying ($failures/10)"
+            sleep 30
+            continue
+        fi
+        failures=0
+        [[ $status == 200 ]] || die "job $id: $(api_error "$body")"
+        state=$(jq -r .state <<<"$body")
+        case $state in
+        done) break ;;
+        failed | mismatch) die "job $id $state: $(jq -r '[.error_code, .error] | map(select(.)) | join(": ")' <<<"$body")" ;;
+        paused) die "job $id is paused; resume it with: curl -X POST ${auth:+-H 'Authorization: Bearer …' }$server/jobs/$id/resume" ;;
+        esac
+        line=$(progress_line <<<"$body")
+        [[ $line == "$last" ]] || note "$line"
+        last=$line
+        sleep 30
+    done
+    trap - INT
+    jq -r 'if .alignment then
+        "aligned \(.alignment.passages) passages, \(.alignment.passage_coverage * 100 | floor)% coverage"
+        else "aligned" end' <<<"$body" >&2
+}
+
+download() {
+    local id=$1 file=$2 headers
+    mkdir -p "$(dirname "$file")"
+    headers=$(mktemp)
+    cleanup+=("$headers" "$file.part")
+    note "building narrated EPUB…"
+    api GET "/jobs/$id/result?format=epub&wait=1" -D "$headers" -o "$file.part" ||
+        die "download interrupted; retry with -j $id"
+    if [[ $status != 200 ]]; then
+        body=$(head -c 4096 "$file.part")
+        die "export failed: $(api_error "$body")"
+    fi
+    mv -f "$file.part" "$file"
+    grep -i '^x-overlay' "$headers" | tr -d '\r' >&2 || true
+    printf '%s\n' "$file"
+}
+
+# Finished jobs keep the uploaded book, recording and transcript on the
+# server until they expire, which adds up for long audiobooks.
+offer_delete() {
+    local id=$1 answer
+    [[ -t 0 && -t 2 ]] || return 0
+    read -rp "Delete job $id and its uploaded files from the server? The narrated EPUB is saved here, but it cannot be downloaded again. [Y/n] " answer
+    [[ -z $answer || $answer == [Yy]* ]] || return 0
+    if ! api DELETE "/jobs/$id"; then
+        note "could not reach $server; the job stays until it expires"
+    elif [[ $status == 204 ]]; then
+        note "job $id deleted from the server"
+    else
+        note "could not delete job $id: $(api_error "$body")"
+    fi
+}
+
+output_for() {
+    local name=$1
+    if [[ -z $output ]]; then
+        printf '%s' "$PWD/$name-narrated.epub"
+    elif [[ -d $output || $output == */ ]]; then
+        printf '%s' "${output%/}/$name-narrated.epub"
+    else
+        printf '%s' "$output"
+    fi
+}
+
+if [[ -n $job ]]; then
+    ((${#args[@]} == 0)) || die "-j takes no EPUB or AUDIO"
+    check_server
+    wait_for "$job"
+    download "$job" "$(output_for "$job")"
+    offer_delete "$job"
+    exit
+fi
+
+# Interactive pickers when arguments are missing.
+pick() {
+    local prompt=$1 choice
+    command -v fzf >/dev/null && [[ -t 0 && -t 2 ]] || return 1
+    choice=$(fzf --prompt="$prompt> ") || true
+    [[ -n $choice ]] || exit 1
+    printf '%s' "$choice"
+}
+if ((${#args[@]} == 0)); then
+    epub=$(find "$epub_root" -type f -iname '*.epub' 2>/dev/null | sort | pick epub) ||
+        die "missing EPUB and AUDIO (see --help)"
+    args=("$epub")
+fi
+if ((${#args[@]} == 1)); then
+    audio=$({
+        find "$audio_root" -type f -regextype posix-extended -iregex ".*\.($SINGLE_EXT)"
+        find "$audio_root" -type f -regextype posix-extended -iregex ".*\.($TRACK_EXT)" -printf '%h/\n'
+    } 2>/dev/null | sort -u | pick audio) || die "missing AUDIO (see --help)"
+    args+=("$audio")
+fi
+
+epub=${args[0]}
+audio=("${args[@]:1}")
+[[ -f $epub && -r $epub ]] || die "cannot read EPUB $epub"
+[[ $(head -c 4 "$epub" | od -An -tx1 | tr -d ' ') == 504b0304 ]] || die "$epub is not an EPUB (zip) file"
+check_epub "$epub" || {
+    # Status 3: EPUB 2, conversion requested or accepted.
+    command -v ebook-convert >/dev/null || die "--convert needs calibre's ebook-convert"
+    tmp=$(mktemp -d)
+    cleanup+=("$tmp")
+    note "converting $(basename "$epub") to EPUB 3…"
+    ebook-convert "$epub" "$tmp/book.epub" --epub-version 3 >"$tmp/convert.log" 2>&1 ||
+        { tail -5 "$tmp/convert.log" >&2; die "ebook-convert failed"; }
+    name=$(basename "$epub")
+    epub=$tmp/book.epub
+    convert=''
+    check_epub "$epub" || die "ebook-convert did not produce an EPUB 3"
+}
+
+ext_of() { local e=${1##*.}; printf '%s' "${e,,}"; }
+tracks=() single=''
+if ((${#audio[@]} == 1)) && [[ -d ${audio[0]} ]]; then
+    mapfile -t tracks < <(find "${audio[0]}" -maxdepth 1 -type f -regextype posix-extended \
+        -iregex ".*\.($TRACK_EXT)" | sort -V)
+    ((${#tracks[@]})) || die "no .mp3, .ogg or .opus tracks in ${audio[0]}"
+elif ((${#audio[@]} == 1)) && [[ $(ext_of "${audio[0]}") =~ ^($SINGLE_EXT)$ ]]; then
+    single=${audio[0]}
+else
+    for t in "${audio[@]}"; do
+        [[ $(ext_of "$t") =~ ^($TRACK_EXT)$ ]] ||
+            die "$t: tracks must be .mp3, .ogg or .opus (or pass one .m4b/.m4a, or a directory)"
+        tracks+=("$t")
+    done
+fi
+((${#tracks[@]} <= 1000)) || die "${#tracks[@]} tracks; the server accepts at most 1000"
+for f in "$single" "${tracks[@]}"; do
+    [[ -z $f || (-f $f && -r $f) ]] || die "cannot read $f"
+done
+
+# curl -F splits on ; and , unless the filename is quoted.
+field() { local p=${2//\\/\\\\}; printf '%s=@"%s"' "$1" "${p//\"/\\\"}"; }
+form=(-F "$(field epub "$epub")")
+if [[ -n $single ]]; then
+    form+=(-F "$(field m4b "$single")")
+else
+    for t in "${tracks[@]}"; do form+=(-F "$(field tracks "$t")"); done
+fi
+query=${language:+?language=$language}
+[[ -n $name ]] || name=$(basename "$epub")
+name=${name%.*}
+file=$(output_for "$name")
+
+if [[ -n $dry_run ]]; then
+    # shellcheck disable=SC2016 # $TOKEN is for the printed commands
+    h=${token:+ -H "Authorization: Bearer \$TOKEN"}
+    printf 'curl -fS -X POST%s' "$h"
+    for ((i = 1; i < ${#form[@]}; i += 2)); do printf ' \\\n  -F %q' "${form[i]}"; done
+    printf ' \\\n  %q\n' "$server/jobs$query"
+    printf 'curl -fS%s -o %q %q\n' "$h" "$file" "$server/jobs/<id>/result?format=epub&wait=1"
+    exit
+fi
+
+check_server
+inputs=("$epub")
+if [[ -n $single ]]; then inputs+=("$single"); else inputs+=("${tracks[@]}"); fi
+size=$(du -cbL "${inputs[@]}" | tail -1 | cut -f1)
+if ((max_upload > 0 && size > max_upload)); then
+    die "upload is $((size >> 20)) MiB, over the server's $((max_upload >> 20)) MiB limit"
+fi
+
+if [[ -n $single ]]; then
+    note "uploading $(basename "$epub") + $(basename "$single") ($((size >> 20)) MiB) to $server"
+else
+    note "uploading $(basename "$epub") + ${#tracks[@]} tracks ($((size >> 20)) MiB) to $server"
+fi
+progress=(-sS)
+[[ -t 2 ]] && progress=(--progress-bar)
+out=$(curl "${progress[@]}" --connect-timeout 10 -X POST "${auth[@]}" -w '\n%{http_code}' \
+    "${form[@]}" "$server/jobs$query") || die "upload failed"
+status=${out##*$'\n'}
+body=${out%$'\n'*}
+case $status in
+202) ;;
+422) die "recording does not match the book: $(jq -r '[.error_code, .error] | map(select(.)) | join(": ")' <<<"$body" 2>/dev/null)" ;;
+*) die "submit failed: $(api_error "$body")" ;;
+esac
+id=$(jq -r .id <<<"$body")
+[[ $id =~ ^[a-f0-9]{32}$ ]] || die "unexpected response: $body"
+note "job $id: $(progress_line <<<"$body")"
+if [[ -n $no_wait ]]; then
+    printf '%s\n' "$id"
+    exit
+fi
+wait_for "$id"
+download "$id" "$file"
+offer_delete "$id"
