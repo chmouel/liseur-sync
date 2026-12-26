@@ -102,11 +102,6 @@ func (s *Server) StartTranslations(ctx context.Context, dir string) {
 	}
 }
 
-func (s *Server) translationAdmin(ctx context.Context, user string) bool {
-	u, err := s.St.UserByID(ctx, user)
-	return err == nil && u.Enabled() && u.IsAdmin
-}
-
 func (s *Server) handleTranslations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, id := readerID(r), r.PathValue("id")
@@ -134,7 +129,7 @@ func (s *Server) handleTranslations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !manage {
-		writeError(w, 403, "administrator required")
+		writeError(w, 403, "library-read and library-manage required")
 		return
 	}
 	c := narrate.EditionChange{Action: "cancel", Job: r.PathValue("job")}
@@ -245,8 +240,8 @@ func (s *Server) pollTranslation(start edition) bool {
 	if err != nil {
 		return false
 	}
-	b, err := s.St.CatalogBookByID(ctx, e.User, e.Book)
-	if err != nil || b.Status != store.BookActive || b.ContentSHA256 != e.Source || !s.translationAdmin(ctx, e.User) {
+	b, ok := s.editionBook(ctx, e.User, e.Book)
+	if !ok || b.ContentSHA256 != e.Source {
 		e.State = "cancelling"
 	}
 	if e.State == "cancelling" {

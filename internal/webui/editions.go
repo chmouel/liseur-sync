@@ -22,8 +22,8 @@ type editionService interface {
 
 type editionView struct {
 	narrate.Edition
-	ID                     string
-	Admin, Available, Open bool
+	ID              string
+	Available, Open bool
 }
 
 func (v editionView) active() bool { return v.Job != "" || v.State == "submitting" }
@@ -120,14 +120,13 @@ func (s *Server) languages(r *http.Request, u *store.User, id string) *editionVi
 	if !ok {
 		return nil
 	}
-	admin := isAdmin(r)
 	ctx := r.Context()
-	e, available, err := svc.BookEdition(ctx, u.ID, id, admin)
+	e, available, err := svc.BookEdition(ctx, u.ID, id, true)
 	if err != nil {
 		return nil
 	}
-	v := &editionView{Edition: e, ID: id, Admin: admin, Available: available}
-	if v.Revision == "" && (!admin || !available && !v.active() && !v.paused()) {
+	v := &editionView{Edition: e, ID: id, Available: available}
+	if v.Revision == "" && !available && !v.active() && !v.paused() {
 		return nil
 	}
 	if len(e.Languages) == 0 {
@@ -153,7 +152,7 @@ func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request, a store
 	}
 	if r.Method == http.MethodPost {
 		r.Body = http.MaxBytesReader(w, r.Body, 16384)
-		if !isAdmin(r) || r.ParseForm() != nil || !checkCSRFValue(r.PostForm.Get("csrf"), a) {
+		if r.ParseForm() != nil || !checkCSRFValue(r.PostForm.Get("csrf"), a) {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -201,7 +200,7 @@ func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request, a store
 		return
 	}
 	v := editionView{Edition: e, ID: id}
-	if v.active() && v.Version == r.URL.Query().Get("version") && (isAdmin(r) || v.Revision != "") {
+	if v.active() && v.Version == r.URL.Query().Get("version") {
 		_ = editionProgress(prefix, v).Render(r.Context(), w)
 	} else {
 		current := s.languages(r, u, id)

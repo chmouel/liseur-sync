@@ -3321,7 +3321,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: The reader's current edition and optional job. Available requires an administrator with library-read and library-manage and a configured Narrate key.
+          description: The reader's current edition and optional job. Availability requires library-read and library-manage, access to the book and a configured Narrate key.
           content:
             application/json:
               schema:
@@ -3348,9 +3348,9 @@ paths:
                   progress: { type: number }
         "404": { $ref: "#/components/responses/Error" }
     post:
-      description: Requires library-read and library-manage and an administrator account. Sends book text to OpenAI at the server’s expense.
+      description: Requires library-read, library-manage and access to the book. Sends book text to OpenAI at the server’s expense.
       tags: [library]
-      summary: Translate one language using the Narrate account (administrator only)
+      summary: Translate one language using the Narrate account
       security: [{ deviceToken: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }

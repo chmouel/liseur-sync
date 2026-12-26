@@ -1077,6 +1077,11 @@ one second but cannot verify the remote audio hash.
 
 ### Narration server
 
+When Narrate has an OpenAI API key, every signed-in reader can request
+translations of EPUBs in their folders. Narrate sends the book text to
+OpenAI and charges the server account for each language. Each reader
+gets a private copy. The shared EPUB stays unchanged.
+
 Compose starts [liseur-narrate](https://github.com/chmouel/liseur-narrate)
 by default. It downloads each language's QuartzNet model (~76 MB) on first
 use into the `narrate-models` volume. In `.env`, set

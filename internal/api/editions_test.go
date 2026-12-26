@@ -46,17 +46,17 @@ func TestPrivateEditionJob(t *testing.T) {
 	path := "/v1/books/" + id + "/translations"
 	url := f.ts.URL + path
 	input := map[string]string{"source": digest, "language": "fr"}
-	if code, _ := post(t, url, f.token, input); code != 403 {
-		t.Fatalf("non-admin: %d", code)
-	}
-	if err := f.st.SetUserAdmin(t.Context(), f.user.ID, true); err != nil {
-		t.Fatal(err)
+	if code, status := getJSON(t, url, f.token); code != 200 || status["available"] != false {
+		t.Fatalf("read-only status: %d %v", code, status)
 	}
 	if code, _ := post(t, url, f.token, input); code != 403 {
-		t.Fatalf("read-only admin: %d", code)
+		t.Fatalf("read-only token: %d", code)
 	}
 	f.token = f.mintToken(t, f.user.ID, store.ScopeLibraryRead, store.ScopeLibraryManage)
-	adminToken := f.mintToken(t, f.user.ID, store.ScopeAdmin)
+	if err := f.st.SetUserAdmin(t.Context(), f.other.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	adminToken := f.mintToken(t, f.other.ID, store.ScopeAdmin)
 	if code, status := getJSON(t, url, adminToken); code != 200 || status["available"] != true {
 		t.Fatalf("admin scope: %d %v", code, status)
 	}
@@ -70,9 +70,11 @@ func TestPrivateEditionJob(t *testing.T) {
 	if code, _ := post(t, url, f.token, input); code != 409 {
 		t.Fatalf("duplicate %d", code)
 	}
-	other := f.mintToken(t, f.other.ID, store.ScopeLibraryRead)
-	if _, status := getJSON(t, url, other); status["job"] != nil {
+	if _, status := getJSON(t, url, adminToken); status["job"] != nil {
 		t.Fatal("shared job")
+	}
+	if code, _ := requestJSON(t, "DELETE", url+"/jobs/"+job["job"].(string), adminToken, nil); code != 404 {
+		t.Fatalf("another account could cancel the job: %d", code)
 	}
 	if code, _ := requestJSON(t, "DELETE", url+"/jobs/"+job["job"].(string), f.token, nil); code != 202 {
 		t.Fatalf("cancel %d", code)
@@ -82,9 +84,6 @@ func TestPrivateEditionJob(t *testing.T) {
 func TestEditionRecoveryAndDownload(t *testing.T) {
 	f := newFolderFixture(t)
 	id, digest := f.publishAs(t, "sample", "Birds", nil)
-	if err := f.st.SetUserAdmin(t.Context(), f.user.ID, true); err != nil {
-		t.Fatal(err)
-	}
 	var result bytes.Buffer
 	z := zip.NewWriter(&result)
 	add := func(name, body string) {
@@ -189,9 +188,6 @@ func TestEditionQueueRecovery(t *testing.T) {
 	f := newFolderFixture(t)
 	id, digest := f.publishAs(t, "queue", "Birds", nil)
 	user := f.user.ID
-	if err := f.st.SetUserAdmin(t.Context(), user, true); err != nil {
-		t.Fatal(err)
-	}
 	var stopped atomic.Bool
 	submitted := make(chan string, 4)
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -283,5 +279,17 @@ func TestEditionQueueRecovery(t *testing.T) {
 	apply("clear")
 	if e.State != "" || len(e.Queue) != 0 || len(submitted) != 0 {
 		t.Fatal("clear resumed work")
+	}
+
+	// A reader disabled between reservation and submission cannot incur a charge.
+	change.Version = e.Version
+	if _, err := f.srv.editQueue(t.Context(), &e, change); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.SetUserDisabled(t.Context(), user, true, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.srv.submitEdition(e); err == nil || len(submitted) != 0 {
+		t.Fatal("submitted a translation for a disabled reader")
 	}
 }

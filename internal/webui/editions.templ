@@ -158,13 +158,13 @@ templ languagesCard(prefix, csrf string, v editionView) {
 				if v.Revision!="" {
 					<a class="btn primary" href={ path + "/download" }>Download multilingual EPUB</a>
 				}
-				if v.Admin && v.Available && v.State!="cancelling" && v.State!="submitting" {
+				if v.Available && v.State!="cancelling" && v.State!="submitting" {
 					@editionPicker(path, csrf, v)
 				}
 			</div>
 		</div>
 		<p class="muted">Translations are private to your account. The web reader opens the original.</p>
-		if v.Admin&&!v.Available {
+		if !v.Available {
 			<p class="muted">Narrate is unavailable.</p>
 		}
 		if v.active() {
@@ -172,7 +172,7 @@ templ languagesCard(prefix, csrf string, v editionView) {
 				@editionProgress(prefix, v)
 				<div class="edition-line">
 					<p class="muted">You can keep reading while Narrate translates the book.</p>
-					if v.Admin && v.Job!="" && v.State!="cancelling" {
+					if v.Job!="" && v.State!="cancelling" {
 						<details class="edition-cancel">
 							<summary class="btn">Cancel translation</summary>
 							<form method="post" action={ path }>
@@ -196,26 +196,24 @@ templ languagesCard(prefix, csrf string, v editionView) {
 						The queue is paused.
 					}
 				</p>
-				if v.Admin {
-					<div class="edition-actions">
-						if len(v.Queue)>0 && v.Available {
-							<form method="post" action={ path }>
-								@editionFields(csrf, "skip", v)
-								<button type="submit">{ "Skip to "+languageName(v.Queue[0].Language) }</button>
-							</form>
-						}
+				<div class="edition-actions">
+					if len(v.Queue)>0 && v.Available {
 						<form method="post" action={ path }>
-							@editionFields(csrf, "clear", v)
-							<button type="submit">
-								if len(v.Queue)>0 {
-									Clear queue
-								} else {
-									Dismiss
-								}
-							</button>
+							@editionFields(csrf, "skip", v)
+							<button type="submit">{ "Skip to "+languageName(v.Queue[0].Language) }</button>
 						</form>
-					</div>
-				}
+					}
+					<form method="post" action={ path }>
+						@editionFields(csrf, "clear", v)
+						<button type="submit">
+							if len(v.Queue)>0 {
+								Clear queue
+							} else {
+								Dismiss
+							}
+						</button>
+					</form>
+				</div>
 			</div>
 		} else if v.State=="done"&&v.Open {
 			<p role="status">{ languageName(v.Target) } added to your multilingual EPUB.</p>
@@ -226,7 +224,7 @@ templ languagesCard(prefix, csrf string, v editionView) {
 				for _, q := range v.Queue {
 					<div class="edition-line">
 						<span>{ languageName(q.Language)+" · "+qualityName(q.Quality) }</span>
-						if v.Admin && v.State!="submitting" {
+						if v.State!="submitting" {
 							<form method="post" action={ path }>
 								@editionFields(csrf, "remove", v)
 								<input type="hidden" name="language" value={ q.Language }/>

@@ -47,9 +47,6 @@ func TestBookLanguages(t *testing.T) {
 	f.api.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL}
 	base := "/ui/books/" + id
 	path := base + "/languages"
-	if err := f.st.SetUserAdmin(ctx, "u1", true); err != nil {
-		t.Fatal(err)
-	}
 	_, page := f.get(t, base, f.cookie)
 	if !strings.Contains(page, "Add languages") || !strings.Contains(page, "OpenAI") {
 		t.Fatal("missing translation controls")
@@ -93,12 +90,29 @@ func TestBookLanguages(t *testing.T) {
 	}
 	bob := f.readerCookie(t)
 	_, page = f.get(t, base, bob)
-	if strings.Contains(page, `id="languages"`) {
-		t.Fatal("another user sees the queue")
+	if !strings.Contains(page, "Add languages") || strings.Contains(page, "Queued next") || strings.Contains(page, "Cancel translation") {
+		t.Fatal("a second reader should see their own empty queue")
 	}
 	if resp := f.postForm(t, path, bob, form); resp.StatusCode != 403 {
-		t.Fatalf("non-admin mutation: %d", resp.StatusCode)
+		t.Fatalf("another reader's CSRF token: %d", resp.StatusCode)
 	}
+	form.Set("csrf", csrfFrom(t, page))
+	if resp := f.postForm(t, path, bob, form); resp.StatusCode != 303 || requests.Load() != 2 {
+		t.Fatalf("second reader could not request their own translation: %d", resp.StatusCode)
+	}
+	cancel.Set("job", e.Job)
+	if resp := f.postForm(t, path, f.cookie, cancel); resp.StatusCode != 303 {
+		t.Fatalf("reader cancellation: %d", resp.StatusCode)
+	}
+	_, page = f.get(t, base, f.cookie)
+	if !strings.Contains(page, "Cancelling French") {
+		t.Fatal("reader could not cancel their own job")
+	}
+	_, page = f.get(t, base, bob)
+	if !strings.Contains(page, "Cancel translation") {
+		t.Fatal("cancelling one job affected the other reader")
+	}
+	form.Set("csrf", cancel.Get("csrf"))
 	if err := f.st.UnassignUserFolder(ctx, "u1", f.folder); err != nil {
 		t.Fatal(err)
 	}

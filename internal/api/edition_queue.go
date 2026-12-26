@@ -18,6 +18,11 @@ func (s *Server) editionBook(ctx context.Context, user, id string) (store.Catalo
 	if s.translations == nil || s.Files == nil {
 		return store.CatalogBook{}, false
 	}
+	// Background jobs outlive the session that started them.
+	reader, err := s.St.UserByID(ctx, user)
+	if err != nil || !reader.Enabled() {
+		return store.CatalogBook{}, false
+	}
 	b, err := s.St.CatalogBookByID(ctx, user, id)
 	return b, err == nil && b.Status == store.BookActive && b.MediaType == "application/epub+zip"
 }
@@ -32,7 +37,7 @@ func (s *Server) editionServer(ctx context.Context) narrate.Server {
 
 // BookEdition serves both the browser session and the native client. The
 // native client additionally checks its token scopes before allowing changes.
-func (s *Server) BookEdition(ctx context.Context, user, id string, manage bool) (narrate.Edition, bool, error) {
+func (s *Server) BookEdition(ctx context.Context, user, id string, checkAvailability bool) (narrate.Edition, bool, error) {
 	b, ok := s.editionBook(ctx, user, id)
 	if !ok {
 		return narrate.Edition{}, false, store.ErrNotFound
@@ -41,7 +46,7 @@ func (s *Server) BookEdition(ctx context.Context, user, id string, manage bool) 
 	if err := s.translations.load(&e); err != nil {
 		return narrate.Edition{}, false, err
 	}
-	available := manage && s.translationAdmin(ctx, user) && s.editionServer(ctx).Health.Multilingual
+	available := checkAvailability && s.editionServer(ctx).Health.Multilingual
 	return e.Edition, available, nil
 }
 
@@ -84,9 +89,6 @@ func (s *Server) ChangeEdition(ctx context.Context, user, id string, c narrate.E
 	b, ok := s.editionBook(ctx, user, id)
 	if !ok {
 		return "", 404, errors.New("book unavailable")
-	}
-	if !s.translationAdmin(ctx, user) {
-		return "", 403, errors.New("administrator required")
 	}
 	e := newEdition(user, b)
 	if code, err := s.editQueue(ctx, &e, c); err != nil {
@@ -226,7 +228,7 @@ func (s *Server) submitEdition(e edition) (string, int, error) {
 		return "", code, errors.New(msg)
 	}
 	b, ok := s.editionBook(ctx, e.User, e.Book)
-	if !ok || b.ContentSHA256 != e.Source || !s.translationAdmin(ctx, e.User) {
+	if !ok || b.ContentSHA256 != e.Source {
 		return fail(409, "source or access changed")
 	}
 	server := s.editionServer(ctx)

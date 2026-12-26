@@ -973,8 +973,8 @@ pauses the queue until the reader retries, skips or clears it in Sync.
 `GET /v1/books/{id}/translations/download` serves the last completed
 edition even while the next translation runs.
 
-When `available` is true, an administrator with library-read and
-library-manage can submit one language with
+When `available` is true, any reader with access to the book and a
+token with library-read and library-manage can submit one language with
 `POST /v1/books/{id}/translations` using `source`, `language` and `quality`.
 Confirm the OpenAI charge before submitting. Cancel the current job
 with `DELETE /v1/books/{id}/translations/jobs/{job}`.
