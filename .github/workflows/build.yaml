@@ -43,53 +43,100 @@ jobs:
           path: dist/
 
   container:
-    runs-on: ubuntu-latest
-    env:
-      KOCACHE: /tmp/ko-cache
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
+    env:
+      REPO: ghcr.io/${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Cache ko layer cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
-        with:
-          path: /tmp/ko-cache
-          key: ${{ runner.os }}-ko-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-ko-
-      - uses: ko-build/setup-ko@61b4d1d396f5b2e7d6bb6fefdce3dc38d1a13445 # v0.10
-      - name: Generate templ
-        run: go tool templ generate ./internal/webui/
+      - uses: docker/setup-buildx-action@v3
       - name: Log in to GHCR
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish with ko (multi-arch, no daemon)
+      - name: Build native image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.REPO }},push-by-digest=true,name-canonical=true,push=true
+          build-args: |
+            VERSION=${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'dev' }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=sync-${{ matrix.arch }}
+          cache-to: type=gha,scope=sync-${{ matrix.arch }},mode=max
+      - name: Smoke-test native image
         env:
-          KO_DOCKER_REPO: ghcr.io/${{ github.repository }}
-          VERSION_TAGS: ${{ github.ref == 'refs/heads/main' && 'latest' || github.ref == 'refs/heads/audiobooks-native' && format('audiobooks-native,sha-{0}', github.sha) || github.ref_name }}
-        run: ko build --bare --platform=linux/amd64,linux/arm64 --tags "$VERSION_TAGS" ./cmd/liseur-sync
-      - name: Smoke-test the published image
-        env:
-          IMAGE: ghcr.io/${{ github.repository }}:${{ github.ref == 'refs/heads/audiobooks-native' && format('sha-{0}', github.sha) || github.ref == 'refs/heads/main' && 'latest' || github.ref_name }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
+          IMAGE="$REPO@$DIGEST"
           docker pull "$IMAGE"
+          docker run --rm --entrypoint sh "$IMAGE" -ec '
+            test "$(id -u)" = 65532
+            ffmpeg -version
+            ffprobe -version
+          '
           docker run -d --name ls -p 127.0.0.1:18585:8585 \
             --tmpfs /data:rw,uid=65532,gid=65532 \
             -e LISEUR_LISTEN_ADDR=0.0.0.0:8585 \
             -e LISEUR_DATABASE_URL=/data/liseur-sync.db \
+            -e LISEUR_NARRATE_EMBEDDED=true \
             -e LISEUR_CACHE_DIR=/data/cache \
             "$IMAGE" serve
           for _ in $(seq 1 20); do
             sleep 1
             if curl -sf http://127.0.0.1:18585/healthz; then break; fi
           done
-          curl -sf http://127.0.0.1:18585/healthz | grep -q ok
+          curl -sf http://127.0.0.1:18585/healthz | grep ok
+          docker exec ls grep -m1 libonnxruntime /proc/1/maps
           docker rm -f ls
+          mkdir digests
+          touch "digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: container
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish multi-arch image
+        working-directory: digests
+        env:
+          REPO: ghcr.io/${{ github.repository }}
+          TAG: ${{ github.ref == 'refs/heads/main' && 'latest' || github.ref_name }}
+        run: |
+          images=()
+          for digest in *; do images+=("$REPO@sha256:$digest"); done
+          test "${#images[@]}" = 2
+          docker buildx imagetools create -t "$REPO:$TAG" "${images[@]}"

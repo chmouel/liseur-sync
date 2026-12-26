@@ -5,7 +5,7 @@
 #
 # Runs liseur-sync with Docker Compose: picks a database (SQLite or
 # bundled PostgreSQL), mounts your books folder, starts the server with
-# the bundled audiobook narration server, and creates the first account with
+# embedded narration, and creates the first account with
 # that folder already in its library. Safe to re-run; existing installs
 # are detected.
 #
@@ -23,7 +23,7 @@ IMAGE_REPO="ghcr.io/chmouel/liseur-sync"
 VERSION="${LISEUR_VERSION:-latest}"
 GIT_REF="${LISEUR_REF:-main}"
 COMPOSE_URL="${LISEUR_COMPOSE_URL:-https://raw.githubusercontent.com/${REPO}/${GIT_REF}/compose.yaml}"
-APP_BIN=/ko-app/liseur-sync # binary path inside the ko-built image
+APP_BIN=/usr/local/bin/liseur-sync
 
 # ---------------------------------------------------------------- ui layer
 # gum is used when available and interactive; otherwise plain read/echo.
@@ -223,7 +223,7 @@ usage: install.sh [options]
   --books=PATH         books folder to mount and add to the library
   --access=local|proxy local/LAN over plain HTTP, or behind an HTTPS
                        reverse proxy           (default: local)
-  --no-narrate         do not run the bundled audiobook narration server
+  --no-narrate         disable embedded narration
   -h, --help           this help
 
 env: LISEUR_VERSION (image tag, default latest), LISEUR_REF (compose source, default main)
@@ -376,6 +376,8 @@ ask_library() {
 
 	if [ "$ARG_NARRATE" = no ]; then
 		NARRATE=0
+	elif ! asked && grep -Eq 'profiles: .*disabled|LISEUR_NARRATE_EMBEDDED: "false"' "$INSTALL_DIR/compose.override.yaml" 2>/dev/null; then
+		NARRATE=0
 	elif asked; then
 		ui_dim "Narration syncs audiobooks to the text, word by word. It runs"
 		ui_dim "locally and downloads each language model (~76 MB) on first use."
@@ -439,6 +441,9 @@ write_override() {
 		echo "services:"
 		echo "  $app:"
 		echo "    environment:"
+		if [ "$NARRATE" = 0 ]; then
+			echo '      LISEUR_NARRATE_EMBEDDED: "false"'
+		fi
 		if [ "$ACCESS" = local ]; then
 			echo '      LISEUR_INSECURE_HTTP: "true"'
 		else
@@ -450,15 +455,6 @@ write_override() {
 			echo "    volumes:"
 			echo "      - \"$books:$books$([ "$UPLOADS" = 1 ] || echo ":ro")\""
 		fi
-		echo "  liseur-narrate:"
-		if [ "$NARRATE" = 0 ]; then
-			echo '    profiles: ["disabled"]'
-		elif [ -n "$BOOKS" ]; then
-			# Same path in both containers: the narration server reads the
-			# file in place instead of receiving it over HTTP.
-			echo "    volumes:"
-			echo "      - \"$books:$books:ro\""
-		fi
 	} >"$f"
 	ui_ok "wrote compose.override.yaml"
 }
@@ -466,23 +462,24 @@ write_override() {
 install_docker() {
 	ui_phase "5/6" "Install"
 	mkdir -p "$INSTALL_DIR"
-	local compose_file="$INSTALL_DIR/compose.yaml"
+	local compose_file="$INSTALL_DIR/compose.yaml" refresh=0
 
 	if [ -f "$compose_file" ] &&
-		{ ! grep -q 'LISEUR_CACHE_DIR:' "$compose_file" ||
+		{ ! grep -q 'LISEUR_NARRATE_EMBEDDED:' "$compose_file" ||
+			! grep -q 'LISEUR_CACHE_DIR:' "$compose_file" ||
 			{ [ "$DB" = "postgres" ] &&
 				{ ! grep -q 'content-data:/data' "$compose_file" ||
 					! grep -q 'content-init:' "$compose_file"; }; }; }; then
 		if ! asked; then
-			die "existing compose.yaml predates persistent content storage; replace it with the ${GIT_REF} version before upgrading"
+			die "existing compose.yaml predates embedded narration or persistent storage; stop the old narration service and replace compose.yaml with the ${GIT_REF} version before upgrading"
 		fi
 		local legacy_choice
 		legacy_choice=$(ui_choose \
-			"compose.yaml must be refreshed for persistent content storage" 1 \
+			"compose.yaml must be refreshed for embedded narration and persistent storage" 1 \
 			"Fetch a fresh copy from git ref '${GIT_REF}'" \
 			"Abort")
 		case "$legacy_choice" in
-		1) rm -f "$compose_file" ;;
+		1) refresh=1 ;;
 		2) die "aborted by user" ;;
 		esac
 	elif [ -f "$compose_file" ] && asked; then
@@ -492,15 +489,23 @@ install_docker() {
 			"Fetch a fresh copy from git ref '${GIT_REF}'" \
 			"Abort")
 		case "$c" in
-		2) rm -f "$compose_file" ;;
+		2) refresh=1 ;;
 		3) die "aborted by user" ;;
 		esac
 	fi
 
-	if [ ! -f "$compose_file" ]; then
+	if [ ! -f "$compose_file" ] || [ "$refresh" = 1 ]; then
 		local tmp
 		tmp=$(mktemp)
 		curl -fsSL "$COMPOSE_URL" -o "$tmp" || die "failed to fetch $COMPOSE_URL"
+		grep -q 'LISEUR_NARRATE_EMBEDDED:' "$tmp" || die "expected a compose file with embedded narration"
+		if [ "$refresh" = 1 ]; then
+			cp -p "$compose_file" "$compose_file.bak"
+			if grep -q '^  liseur-narrate:' "$compose_file"; then
+				(cd "$INSTALL_DIR" && compose --profile "$DB" --profile disabled rm -sf liseur-narrate) ||
+					die "could not remove the old narration container"
+			fi
+		fi
 		# The install dir has no build context; the published image is
 		# always used, so drop the `build:` line from the anchor. Publish
 		# on the requested port instead of the file's default.
@@ -545,9 +550,6 @@ install_docker() {
 		ui_spin "starting liseur-sync ($DB profile)" \
 			"${COMPOSE_CMD[@]}" --profile "$DB" up -d) ||
 		die "docker compose up failed"
-	if [ "$NARRATE" = 0 ]; then
-		(cd "$INSTALL_DIR" && compose rm -sf liseur-narrate >/dev/null 2>&1) || true
-	fi
 
 	if ! wait_healthz; then
 		(cd "$INSTALL_DIR" && compose --profile "$DB" logs --tail 40) || true
@@ -657,7 +659,7 @@ summary() {
     X-Forwarded-Proto. Logins only work through the proxy."
 	fi
 
-	local narrate_note="  · Narration: off. Re-run without --no-narrate to enable."
+	local narrate_note="  · Narration: off. Re-run interactively to enable."
 	if [ "$NARRATE" = 1 ]; then
 		narrate_note="  · Narration: language models download on demand on first use;
     open a book with its audiobook → Generate transcript."
