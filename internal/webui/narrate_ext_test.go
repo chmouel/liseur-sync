@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/chmouel/liseur-sync/internal/narrate/narratetest"
 	"html"
 	"io"
 	"net/http"
@@ -212,7 +213,8 @@ func TestGenerateTranscript(t *testing.T) {
 				}
 			}))
 			defer peer.Close()
-			f.ui.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL, Paths: []config.AudioPath{{From: "/abs", To: folder.RootPath}}}
+			f.ui.Narration = narratetest.Server(peer.URL)
+			f.ui.Cfg.Narrate = config.NarrateConfig{Enabled: true, Paths: []config.AudioPath{{From: "/abs", To: folder.RootPath}}}
 			jobCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
 			cache := t.TempDir()

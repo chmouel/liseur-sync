@@ -13,7 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
+
 	"strconv"
 	"strings"
 	"sync"
@@ -65,10 +65,10 @@ func (t transcriptTarget) revision() string {
 }
 
 func (s *Server) StartNarrate(ctx context.Context, cache string) error {
-	if !s.Cfg.Narrate.Enabled {
+	if s.Narration.Backend == nil {
 		return nil
 	}
-	jobs := &narrateJobs{ctx: ctx, dir: filepath.Join(cache, "narrate"), views: make(map[string]generationView)}
+	jobs := &narrateJobs{available: s.Narration.Alignment, ctx: ctx, dir: filepath.Join(cache, "narrate"), views: make(map[string]generationView)}
 	if err := os.MkdirAll(jobs.dir, 0700); err != nil {
 		return err
 	}
@@ -97,35 +97,10 @@ func (s *Server) StartNarrate(ctx context.Context, cache string) error {
 		}
 		go s.pollTranscript(p)
 	}
-	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		for {
-			_, err := narrate.Discover(ctx, s.Cfg.Narrate, s.St)
-			jobs.mu.Lock()
-			jobs.available = err == nil
-			jobs.mu.Unlock()
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
 	return nil
 }
-
-// narrateServer addresses a known job's server with its saved pairing token.
-func (s *Server) narrateServer(ctx context.Context, base string) narrate.Server {
-	server := narrate.Server{URL: base}
-	if s.St != nil {
-		server.Token, _ = s.St.NarrateToken(ctx, base)
-	}
-	return server
-}
-
 func (s *Server) narrateEndpoint(base string) bool {
-	return slices.Contains(s.Cfg.Narrate.Endpoints(), base)
+	return s.Narration.Backend != nil && base == s.Narration.URL
 }
 
 func (jobs *narrateJobs) save(p pendingTranscript) error {
@@ -196,7 +171,7 @@ func (s *Server) controlTranscript(ctx context.Context, target pendingTranscript
 	switch {
 	case action == "pause" && (v.State == "running" || v.State == "queued"),
 		action == "resume" && (v.State == "paused" || v.State == "failed"):
-		return s.narrateServer(ctx, p.URL).Control(ctx, p.ID, action)
+		return s.Narration.Control(ctx, p.ID, action)
 	default:
 		return store.ErrConflict
 	}
@@ -388,9 +363,9 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 	submit := func() (string, string, error) {
 		ctx, cancel := context.WithTimeout(jobs.ctx, 6*time.Hour)
 		defer cancel()
-		server, err := narrate.Discover(ctx, s.Cfg.Narrate, s.St)
-		if err != nil {
-			return "", "", err
+		server := s.Narration
+		if !server.Alignment {
+			return "", "", errors.New("alignment unavailable")
 		}
 		epub, _, err := content.NewFiles(s.St).OpenBook(ctx, t.book)
 		if err != nil {
@@ -475,7 +450,7 @@ func (s *Server) pollTranscript(p pendingTranscript) {
 	for jobs.ctx.Err() == nil {
 		ctx, cancel := context.WithTimeout(jobs.ctx, 5*time.Minute)
 		// Reload each round: the token may arrive or change after pairing.
-		server := s.narrateServer(ctx, p.URL)
+		server := s.Narration
 		var err error
 		if p.Cleanup {
 			err = server.Delete(ctx, p.ID)

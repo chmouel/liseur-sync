@@ -11,10 +11,11 @@ import (
 func TestNarrateSettings(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sync.toml")
 	const rest = "[content]\ncache_dir = 'covers'\n"
-	if err := os.WriteFile(path, []byte(rest), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(rest+"[narrate]\naudio_roots=['/mnt/books','/data']\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	c := NarrateConfig{Enabled: true, URL: "http://localhost:8765", Paths: []AudioPath{{From: "/media", To: "/mnt/books"}}}
+	c, _ := ReadNarrate(path)
+	c.Paths = []AudioPath{{From: "/media", To: "/mnt/books"}}
 	for range 2 {
 		if err := SaveNarrate(path, c); err != nil {
 			t.Fatal(err)
@@ -42,7 +43,7 @@ func TestNarrateSettings(t *testing.T) {
 // (ADR-0075).
 func TestANarrateSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
 	path := writeMirrorConfig(t, "[speech_to_text]\ntimeout = \"30s\"\nlanes = 4\n\n[content]\ncache_dir = \"covers\"\n")
-	if err := SaveNarrate(path, NarrateConfig{Enabled: true, URL: "http://localhost:8765"}); err != nil {
+	if err := SaveNarrate(path, defaultNarrate()); err != nil {
 		t.Fatalf("the save was refused: %v", err)
 	}
 	for _, kept := range []string{"[speech_to_text]", `timeout = "30s"`, "lanes = 4"} {
@@ -52,10 +53,21 @@ func TestANarrateSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
 	}
 }
 
-func TestNarrateRejectsInvalidFallback(t *testing.T) {
-	for _, raw := range []string{"http://first,", "http://first, ,http://last", "http://first, ftp://second", "http://first, https://user@second"} {
-		if (NarrateConfig{URL: raw}).Validate() == nil {
-			t.Errorf("accepted %q", raw)
-		}
+func TestNarrateUpgrade(t *testing.T) {
+	path := writeMirrorConfig(t, "[narrate]\nenabled=true\nurl='http://old'\nsocket='/tmp/s'\n")
+	c, err := Load(path)
+	if err != nil || c.Narrate.Active() || c.Narrate.RemoteURL != "" {
+		t.Fatal("old settings enabled processing", err)
+	}
+	n := c.Narrate
+	n.RemoteURL = "https://worker"
+	n.RemoteToken = "test"
+	n.TokenURL = n.RemoteURL
+	if err := SaveNarrate(path, n); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LISEUR_NARRATE_REMOTE_URL", "https://other")
+	if _, err := Load(path); err == nil {
+		t.Fatal("redirected stored token")
 	}
 }

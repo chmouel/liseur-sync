@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"github.com/chmouel/liseur-sync/internal/narrate/narratetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,7 +16,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/narrate"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
@@ -30,7 +30,7 @@ func TestSharedEditionJob(t *testing.T) {
 		case "/pair":
 			fmt.Fprint(w, `{"token":"test"}`)
 		case "/jobs/translate":
-			if r.URL.Query().Get("output") != "multilingual" || r.Header.Get("Authorization") != "Bearer test" {
+			if r.URL.Query().Get("output") != "multilingual" {
 				t.Error("wrong submission")
 			}
 			_, _ = io.Copy(io.Discard, r.Body)
@@ -41,7 +41,7 @@ func TestSharedEditionJob(t *testing.T) {
 		}
 	}))
 	defer peer.Close()
-	f.srv.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL}
+	f.srv.Narration = narratetest.Server(peer.URL)
 	f.srv.StartTranslations(t.Context(), t.TempDir())
 	path := "/v1/books/" + id + "/translations"
 	url := f.ts.URL + path
@@ -134,7 +134,7 @@ func TestEditionRecoveryAndDownload(t *testing.T) {
 		}
 	}))
 	defer peer.Close()
-	f.srv.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL}
+	f.srv.Narration = narratetest.Server(peer.URL)
 	dir := t.TempDir()
 	e := edition{User: f.user.ID, Book: id, Edition: narrate.Edition{Source: digest, Target: "fr", Job: "0123456789abcdef0123456789abcdef"}, Server: peer.URL}
 	f.srv.translations = &translationStore{dir: dir}
@@ -195,7 +195,7 @@ func TestEditionRecoveryAndDownload(t *testing.T) {
 	}
 	e.Target = "es"
 	e.Job = "0123456789abcdef0123456789abcdef"
-	if err := f.srv.importTranslation(t.Context(), b, narrate.Server{URL: peer.URL}, &e); err != errBadTranslation {
+	if err := f.srv.importTranslation(t.Context(), b, narratetest.Server(peer.URL), &e); err != errBadTranslation {
 		t.Fatal("wrong language accepted")
 	}
 }
@@ -226,7 +226,7 @@ func TestEditionQueueRecovery(t *testing.T) {
 		}
 	}))
 	defer peer.Close()
-	f.srv.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL}
+	f.srv.Narration = narratetest.Server(peer.URL)
 	dir := t.TempDir()
 	e := edition{User: user, Book: id, Edition: narrate.Edition{Source: digest}}
 	f.srv.translations = &translationStore{dir: dir}

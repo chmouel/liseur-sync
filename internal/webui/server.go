@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"embed"
+	"github.com/chmouel/liseur-sync/internal/narrate"
 	"io/fs"
 	"net/http"
 	"sync"
@@ -36,6 +37,7 @@ func staticContent() fs.FS {
 
 // Server is the web UI handler set.
 type Server struct {
+	Narration       narrate.Server
 	oidc            oidcState
 	jobs            *narrateJobs
 	Audiobookshelf  Audiobookshelf

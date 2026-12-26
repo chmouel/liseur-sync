@@ -1,6 +1,8 @@
 package webui
 
 import "net/url"
+import "strconv"
+import "github.com/chmouel/liseur-sync/internal/config"
 
 templ generationStatus(prefix, csrf, book, provider string, v generationView) {
 	<div class="narrate-job">
@@ -123,34 +125,45 @@ templ recordingFiles(v recordingListing) {
 
 templ adminNarrate(prefix, csrf string, v narrateAdminView, flash Flash) {
 	<h2>Narration</h2>
-	<p>Generate passage timings for a local audiobook or an Audiobookshelf recording from the book page.</p>
 	@adminFlash(flash)
 	<section class="card">
-		<h3>Connection</h3>
 		<p>{ v.Status }</p>
 		if v.Restart {
 			<p>Restart liseur-sync to apply the saved settings.</p>
 		}
-		if v.ReadOnly != "" {
-			<p class="muted">{ v.ReadOnly }</p>
+		if v.ReadOnly!="" {
+			<p>{ v.ReadOnly }</p>
 		} else {
 			<form method="post" action={ prefix + "admin/narrate" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<label class="check">
-					<input type="checkbox" name="enabled" checked?={ v.Config.Enabled }/>
-					Enable full-book narration
-				</label>
-				<label>Server URLs
-					<input type="text" name="url" value={ v.Config.URL } placeholder="http://192.168.1.20:8765"/>
-				</label>
-				<p class="muted">Separate servers with commas. New jobs use the first available server. Leave blank to discover localhost or the Compose service on port 8765. Use a trusted network.</p>
-				<label>Unix socket
-					<input type="text" name="socket" value={ v.Config.Socket } placeholder="Automatic"/>
-				</label>
-				<label>Audiobookshelf folder mappings
-					<textarea name="paths" rows="3" placeholder="/books => /audiobooks">{ v.Config.MappingText() }</textarea>
-				</label>
-				<p class="muted">Enter one Audiobookshelf folder and its location on Sync per line, separated by =&gt;. Unmapped recordings stream from Audiobookshelf.</p>
+				<p>Every reader can request paid translations and recordings for books they can open. Previews also use the configured OpenAI account.</p>
+				<p class="muted">Environment settings are read-only.</p>
+				<label class="check"><input type="checkbox" name="enabled" checked?={ v.Config.Active() } disabled?={ config.NarrateLocked("active") }/>Enable narration</label>
+				<label class="check"><input type="checkbox" name="accept_incoming" checked?={ v.Config.AcceptIncoming } disabled?={ config.NarrateLocked("accept_incoming") }/>Accept authenticated jobs from scripts and Sync servers</label>
+				<label class="check"><input type="checkbox" name="verbose" checked?={ v.Config.Verbose } disabled?={ config.NarrateLocked("verbose") }/>Log processing stages</label>
+				<label class="check"><input type="checkbox" name="allow_download" checked?={ v.Config.AllowDownload } disabled?={ config.NarrateLocked("allow_download") }/>Download missing alignment models</label>
+				<label>Fallback language<input type="text" name="language" value={ v.Config.Language } disabled?={ config.NarrateLocked("language") }/></label>
+				<label>Alignment threads<input type="text" name="threads" value={ strconv.Itoa(v.Config.Threads) } disabled?={ config.NarrateLocked("threads") }/></label>
+				<label>CPU limit (%), 0 disables<input type="text" name="cpu_limit" value={ strconv.Itoa(v.Config.CPULimit) } disabled?={ config.NarrateLocked("cpu_limit") }/></label>
+				<label>Chunk length (seconds)<input type="text" name="chunk_seconds" value={ strconv.Itoa(v.Config.ChunkSeconds) } disabled?={ config.NarrateLocked("chunk_seconds") }/></label>
+				<label>Keep completed jobs for<input type="text" name="retention" value={ v.Config.Retention.Duration().String() } disabled?={ config.NarrateLocked("retention") }/></label>
+				<h3>Local translation and speech</h3>
+				<label>OpenAI API key<input type="password" name="openai_key" autocomplete="new-password" disabled?={ config.NarrateLocked("openai_key") }/></label>
+				if v.Config.OpenAIKey!="" {
+					<label class="check"><input type="checkbox" name="clear_openai_key" disabled?={ config.NarrateLocked("openai_key") }/>Clear saved OpenAI API key</label>
+				}
+				<label>Text model<input type="text" name="text_model" value={ v.Config.TextModel } disabled?={ config.NarrateLocked("text_model") }/></label>
+				<label>Audio model<input type="text" name="audio_model" value={ v.Config.AudioModel } disabled?={ config.NarrateLocked("audio_model") }/></label>
+				<label>Narration instructions<input type="text" name="instruction" value={ v.Config.Instruction } disabled?={ config.NarrateLocked("instruction") }/></label>
+				<h3>Audiobook generation</h3>
+				<p>Leave both fields empty to generate locally. A worker receives the book and uses its own OpenAI account. Changing the URL requires a new token.</p>
+				<label>Worker Sync URL<input type="text" name="remote_url" value={ v.Config.RemoteURL } disabled?={ config.NarrateLocked("remote_url") }/></label>
+				<label>Worker token<input type="password" name="remote_token" autocomplete="new-password" disabled?={ config.NarrateLocked("remote_token") }/></label>
+				if v.Config.RemoteToken!="" {
+					<label class="check"><input type="checkbox" name="clear_remote_token" disabled?={ config.NarrateLocked("remote_token") }/>Clear saved Worker token</label>
+				}
+				<label>Audiobookshelf folder mappings<textarea name="paths" disabled?={ config.NarrateLocked("audiobookshelf_paths") } placeholder="/remote => /local">{ v.Config.MappingText() }</textarea></label>
+				<p class="muted">Use one mapping per line. Local mounts must be listed in narrate.audio_roots. Leave blank to stream recordings.</p>
 				<div class="form-actions">
 					<button type="submit" name="action" value="test">Test connection</button>
 					<button type="submit" class="primary">Save</button>

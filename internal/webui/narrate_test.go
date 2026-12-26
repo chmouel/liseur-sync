@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/chmouel/liseur-sync/internal/narrate/narratetest"
 	"io"
 	"log/slog"
 	"net/http"
@@ -36,60 +37,23 @@ func TestForgedNarrateSaveIsAudited(t *testing.T) {
 }
 
 func TestNarrateAdminSettings(t *testing.T) {
-	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/pair" {
-			http.NotFound(w, r) // a server that predates pairing
-			return
-		}
-		if r.URL.Path != "/healthz" {
-			t.Error("unexpected request", r.URL)
-		}
-		fmt.Fprint(w, `{"service":"liseur-narrate","api_version":1,"instance_id":"test","transfers":["upload"],"status":"ok","queued":3}`)
-	}))
-	defer peer.Close()
-	var calls atomic.Int32
-	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer down.Close()
-	urls := down.URL + "/, " + peer.URL + "/"
+	t.Setenv("OPENAI_API_KEY", "env-private")
 	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
-	_, body := page(t, ts, cookie, "/ui/settings?section=admin&view=narrate")
-	if strings.Contains(body, `name="admin_password"`) {
-		t.Fatal("narration settings require a second password")
-	}
-	if !strings.Contains(body, "Test connection") {
-		t.Fatal("missing connection test")
-	}
-	form := narrateForm(csrf, map[string]string{"enabled": "on", "url": urls, "paths": "/media => /books", "action": "test"})
+	form := narrateForm(csrf, map[string]string{"enabled": "on", "threads": "3", "openai_key": "ignored", "remote_url": "https://worker", "remote_token": "worker-private"})
 	code, body := postForm(t, ts, cookie, "/ui/admin/narrate", form)
-	if code != 200 || calls.Load() != 1 || !strings.Contains(body, "3 queued") {
-		t.Fatalf("connection test %d: %.500s", code, body)
+	if code != 200 || !strings.Contains(body, "Narration settings saved") || strings.Contains(body, "worker-private") || strings.Contains(body, "env-private") {
+		t.Fatal("save or masking failed")
 	}
-	fileUnchanged(t, path, narrateAdminFile)
-	form["action"] = []string{"save"}
-	code, body = postForm(t, ts, cookie, "/ui/admin/narrate", form)
-	if code != 200 || !strings.Contains(body, "Narration settings saved") {
-		t.Fatalf("save %d: %.500s", code, body)
+	c, err := config.ReadNarrate(path)
+	if err != nil || !c.Active() || c.Threads != 3 || c.OpenAIKey != "" || c.RemoteToken != "worker-private" {
+		t.Fatal("incorrect disk settings", err)
 	}
-	c, err := config.Load(path)
-	if err != nil || c.Narrate.URL != urls || c.Narrate.MappingText() != "/media => /books" {
-		t.Fatal("wrong settings", err)
-	}
-	_, body = page(t, ts, cookie, "/ui/settings?section=admin&view=narrate")
-	if !strings.Contains(body, `type="text" name="url" value="`+urls+`"`) {
-		t.Fatal("the admin form must accept and redisplay comma-separated URLs")
-	}
-	calls.Store(0)
-	c.Narrate.URL = peer.URL + ", " + down.URL
-	selected, err := narrate.Discover(t.Context(), c.Narrate, nil)
-	if err != nil || selected.URL != peer.URL || calls.Load() != 0 {
-		t.Fatalf("discovery should stop at the first healthy server: %v, %v", selected.URL, err)
-	}
-	srv := Server{Cfg: c}
-	if !srv.narrateEndpoint(peer.URL) || !srv.narrateEndpoint(down.URL) || srv.narrateEndpoint("http://unlisted") {
-		t.Fatal("restart must resume jobs only on configured servers")
+	form["remote_url"] = []string{"https://other"}
+	delete(form, "remote_token")
+	form["action"] = []string{"test"}
+	_, body = postForm(t, ts, cookie, "/ui/admin/narrate", form)
+	if !strings.Contains(body, "new worker token") {
+		t.Fatal("changed URL did not require a new token")
 	}
 }
 
@@ -121,16 +85,7 @@ func TestNarrateRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := Server{Cfg: config.Default()}
-	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/healthz" {
-			t.Errorf("job on secondary was sent to primary: %s", r.URL)
-			http.NotFound(w, r)
-			return
-		}
-		fmt.Fprint(w, `{"service":"liseur-narrate","api_version":1,"instance_id":"primary","transfers":["upload"],"status":"ok"}`)
-	}))
-	defer primary.Close()
-	s.Cfg.Narrate.URL = primary.URL + ", " + peer.URL
+	s.Narration = narratetest.Server(peer.URL)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if err := s.StartNarrate(ctx, cache); err != nil {
@@ -210,7 +165,7 @@ func TestCancelTranscriptSurvivesRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := Server{Cfg: config.Default(), jobs: &narrateJobs{dir: dir, views: make(map[string]generationView)}}
-	s.Cfg.Narrate.URL = peer.URL
+	s.Narration = narratetest.Server(peer.URL)
 	p := pendingTranscript{Book: "b1", Provider: "local", User: "u1", ID: id, URL: peer.URL}
 	s.jobs.update(p, describeJob(narrate.Job{State: "running"}))
 	token := s.generation("u1", p.Book, p.Provider).token()

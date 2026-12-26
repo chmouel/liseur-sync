@@ -686,7 +686,7 @@ func Default() Config {
 	c.Audiobookshelf.Timeout = Duration(20 * time.Second)
 	c.Audiobookshelf.SessionOverlap = Duration(10 * time.Minute)
 	c.Audiobookshelf.ActiveDays = 30
-	c.Narrate.Enabled = true
+	c.Narrate = defaultNarrate()
 	c.MCP.AccessTokenTTL = Duration(time.Hour)
 	c.MCP.RefreshTokenTTL = Duration(30 * 24 * time.Hour)
 	c.MCP.TextBytesPerCall = 16 << 10
@@ -733,12 +733,7 @@ func (c *Config) applyEnv() {
 
 	c.ApplyAudiobookshelfEnvironment()
 
-	setBool(&c.Narrate.Enabled, "LISEUR_NARRATE_ENABLED")
-	setStr(&c.Narrate.URL, "LISEUR_NARRATE_URL")
-	setStr(&c.Narrate.Socket, "LISEUR_NARRATE_SOCKET")
-	if paths, ok := os.LookupEnv("LISEUR_NARRATE_AUDIOBOOKSHELF_PATHS"); ok {
-		c.Narrate.SetMappings(paths)
-	}
+	c.Narrate = c.Narrate.Effective()
 	c.ApplySpotifyEnvironment()
 }
 
@@ -940,7 +935,7 @@ func (c *Config) Validate() error {
 	if err := c.validateAudiobookshelf(); err != nil {
 		return err
 	}
-	if err := c.Narrate.Validate(); err != nil {
+	if err := c.Narrate.Validate(c.InsecureHTTP); err != nil {
 		return err
 	}
 	if c.OIDC.Enabled() && len(c.OIDC.Subjects) == 0 {

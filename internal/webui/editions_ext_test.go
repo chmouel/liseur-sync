@@ -5,6 +5,7 @@ package webui_test
 import (
 	"context"
 	"fmt"
+	"github.com/chmouel/liseur-sync/internal/narrate/narratetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +15,7 @@ import (
 	"testing"
 
 	"github.com/chmouel/liseur-sync/internal/api"
-	"github.com/chmouel/liseur-sync/internal/config"
+
 	"github.com/chmouel/liseur-sync/internal/narrate"
 )
 
@@ -47,7 +48,7 @@ func TestBookLanguages(t *testing.T) {
 	}))
 	defer peer.Close()
 	f.api.StartTranslations(ctx, t.TempDir())
-	f.api.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL}
+	f.api.Narration = narratetest.Server(peer.URL)
 	base := "/ui/books/" + id
 	path := base + "/languages"
 	_, page := f.get(t, base, f.cookie)

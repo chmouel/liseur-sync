@@ -678,17 +678,10 @@ page. Changes take effect on restart
 ### 7.5 Audiobook transcripts
 
 Readers can upload a liseur-narrate v1 file or start a job from the
-book page. Sync sends paths over a Unix socket only when its `/healthz`
-instance ID matches the HTTP server’s. Otherwise it streams the files.
-For a split local or Audiobookshelf recording, Sync sends an ordered list of
-playable tracks, either as paths or as individual multipart fields.
-Narrate returns one timeline for the whole recording.
-
-Over HTTP, Sync pairs with a Narrate server on first contact: when
-`/healthz` reports `paired: false` it calls `POST /pair`, stores the
-returned token in `narrate_pairings` keyed by base URL and sends it as
-a Bearer token from then on. Socket requests need no token, and a server
-without `/pair` is used as before.
+book page. Sync runs alignment and translation in its own process when
+embedded processing is enabled. It stages the EPUB and ordered audio
+tracks under its cache directory and produces one recording timeline.
+Only audiobook generation can use another Sync server.
 
 Sync caches job IDs so it can resume polling after a restart. Before
 import it rechecks the recording and the reader’s access. A temporary

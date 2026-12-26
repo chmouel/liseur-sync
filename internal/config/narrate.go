@@ -1,66 +1,160 @@
 package config
 
 import (
+	"bytes"
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 )
 
 type NarrateConfig struct {
-	Enabled bool        `toml:"enabled"`
-	URL     string      `toml:"url"`
-	Socket  string      `toml:"socket"`
-	Paths   []AudioPath `toml:"audiobookshelf_paths"`
+	Enabled        bool        `toml:"enabled"`
+	Embedded       bool        `toml:"embedded"`
+	AcceptIncoming bool        `toml:"accept_incoming"`
+	AllowDownload  bool        `toml:"allow_download"`
+	Verbose        bool        `toml:"verbose"`
+	Language       string      `toml:"language"`
+	Threads        int         `toml:"threads"`
+	ChunkSeconds   int         `toml:"chunk_seconds"`
+	CPULimit       int         `toml:"cpu_limit"`
+	Retention      Duration    `toml:"retention"`
+	OpenAIKey      string      `toml:"openai_key" json:"-"`
+	TextModel      string      `toml:"text_model"`
+	AudioModel     string      `toml:"audio_model"`
+	Instruction    string      `toml:"instruction"`
+	RemoteURL      string      `toml:"remote_url"`
+	RemoteToken    string      `toml:"remote_token" json:"-"`
+	TokenURL       string      `toml:"token_url"`
+	ModelDir       string      `toml:"model_dir"`
+	ORTLib         string      `toml:"ort_lib"`
+	AudioRoots     []string    `toml:"audio_roots"`
+	Paths          []AudioPath `toml:"audiobookshelf_paths"`
 }
+
+func defaultNarrate() NarrateConfig {
+	return NarrateConfig{Enabled: true, AllowDownload: true, Threads: max(1, runtime.NumCPU()/2), ChunkSeconds: 30, CPULimit: 90, Retention: Duration(24 * time.Hour), TextModel: "gpt-6-luna", AudioModel: "gpt-audio-1.5"}
+}
+func (c NarrateConfig) Active() bool { return c.Enabled && c.Embedded }
 
 type AudioPath struct {
 	From string `toml:"from"`
 	To   string `toml:"to"`
 }
 
-// Endpoints lists the servers in discovery order, including the defaults.
-func (c NarrateConfig) Endpoints() []string {
-	if c.URL == "" {
-		return []string{"http://127.0.0.1:8765", "http://liseur-narrate:8765"}
+func (c NarrateConfig) Validate(insecure bool) error {
+	if c.Threads < 1 || c.Threads > 1024 || c.ChunkSeconds < 10 || c.ChunkSeconds > 300 || c.CPULimit < 0 || c.CPULimit > 100 || c.Retention <= 0 {
+		return errors.New("check threads (1–1024), chunk seconds (10–300), CPU limit (0–100) and positive retention")
 	}
-	bases := strings.Split(c.URL, ",")
-	for i, base := range bases {
-		bases[i] = strings.TrimRight(strings.TrimSpace(base), "/")
+	if c.TextModel == "" || c.AudioModel == "" {
+		return errors.New("text and audio model names are required")
 	}
-	return bases
-}
-
-func (c NarrateConfig) Validate() error {
-	for _, base := range c.Endpoints() {
-		u, err := url.Parse(base)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || strings.ContainsAny(base, "?#") {
-			return errors.New("each narrate.url entry must be an HTTP or HTTPS base URL without credentials, query or fragment")
+	if c.RemoteURL != "" || c.RemoteToken != "" {
+		u, e := url.Parse(c.RemoteURL)
+		if e != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(c.RemoteURL, "?#") || (u.Scheme != "https" && (!insecure || u.Scheme != "http")) {
+			return errors.New("use a secure Sync base URL without credentials, query or fragment")
+		}
+		if c.RemoteToken == "" || c.TokenURL != c.RemoteURL {
+			return errors.New("enter a new worker token for this URL")
 		}
 	}
-	if c.Socket != "" && !filepath.IsAbs(c.Socket) {
-		return errors.New("narrate.socket must be an absolute path")
+	for _, root := range c.AudioRoots {
+		if !filepath.IsAbs(root) {
+			return errors.New("audio roots must be absolute")
+		}
 	}
 	for _, p := range c.Paths {
 		if !filepath.IsAbs(p.From) || !filepath.IsAbs(p.To) {
-			return errors.New("folder mappings for Audiobookshelf need two absolute paths")
+			return errors.New("folder mappings need absolute paths")
 		}
 	}
 	return nil
 }
 
-func NarrateManaged() bool {
-	for _, key := range []string{"LISEUR_NARRATE_ENABLED", "LISEUR_NARRATE_URL", "LISEUR_NARRATE_SOCKET", "LISEUR_NARRATE_AUDIOBOOKSHELF_PATHS"} {
-		if _, ok := os.LookupEnv(key); ok {
-			return true
+// RestrictMappings permits the web form to select only mounted audio trees.
+// Paths from TOML are themselves operator grants.
+func (c NarrateConfig) RestrictMappings(old NarrateConfig) error {
+	for _, p := range c.Paths {
+		ok := false
+		for _, o := range old.Paths {
+			if o.To == p.To {
+				ok = true
+			}
+		}
+		for _, root := range old.AudioRoots {
+			rel, err := filepath.Rel(root, p.To)
+			if err == nil && rel == "." {
+				ok = true
+			}
+		}
+		if !ok {
+			return errors.New("choose a configured audio root as the local mount")
 		}
 	}
-	return false
+	return nil
+}
+
+func NarrateLocked(key string) bool {
+	if key == "remote_url" && NarrateLocked("remote_token") {
+		return true
+	}
+	if key == "active" {
+		e, b := NarrateLocked("enabled"), NarrateLocked("embedded")
+		c := defaultNarrate().Effective()
+		return e && b || e && !c.Enabled || b && !c.Embedded
+	}
+	name := "LISEUR_NARRATE_" + strings.ToUpper(key)
+	if key == "openai_key" {
+		name = "OPENAI_API_KEY"
+	}
+	_, ok := os.LookupEnv(name)
+	return ok
+}
+
+func (c NarrateConfig) Effective() NarrateConfig {
+	setBool(&c.Enabled, "LISEUR_NARRATE_ENABLED")
+	setBool(&c.Embedded, "LISEUR_NARRATE_EMBEDDED")
+	setBool(&c.AllowDownload, "LISEUR_NARRATE_ALLOW_DOWNLOAD")
+	setBool(&c.AcceptIncoming, "LISEUR_NARRATE_ACCEPT_INCOMING")
+	setBool(&c.Verbose, "LISEUR_NARRATE_VERBOSE")
+	setStr(&c.OpenAIKey, "OPENAI_API_KEY")
+	setStr(&c.Language, "LISEUR_NARRATE_LANGUAGE")
+	setStr(&c.TextModel, "LISEUR_NARRATE_TEXT_MODEL")
+	setStr(&c.AudioModel, "LISEUR_NARRATE_AUDIO_MODEL")
+	setStr(&c.Instruction, "LISEUR_NARRATE_INSTRUCTION")
+	setStr(&c.ModelDir, "LISEUR_MODEL_DIR")
+	setStr(&c.ORTLib, "LISEUR_ORT_LIB")
+	setStr(&c.RemoteURL, "LISEUR_NARRATE_REMOTE_URL")
+	if tok, ok := os.LookupEnv("LISEUR_NARRATE_REMOTE_TOKEN"); ok {
+		c.RemoteToken = tok
+		c.TokenURL = os.Getenv("LISEUR_NARRATE_REMOTE_URL")
+	}
+	if paths, ok := os.LookupEnv("LISEUR_NARRATE_AUDIOBOOKSHELF_PATHS"); ok {
+		c.SetMappings(paths)
+	}
+	for key, dst := range map[string]*int{"THREADS": &c.Threads, "CHUNK_SECONDS": &c.ChunkSeconds, "CPU_LIMIT": &c.CPULimit} {
+		if v, ok := os.LookupEnv("LISEUR_NARRATE_" + key); ok {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				n = -1
+			}
+			*dst = n
+		}
+	}
+	if v, ok := os.LookupEnv("LISEUR_NARRATE_RETENTION"); ok {
+		d, _ := time.ParseDuration(v)
+		c.Retention = Duration(d)
+	}
+	c.RemoteURL = strings.TrimRight(c.RemoteURL, "/")
+	c.TokenURL = strings.TrimRight(c.TokenURL, "/")
+	return c
 }
 
 func ReadNarrate(path string) (NarrateConfig, error) {
@@ -69,12 +163,10 @@ func ReadNarrate(path string) (NarrateConfig, error) {
 }
 
 func SaveNarrate(path string, want NarrateConfig) error {
-	if path == "" || NarrateManaged() {
+	if path == "" {
 		return errors.New("narration settings are read-only")
 	}
-	if err := want.Validate(); err != nil {
-		return err
-	}
+
 	configWriteMu.Lock()
 	defer configWriteMu.Unlock()
 	target, err := resolveConfigPath(path)
@@ -90,11 +182,21 @@ func SaveNarrate(path string, want NarrateConfig) error {
 		return err
 	}
 	body := rewriteTable(string(raw), "narrate.audiobookshelf_paths", true, nil)
-	blocks := []string{fmt.Sprintf("[narrate]\nenabled = %t\nurl = %q\nsocket = %q\n\n", want.Enabled, want.URL, want.Socket)}
-	for _, p := range want.Paths {
-		blocks = append(blocks, fmt.Sprintf("[[narrate.audiobookshelf_paths]]\nfrom = %q\nto = %q\n\n", p.From, p.To))
+	if err := want.RestrictMappings(before.Narrate); err != nil {
+		return err
 	}
-	body = rewriteTable(body, "narrate", false, blocks)
+	insecure := before.InsecureHTTP
+	setBool(&insecure, "LISEUR_INSECURE_HTTP")
+	if err := want.Effective().Validate(insecure); err != nil {
+		return err
+	}
+	var buf bytes.Buffer
+	if err := toml.NewEncoder(&buf).Encode(struct {
+		Narrate NarrateConfig `toml:"narrate"`
+	}{want}); err != nil {
+		return err
+	}
+	body = rewriteTable(body, "narrate", false, []string{buf.String() + "\n"})
 	got := Default()
 	meta, err := toml.Decode(body, &got)
 	before.Narrate = want

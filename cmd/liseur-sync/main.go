@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/chmouel/liseur-sync/internal/narrate"
 	"io"
 	"log/slog"
 	"net/http"
@@ -291,6 +292,13 @@ func cmdServe(args []string) error {
 	apiSrv.Spotify = uiServer.SpotifyService
 	bgCtx, bgStop := context.WithCancel(context.Background())
 	defer bgStop()
+	engine, err := narrate.Start(bgCtx, cfg, filepath.Join(cache.Root(), "narration"))
+	if err != nil {
+		return fmt.Errorf("start narration engine: %w", err)
+	}
+	defer engine.Close()
+	apiSrv.Narration = engine.Server()
+	uiServer.Narration = apiSrv.Narration
 	if err := uiServer.StartNarrate(bgCtx, cache.Root()); err != nil {
 		return fmt.Errorf("start narration: %w", err)
 	}

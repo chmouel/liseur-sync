@@ -1,0 +1,220 @@
+package narrate
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/epub"
+	"github.com/chmouel/liseur-sync/internal/narrate/generate"
+	"github.com/chmouel/liseur-sync/internal/narrate/jobs"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+)
+
+type Engine struct {
+	*jobs.Manager
+	Alignment, Speech bool
+	limits            epub.Limits
+	MaxBook, MaxAudio int64
+	closeModels       func()
+	slots             chan struct{}
+}
+
+func Start(ctx context.Context, c config.Config, dir string) (*Engine, error) {
+	n := c.Narrate
+	if !n.Active() {
+		return nil, nil
+	}
+	provider, closeModels := acoustic(n, dir)
+	_, ff := exec.LookPath("ffmpeg")
+	_, probe := exec.LookPath("ffprobe")
+	media := ff == nil && probe == nil
+	m := jobs.NewManager(jobs.Config{Verbose: n.Verbose, DataDir: filepath.Join(dir, "jobs"), Language: &n.Language, ChunkSeconds: n.ChunkSeconds, CPULimit: n.CPULimit, Retention: n.Retention.Duration(), Provider: provider, OpenAI: generate.Client{APIKey: n.OpenAIKey, TextModel: n.TextModel, AudioModel: n.AudioModel, Instruction: n.Instruction}})
+	if err := m.Start(ctx); err != nil {
+		closeModels()
+		return nil, err
+	}
+	return &Engine{Manager: m, Alignment: media && provider != nil, Speech: media && m.CanGenerate(), limits: c.EPUBLimits(), MaxBook: c.Content.MaxUploadBytes, MaxAudio: c.Content.MaxAudiobookUploadBytes, closeModels: closeModels, slots: make(chan struct{}, 2)}, nil
+}
+func (e *Engine) Close() {
+	if e != nil {
+		e.Stop()
+		e.closeModels()
+	}
+}
+func (e *Engine) Server() Server {
+	if e == nil {
+		return Server{}
+	}
+	return Server{Backend: e, URL: "embedded", Multilingual: e.CanGenerate(), Alignment: e.Alignment}
+}
+func (e *Engine) HasSpace(need int64) bool {
+	var stat syscall.Statfs_t
+	return syscall.Statfs(e.DataDir(), &stat) == nil && int64(stat.Bavail)*int64(stat.Bsize)-(1<<30) >= need //nolint:unconvert // Bsize varies by platform.
+}
+
+type Input struct {
+	ID          string
+	Book        io.Reader
+	Tracks      []Track
+	Translation *generate.TranslationOptions
+	Speech      *generate.Options
+	Language    *string
+}
+
+func (e *Engine) Stage(ctx context.Context, input Input) (jobs.Snapshot, error) {
+	var zero jobs.Snapshot
+	if !jobs.IsValidJobID(input.ID) || input.Book == nil {
+		return zero, errors.New("invalid narration input")
+	}
+	select {
+	case e.slots <- struct{}{}:
+		defer func() { <-e.slots }()
+	default:
+		return zero, errors.New("narration uploads busy")
+	}
+	dir := filepath.Join(e.DataDir(), "upload-"+input.ID)
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return zero, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	h := sha256.New()
+	save := func(name string, r io.Reader, limit int64) (int64, error) {
+		f, err := os.OpenFile(filepath.Join(dir, name), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+		if err != nil {
+			return 0, err
+		}
+		defer f.Close()
+		buf := make([]byte, 128<<10)
+		var size int64
+		for {
+			if err := ctx.Err(); err != nil {
+				return 0, err
+			}
+			n, readErr := r.Read(buf)
+			if n > 0 {
+				size += int64(n)
+				if size > limit || !e.HasSpace(int64(n)) {
+					return 0, errors.New("narration input exceeds size or disk limit")
+				}
+				if _, err = f.Write(buf[:n]); err != nil {
+					return 0, err
+				}
+			}
+			if readErr == io.EOF {
+				break
+			}
+			if readErr != nil {
+				return 0, readErr
+			}
+		}
+		if name == "book.epub" {
+			if _, err = epub.Validate(ctx, f, size, e.limits); err != nil {
+				return 0, errors.New("invalid narration EPUB")
+			}
+		}
+		return size, f.Sync()
+	}
+	if _, err := save("book.epub", io.TeeReader(input.Book, h), e.MaxBook); err != nil {
+		return zero, err
+	}
+	digest := fmt.Sprintf("%x", h.Sum(nil))
+	id := input.ID
+	if tr := input.Translation; tr != nil {
+		if !e.CanGenerate() {
+			return zero, errors.New("translation unavailable")
+		}
+		if err := tr.Validate(); err != nil {
+			return zero, err
+		}
+		return e.EnqueueTranslation(id, dir, digest, "", *tr)
+	}
+	if opts := input.Speech; opts != nil {
+		if !e.Speech {
+			return zero, errors.New("speech unavailable")
+		}
+		if err := opts.Validate(); err != nil {
+			return zero, err
+		}
+		return e.EnqueueGeneration(id, dir, digest, "", *opts)
+	}
+	if !e.Alignment || len(input.Tracks) == 0 || len(input.Tracks) > MaxTracks {
+		return zero, errors.New("alignment unavailable or invalid track count")
+	}
+	remaining := e.MaxAudio
+	for i, t := range input.Tracks {
+		name := fmt.Sprintf("track-%04d%s", i, t.Ext)
+		if len(input.Tracks) == 1 && t.Ext == ".m4b" {
+			name = "book.m4b"
+		} else if !jobs.TrackExtensionAllowed(t.Ext) {
+			return zero, errors.New("unsupported track")
+		}
+		r, err := t.Open(ctx)
+		if err != nil {
+			return zero, err
+		}
+		size, err := save(name, r, remaining)
+		_ = r.Close()
+		if err != nil {
+			return zero, err
+		}
+		remaining -= size
+	}
+	return e.Enqueue(id, dir, input.Language, digest, "", nil)
+}
+
+func (e *Engine) Submit(ctx context.Context, b *os.File, a io.Reader) (Job, error) {
+	return e.SubmitTracks(ctx, b, []Track{{Ext: ".m4b", Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(a), nil }}})
+}
+func (e *Engine) SubmitTracks(ctx context.Context, b *os.File, t []Track) (Job, error) {
+	j, err := e.Stage(ctx, Input{ID: jobs.NewHexID(), Book: b, Tracks: t})
+	return Job{ID: j.ID, State: j.State}, err
+}
+func (e *Engine) Translate(ctx context.Context, b io.Reader, lang, quality string) (Job, error) {
+	j, err := e.Stage(ctx, Input{ID: jobs.NewHexID(), Book: b, Translation: &generate.TranslationOptions{Language: lang, Quality: quality, Output: "multilingual"}})
+	return Job{ID: j.ID, State: j.State}, err
+}
+func (e *Engine) Status(_ context.Context, id string) (Job, error) {
+	j, err := e.Get(id)
+	v := Job{ID: j.ID, State: j.State, Progress: j.ProgressPercent, ETA: j.ETASeconds}
+	if j.QueuePosition != nil {
+		v.Position = *j.QueuePosition
+	}
+	if j.Stage != nil {
+		v.Stage = *j.Stage
+	}
+	if j.ExpiresAt != nil {
+		v.ExpiresAt = *j.ExpiresAt
+	}
+	if j.WaitReason != nil {
+		v.WaitReason = *j.WaitReason
+	}
+	return v, err
+}
+func (e *Engine) Control(_ context.Context, id, action string) error {
+	switch action {
+	case "pause":
+		_, err := e.Pause(id)
+		return err
+	case "resume":
+		_, err := e.Resume(id)
+		return err
+	}
+	return jobs.ErrInvalidState
+}
+func (e *Engine) Result(_ context.Context, id string) (io.ReadCloser, error) {
+	j, err := e.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	if j.State != jobs.StateDone {
+		return nil, jobs.ErrInvalidState
+	}
+	return os.Open(e.ResultPath(id, j.Kind))
+}
+func (e *Engine) Delete(_ context.Context, id string) error { return e.Manager.Delete(id) }

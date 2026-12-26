@@ -114,6 +114,7 @@ type Snapshot struct {
 
 // Config configures the persistent job manager.
 type Config struct {
+	Verbose      bool
 	DataDir      string
 	Language     *string
 	ChunkSeconds int
@@ -356,6 +357,9 @@ func (m *Manager) enqueue(stagingDir string, job *Job) (Snapshot, error) {
 	}
 	defer m.mu.Unlock()
 
+	if m.stopping || len(m.queue) >= 64 || m.jobs[id] != nil {
+		return Snapshot{}, ErrInvalidState
+	}
 	now := float64(time.Now().UnixNano()) / 1e9
 	job.CreatedAt = now
 	job.UpdatedAt = &now
@@ -897,7 +901,9 @@ func (m *Manager) runGeneration(ctx context.Context, job *Job) error {
 }
 
 func (m *Manager) runJob(ctx context.Context, job *Job) {
-	slog.Info("job started", "job", job.ID, "kind", job.Kind)
+	if m.cfg.Verbose {
+		slog.Info("job started", "job", job.ID, "kind", job.Kind)
+	}
 	var err error
 	switch job.Kind {
 	case KindTranslate:
@@ -994,7 +1000,17 @@ func writeJobFile(dir string, job *Job) error {
 		return err
 	}
 	tmp := filepath.Join(dir, "job.tmp")
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
 		return err
 	}
 	return os.Rename(tmp, filepath.Join(dir, "job.json"))

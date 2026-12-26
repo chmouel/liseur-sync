@@ -231,14 +231,10 @@ func (s *Server) pollTranslation(start edition) bool {
 		return t.save(e) == nil
 	}
 	finish := func(state string) bool { e.State = state; e.Job = ""; e.Progress = nil; return save() }
-	if !s.Cfg.Narrate.Enabled || !slices.Contains(s.Cfg.Narrate.Endpoints(), e.Server) {
+	server := s.Narration
+	if server.Backend == nil || server.URL != e.Server {
 		return finish("failed")
 	}
-	token, err := s.St.NarrateToken(ctx, e.Server)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return false
-	}
-	server := narrate.Server{URL: e.Server, Token: token}
 	job, err := server.Status(ctx, e.Job)
 	if errors.Is(err, narrate.ErrGone) {
 		if e.State == "cancelling" {

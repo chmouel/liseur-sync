@@ -179,12 +179,25 @@ timeout = "20s"
 session_overlap = "10m"
 active_days = 30
 
-# Full-book alignment on demand. A blank URL discovers liseur-narrate
-# on localhost or the Compose network. See Administration > Narration.
+# Enable processing in Administration > Narration. Only speech
+# generation can be delegated to another Sync server.
 [narrate]
-enabled = true
-url = ""
-socket = ""
+embedded = false
+accept_incoming = false
+allow_download = true
+chunk_seconds = 30
+cpu_limit = 90
+retention = "24h"
+# threads = 2
+# language = "fr"
+# audio_roots = ["/audiobooks"]
+# openai_key = ""  # or OPENAI_API_KEY
+# text_model = "gpt-6-luna"
+# audio_model = "gpt-audio-1.5"
+# instruction = ""
+# remote_url = "https://worker.example.org"
+# token_url = "https://worker.example.org"
+# remote_token = ""
 
 # [[narrate.audiobookshelf_paths]]
 # from = "/media/audiobooks"  # path on Audiobookshelf

@@ -27,14 +27,6 @@ func (s *Server) editionBook(ctx context.Context, user, id string) (store.Catalo
 	return b, err == nil && b.Status == store.BookActive && b.MediaType == "application/epub+zip"
 }
 
-func (s *Server) editionServer(ctx context.Context) narrate.Server {
-	if !s.Cfg.Narrate.Enabled {
-		return narrate.Server{}
-	}
-	server, _ := narrate.Discover(ctx, s.Cfg.Narrate, s.St)
-	return server
-}
-
 // BookEdition serves both the browser session and the native client. The
 // native client additionally checks its token scopes before allowing changes.
 func (s *Server) BookEdition(ctx context.Context, user, id string, checkAvailability bool) (narrate.Edition, bool, error) {
@@ -46,7 +38,7 @@ func (s *Server) BookEdition(ctx context.Context, user, id string, checkAvailabi
 	if err := s.translations.load(&e); err != nil {
 		return narrate.Edition{}, false, err
 	}
-	available := checkAvailability && s.editionServer(ctx).Health.Multilingual
+	available := checkAvailability && s.Narration.Multilingual
 	for _, q := range e.Pending {
 		e.Queue = append(e.Queue, q.Translation)
 	}
@@ -234,8 +226,8 @@ func (s *Server) submitEdition(e edition) (string, int, error) {
 	if !ok || b.ContentSHA256 != e.Source {
 		return fail(409, "source or access changed")
 	}
-	server := s.editionServer(ctx)
-	if !server.Health.Multilingual {
+	server := s.Narration
+	if !server.Multilingual {
 		return fail(503, "translation unavailable")
 	}
 	f, err := s.translationSource(ctx, b, e)

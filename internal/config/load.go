@@ -42,6 +42,9 @@ func Load(path string) (Config, error) {
 		}
 	}
 	warnRetiredSpeechToText(meta)
+	if keyDefined(meta, "narrate", "url") || keyDefined(meta, "narrate", "socket") || os.Getenv("LISEUR_NARRATE_URL") != "" || os.Getenv("LISEUR_NARRATE_SOCKET") != "" {
+		slog.Warn("standalone Narrate settings ignored. Configure embedded processing in Administration > Narration")
+	}
 	c.applyEnv()
 	return c, c.Validate()
 }
@@ -112,6 +115,9 @@ func keyDefined(meta toml.MetaData, path ...string) bool {
 func undecodedUnknown(meta toml.MetaData) []toml.Key {
 	var unknown []toml.Key
 	for _, key := range meta.Undecoded() {
+		if len(key) == 2 && strings.EqualFold(key[0], "narrate") && (strings.EqualFold(key[1], "url") || strings.EqualFold(key[1], "socket")) {
+			continue
+		}
 		if len(key) > 0 && strings.EqualFold(key[0], "speech_to_text") {
 			continue
 		}

@@ -1,11 +1,16 @@
 package webui
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/narrate"
@@ -18,47 +23,31 @@ type narrateAdminView struct {
 	Restart          bool
 }
 
-func connectionStatus(r *http.Request, c config.NarrateConfig, tokens narrate.Tokens) (string, error) {
-	server, err := narrate.Discover(r.Context(), c, tokens)
-	if err != nil {
-		return "", err
-	}
-	mode := "streaming uploads"
-	if server.Socket != "" {
-		mode = "shared paths with upload fallback"
-	}
-	state := "idle"
-	if server.Health.Busy {
-		state = "busy"
-	}
-	return fmt.Sprintf("%s · %s · %s · %d queued", server.URL, mode, state, server.Health.Queued), nil
-}
-
-func (s *Server) narrateView(r *http.Request) narrateAdminView {
+func (s *Server) narrateView(_ *http.Request) narrateAdminView {
 	v := narrateAdminView{Config: s.Cfg.Narrate, Status: "Disabled"}
-	if v.Config.Enabled {
-		status, err := connectionStatus(r, v.Config, s.St)
-		switch {
-		case errors.Is(err, narrate.ErrPairedElsewhere):
-			status = "The narration server is paired with another client. Delete its pairing-token file and restart it."
-		case err != nil:
-			status = "No narration server available."
+	if e, ok := s.Narration.Backend.(*narrate.Engine); ok {
+		_, busy, queued := e.Health()
+		state := "Idle"
+		if busy {
+			state = "Processing"
 		}
-		v.Status = status
+		v.Status = fmt.Sprintf("%s · %d queued", state, queued)
+		if !e.Alignment {
+			v.Status += " · Alignment requires ONNX Runtime, FFmpeg and ffprobe"
+		}
+		if !e.CanGenerate() {
+			v.Status += " · No local OpenAI key"
+		} else if !e.Speech {
+			v.Status += " · Speech requires FFmpeg and ffprobe"
+		}
 	}
-	switch {
-	case config.NarrateManaged():
-		v.ReadOnly = "Managed by LISEUR_NARRATE environment variables."
-	case s.ConfigPath == "":
+	if s.ConfigPath == "" {
 		v.ReadOnly = "No configuration file."
-	default:
-		saved, err := config.ReadNarrate(s.ConfigPath)
-		if err != nil {
-			v.ReadOnly = "Cannot read the configuration file."
-		} else {
-			v.Restart = !reflect.DeepEqual(saved, v.Config)
-			v.Config = saved
-		}
+	} else if saved, err := config.ReadNarrate(s.ConfigPath); err != nil {
+		v.ReadOnly = "Cannot read configuration."
+	} else {
+		v.Config = saved.Effective()
+		v.Restart = !reflect.DeepEqual(v.Config, s.Cfg.Narrate)
 	}
 	return v
 }
@@ -82,23 +71,99 @@ func (s *Server) handleSaveNarrate(w http.ResponseWriter, r *http.Request, a sto
 }
 
 func (s *Server) saveNarrate(r *http.Request) (string, error) {
-	if config.NarrateManaged() || s.ConfigPath == "" {
-		return "", errors.New("narration settings are read-only")
+	if s.ConfigPath == "" {
+		return "", errors.New("no configuration file")
 	}
-	c := config.NarrateConfig{Enabled: r.FormValue("enabled") == "on", URL: strings.TrimSpace(r.FormValue("url")), Socket: strings.TrimSpace(r.FormValue("socket"))}
-	c.SetMappings(r.FormValue("paths"))
-	if err := c.Validate(); err != nil {
+	c, err := config.ReadNarrate(s.ConfigPath)
+	if err != nil {
 		return "", err
 	}
-	if r.FormValue("action") == "test" {
-		return connectionStatus(r, c, s.St)
-	}
-	if c.Enabled && c.URL != "" {
-		if _, err := connectionStatus(r, c, s.St); err != nil {
-			return "", err
+	old := c
+	locked := config.NarrateLocked
+	for key, dst := range map[string]*bool{"allow_download": &c.AllowDownload, "accept_incoming": &c.AcceptIncoming, "verbose": &c.Verbose} {
+		if !locked(key) {
+			*dst = r.PostFormValue(key) == "on"
 		}
 	}
-	if err := config.SaveNarrate(s.ConfigPath, c); err != nil {
+	if !locked("active") {
+		on := r.PostFormValue("enabled") == "on"
+		if !locked("enabled") {
+			c.Enabled = on
+		}
+		if !locked("embedded") {
+			c.Embedded = on
+		}
+	}
+	for key, dst := range map[string]*string{"language": &c.Language, "text_model": &c.TextModel, "audio_model": &c.AudioModel, "instruction": &c.Instruction, "remote_url": &c.RemoteURL} {
+		if !locked(key) && r.PostForm.Has(key) {
+			*dst = strings.TrimSpace(r.PostFormValue(key))
+		}
+	}
+	for key, dst := range map[string]*int{"threads": &c.Threads, "chunk_seconds": &c.ChunkSeconds, "cpu_limit": &c.CPULimit} {
+		if !locked(key) && r.PostForm.Has(key) {
+			*dst, err = strconv.Atoi(r.PostFormValue(key))
+			if err != nil {
+				return "", errors.New("enter whole numbers for resource limits")
+			}
+		}
+	}
+	if !locked("retention") && r.PostForm.Has("retention") {
+		d, err := time.ParseDuration(r.PostFormValue("retention"))
+		if err != nil {
+			return "", errors.New("enter a retention duration such as 24h")
+		}
+		c.Retention = config.Duration(d)
+	}
+	if !locked("audiobookshelf_paths") {
+		c.SetMappings(r.PostFormValue("paths"))
+	}
+	if err = c.RestrictMappings(old); err != nil {
+		return "", err
+	}
+	c.RemoteURL = strings.TrimRight(c.RemoteURL, "/")
+	for key, dst := range map[string]*string{"openai_key": &c.OpenAIKey, "remote_token": &c.RemoteToken} {
+		if locked(key) {
+			continue
+		}
+		if r.PostFormValue("clear_"+key) == "on" {
+			*dst = ""
+		} else if secret := strings.TrimSpace(r.PostFormValue(key)); secret != "" {
+			*dst = secret
+			if key == "remote_token" {
+				c.TokenURL = c.Effective().RemoteURL
+			}
+		}
+	}
+	if !locked("remote_token") && c.RemoteToken == "" {
+		c.TokenURL = ""
+	}
+	effective := c.Effective()
+	if err := effective.Validate(s.Cfg.InsecureHTTP); err != nil {
+		return "", err
+	}
+	if r.PostFormValue("action") == "test" {
+		if effective.RemoteURL == "" {
+			return "", errors.New("enter a worker URL and token")
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, "GET", effective.RemoteURL+"/v1/narrate/capabilities", nil)
+		if err != nil {
+			return "", errors.New("invalid worker URL")
+		}
+		req.Header.Set("Authorization", "Bearer "+effective.RemoteToken)
+		resp, err := narrate.WorkerClient.Do(req)
+		if err != nil {
+			return "", errors.New("cannot reach worker")
+		}
+		defer resp.Body.Close()
+		var capabilities struct{ Generate bool }
+		if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&capabilities) != nil || !capabilities.Generate {
+			return "", errors.New("worker refused connection or is missing speech support")
+		}
+		return "Worker ready for audiobook generation.", nil
+	}
+	if err = config.SaveNarrate(s.ConfigPath, c); err != nil {
 		return "", err
 	}
 	return "Narration settings saved. Restart liseur-sync to apply them.", nil

@@ -37,21 +37,10 @@ func TestPreprocessQuartzNetShortAndNormalInputs(t *testing.T) {
 	}
 }
 
-func TestNormalizeWordPreservesVocabAccents(t *testing.T) {
-	fr := DefaultFrenchVocab()
-	if got := fr.NormalizeWord("L’éclair"); got != "l'éclair" {
-		t.Fatalf("FR NormalizeWord = %q, want l'éclair", got)
-	}
-	if got := fr.NormalizeWord("cœur"); got != "coeur" {
-		t.Fatalf("FR NormalizeWord(cœur) = %q, want coeur", got)
-	}
-	en := DefaultEnglishVocab()
-	if got := en.NormalizeWord("Café"); got != "cafe" {
-		t.Fatalf("EN NormalizeWord(Café) = %q, want cafe", got)
-	}
-}
-
 func TestRealQuartzNetInferenceFourLanguages(t *testing.T) {
+	if os.Getenv("LISEUR_TEST_QUARTZNET") != "1" {
+		t.Skip("set LISEUR_TEST_QUARTZNET=1 to run model downloads and inference")
+	}
 	if _, err := exec.LookPath("espeak-ng"); err != nil {
 		t.Skip("espeak-ng not installed")
 	}

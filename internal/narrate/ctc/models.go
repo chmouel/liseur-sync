@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -227,6 +228,11 @@ func EnsureModel(ctx context.Context, modelDir, lang string, allowDownload bool)
 	vocabPath := filepath.Join(modelDir, "vocab.txt")
 	cfgPath := filepath.Join(modelDir, "config.json")
 
+	for _, path := range []string{filepath.Dir(modelDir), modelDir, modelPath, vocabPath, cfgPath} {
+		if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+			return ModelSpec{}, fmt.Errorf("unsafe model path")
+		}
+	}
 	if fileExists(modelPath) && fileExists(vocabPath) && fileExists(cfgPath) {
 		if spec.SHA256 != "" {
 			got, err := fileSHA256(modelPath)
@@ -285,6 +291,10 @@ func fileExists(path string) bool {
 }
 
 func downloadFile(ctx context.Context, url, dst, wantSHA256 string) error {
+	var st syscall.Statfs_t
+	if syscall.Statfs(filepath.Dir(dst), &st) != nil || st.Bavail*uint64(st.Bsize) < (1<<30)+(258<<20) {
+		return fmt.Errorf("insufficient space for model")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -299,11 +309,11 @@ func downloadFile(ctx context.Context, url, dst, wantSHA256 string) error {
 		return fmt.Errorf("HTTP %d from %s", resp.StatusCode, url)
 	}
 
-	tmp := dst + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	f, err := os.CreateTemp(filepath.Dir(dst), ".download-*")
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
 	cleanup := true
 	defer func() {
 		if cleanup {
@@ -313,8 +323,16 @@ func downloadFile(ctx context.Context, url, dst, wantSHA256 string) error {
 	}()
 
 	h := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(f, h), resp.Body); err != nil {
+	limit := int64(1 << 20)
+	if wantSHA256 != "" {
+		limit = 256 << 20
+	}
+	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, limit+1))
+	if err != nil {
 		return err
+	}
+	if n > limit {
+		return fmt.Errorf("model file too large")
 	}
 	if err := f.Sync(); err != nil {
 		return err

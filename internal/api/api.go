@@ -4,6 +4,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"github.com/chmouel/liseur-sync/internal/narrate"
 	"io"
 	"log/slog"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 
 // Server bundles dependencies for the native API.
 type Server struct {
+	Narration      narrate.Server
 	translations   *translationStore
 	Audiobookshelf *audiobookshelf.Service
 	shelfPlayback  atomic.Pointer[cachedShelfRecording]
