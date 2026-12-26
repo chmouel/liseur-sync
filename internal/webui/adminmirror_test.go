@@ -188,8 +188,8 @@ func TestSavingAListEntryLeavesTheSingleEntryAlone(t *testing.T) {
 	if !strings.Contains(body, "connection tested") {
 		t.Fatalf("the enabled entry was not tested:\n%s", body)
 	}
-	if !strings.Contains(body, "Restart liseur-sync") {
-		t.Fatalf("the page does not say a restart is needed:\n%s", body)
+	if strings.Contains(body, "Restart liseur-sync") {
+		t.Fatalf("the page still asks for a restart:\n%s", body)
 	}
 
 	saved, err := os.ReadFile(path)
@@ -1196,5 +1196,34 @@ base_url = "http://[::1"
 	}
 	if got := strings.Count(page, "<td><code></code></td>"); got != 2 {
 		t.Fatalf("%d of the 2 unreadable addresses render as empty:\n%s", got, page)
+	}
+}
+
+func TestMirrorSavesApplyOnlyAfterSuccess(t *testing.T) {
+	peer := mirrorTestServer(t, http.StatusOK)
+	var applied []config.MirrorConfig
+	s := Server{ConfigPath: filepath.Join(t.TempDir(), "sync.toml"), Cfg: config.Default(),
+		ApplyMirrors: func(c config.Config) { applied = c.EnabledMirrors() }}
+	s.Cfg.InsecureHTTP = true
+	if err := os.WriteFile(s.ConfigPath, []byte("insecure_http = true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{"name": {"test"}, "enabled": {"on"}, "account": {"alice"}, "remote_user": {"bob"}, "remote_password": {"testpw"}, "protocol": {config.ProtocolKosync}, "base_url": {peer.URL}, "device_id": {"test"}}
+	save := func(original string) error {
+		r := httptest.NewRequest(http.MethodPost, "/", nil)
+		r.Form = form
+		_, err := s.saveMirror(r, original, false)
+		return err
+	}
+	if err := save(""); err != nil || len(applied) != 1 || applied[0].RemoteKey == "" {
+		t.Fatalf("save failed: %v", err)
+	}
+	old := applied[0]
+	form.Set("base_url", mirrorTestServer(t, http.StatusUnauthorized).URL)
+	if err := save("test"); err == nil || len(applied) != 1 || applied[0] != old {
+		t.Fatal("failed test changed runtime")
+	}
+	if err := s.removeMirror("test", false); err != nil || len(applied) != 0 {
+		t.Fatalf("delete failed: %v", err)
 	}
 }

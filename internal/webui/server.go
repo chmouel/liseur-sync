@@ -98,6 +98,8 @@ type Server struct {
 	// Three admin forms read and update different parts of [narrate].
 	narrateAdminMu sync.Mutex
 	shelfAdminMu   sync.Mutex
+	mirrorAdminMu  sync.Mutex
+	ApplyMirrors   func(config.Config)
 	// Spotify is the optional Spotify audiobook integration. Nil when
 	// [spotify] is not configured. Guarded by spotifyMu so the admin
 	// settings page can apply changes live without a restart.

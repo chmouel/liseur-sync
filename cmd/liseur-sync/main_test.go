@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/store"
 )
 
 func TestAdminUsageNoSubcommandPlainStderr(t *testing.T) {
@@ -154,5 +157,57 @@ func TestOneWorkerPerEnabledMirror(t *testing.T) {
 	// A server that mirrors nothing builds nothing.
 	if got := mirrorRunners(nil, config.Default()); len(got) != 0 {
 		t.Fatalf("an unconfigured server started %d workers", len(got))
+	}
+}
+
+type mirrorAccounts struct {
+	store.Store
+	started chan string
+	stopped chan string
+}
+
+func (s mirrorAccounts) UserByName(ctx context.Context, name string) (store.User, error) {
+	s.started <- name
+	<-ctx.Done()
+	s.stopped <- name
+	return store.User{}, ctx.Err()
+}
+
+func TestMirrorCredentialChangeReplacesOnlyItsWorker(t *testing.T) {
+	st := mirrorAccounts{started: make(chan string, 6), stopped: make(chan string, 6)}
+	cfg := config.Default()
+	cfg.Mirrors = []config.MirrorConfig{
+		{Name: "first", Account: "alice", Enabled: true, RemoteKey: "old"},
+		{Name: "other", Account: "bob", Enabled: true},
+	}
+	var group mirrorGroup
+	defer group.apply(t.Context(), nil)
+	group.apply(t.Context(), mirrorRunners(st, cfg))
+	next := func() string {
+		t.Helper()
+		select {
+		case name := <-st.started:
+			return name
+		case <-time.After(5 * time.Second):
+			t.Fatal("worker never started")
+			return ""
+		}
+	}
+	if first := next(); first == next() {
+		t.Fatal("expected both workers")
+	}
+	cfg.Mirrors[0].RemoteKey = "new"
+	group.apply(t.Context(), mirrorRunners(st, cfg))
+	if len(st.stopped) != 1 || <-st.stopped != "alice" || next() != "alice" {
+		t.Fatal("wrong workers restarted")
+	}
+	group.apply(t.Context(), mirrorRunners(st, cfg))
+	if len(st.stopped) != 0 {
+		t.Fatal("unchanged credentials interrupted polling")
+	}
+	cfg.Mirrors = cfg.Mirrors[:1]
+	group.apply(t.Context(), mirrorRunners(st, cfg))
+	if len(st.stopped) != 1 || <-st.stopped != "bob" {
+		t.Fatal("deleted mirror kept running")
 	}
 }

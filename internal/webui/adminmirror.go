@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,8 +21,7 @@ import (
 // The mirror page edits one file section and lists the rest. It reads
 // the file on every request rather than the configuration this process
 // started with, so a mirror saved and left disabled is still there to
-// edit, while the running worker keeps the settings it booted with until
-// the server is restarted (ADR-0061).
+// edit (ADR-0061).
 const (
 	mirrorEditQuery = "mirror"
 	mirrorAddQuery  = "add"
@@ -342,7 +342,10 @@ func candidateEntry(c config.Config, name string, legacy bool) (config.MirrorCon
 // runs only for the entry being changed, and only when it is enabled:
 // saving an unrelated setting must not depend on a peer that is down.
 func (s *Server) saveMirror(r *http.Request, original string, legacy bool) (string, error) {
+	s.mirrorAdminMu.Lock()
+	defer s.mirrorAdminMu.Unlock()
 	var tested bool
+	var effective config.Config
 	err := config.UpdateMirrors(s.ConfigPath, func(f *config.MirrorFile) error {
 		previous, has, index := mirrorEntryToReplace(*f, original, legacy)
 		if !legacy && original != "" && !has {
@@ -364,6 +367,7 @@ func (s *Server) saveMirror(r *http.Request, original string, legacy bool) (stri
 		if err != nil {
 			return err
 		}
+		effective = candidate
 		adoptMirrorSettings(f, candidate)
 		entry, ok := candidateEntry(candidate, m.Name, legacy)
 		if !ok || !entry.Enabled {
@@ -388,10 +392,13 @@ func (s *Server) saveMirror(r *http.Request, original string, legacy bool) (stri
 	if err != nil {
 		return "", err
 	}
-	if tested {
-		return "Mirror saved and connection tested. Restart liseur-sync to apply it.", nil
+	if s.ApplyMirrors != nil {
+		s.ApplyMirrors(effective)
 	}
-	return "Mirror saved and disabled. Restart liseur-sync to stop or apply it.", nil
+	if tested {
+		return "Mirror saved and connection tested.", nil
+	}
+	return "Mirror saved and disabled.", nil
 }
 
 // mirrorEntryToReplace finds the entry an edit is about: the single
@@ -414,29 +421,30 @@ func mirrorEntryToReplace(f config.MirrorFile, original string, legacy bool) (co
 // name and peer back resumes them, and a name that never comes back costs
 // a few rows nothing reads.
 func (s *Server) removeMirror(name string, legacy bool) error {
-	return config.UpdateMirrors(s.ConfigPath, func(f *config.MirrorFile) error {
-		if legacy {
-			if !f.HasLegacy {
+	s.mirrorAdminMu.Lock()
+	defer s.mirrorAdminMu.Unlock()
+	var effective config.Config
+	err := config.UpdateMirrors(s.ConfigPath, func(f *config.MirrorFile) error {
+		_, ok, index := mirrorEntryToReplace(*f, name, legacy)
+		if !ok {
+			if legacy {
 				return errors.New("there is no single [mirror] entry")
 			}
-			f.Legacy, f.HasLegacy = config.MirrorConfig{}, false
-			return nil
-		}
-		list := make([]config.MirrorConfig, 0, len(f.List))
-		found := false
-		for _, m := range f.List {
-			if m.Name == name {
-				found = true
-				continue
-			}
-			list = append(list, m)
-		}
-		if !found {
 			return fmt.Errorf("there is no mirror named %q", name)
 		}
-		f.List = list
-		return nil
+		if legacy {
+			f.Legacy, f.HasLegacy = config.MirrorConfig{}, false
+		} else {
+			f.List = slices.Delete(f.List, index, index+1)
+		}
+		var err error
+		effective, err = s.mirrorCandidate(*f)
+		return err
 	})
+	if err == nil && s.ApplyMirrors != nil {
+		s.ApplyMirrors(effective)
+	}
+	return err
 }
 
 // errForgedCSRF is the outcome an audit line records for a mirror mutation
@@ -498,8 +506,7 @@ func (s *Server) handleDeleteMirror(
 		s.renderMirror(w, r, a, u, Flash{Error: err.Error()})
 		return
 	}
-	s.renderMirror(w, r, a, u, Flash{Notice: "Mirror removed. Restart liseur-sync to stop it. " +
-		"Its bookkeeping stays behind and resumes if the same name and peer come back."})
+	s.renderMirror(w, r, a, u, Flash{Notice: "Mirror removed."})
 }
 
 // mirrorTarget is the entry an audit line is about. The name alone: an

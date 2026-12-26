@@ -107,12 +107,10 @@ The details that are load-bearing:
   the newest op and commits its decision before letting go. Network calls
   stay outside the lock, so one slow peer cannot stall the others; the
   lock covers database time only.
-- **A configuration change needs a restart.** There is no hot reload.
-  Swapping a worker out mid-pass would have an old worker finishing on
-  the cursors a new one just started from, and a supervisor to manage
-  that is a bigger thing than this page. The admin page says so, and
-  reads the file on every request so a saved-and-disabled entry is still
-  there to edit while the running process keeps what it booted with.
+- **Web changes apply on save.** Sync cancels removed or changed workers
+  and waits for them to finish before starting replacements. This keeps
+  two workers from writing the same cursor. Unchanged workers keep their
+  sessions and backoff. Manual file edits still need a restart.
 - **The config file is rewritten surgically.** Only the section that
   changed is rewritten; the rest of the file keeps its bytes, its
   ordering and its comments. The result is decoded and compared against

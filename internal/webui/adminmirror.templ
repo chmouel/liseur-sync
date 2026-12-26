@@ -66,10 +66,6 @@ templ adminMirrorBody(prefix string, csrf string, v mirrorView, flash Flash) {
 					</tr>
 				}
 			</table>
-			<p class="muted">
-				The configuration file is read once, at startup. A saved
-				change takes effect when liseur-sync restarts.
-			</p>
 		</section>
 	}
 	if v.Edit != nil {
@@ -77,15 +73,6 @@ templ adminMirrorBody(prefix string, csrf string, v mirrorView, flash Flash) {
 	} else if v.CanAdd {
 		<p><a class="btn primary" href={ v.AddHref }>Add a mirror</a></p>
 	}
-	<section class="card">
-		<h3>After saving</h3>
-		<p>Restart liseur-sync to apply a saved change. Nothing here is reloaded while the server runs.</p>
-		<p class="muted">
-			Every enabled mirror runs on its own: its own polling, its own
-			backoff, its own bookkeeping. A peer that is down never stops
-			this server.
-		</p>
-	</section>
 }
 
 templ adminMirrorEditForm(prefix string, csrf string, users []store.User, v mirrorEditView) {
@@ -217,9 +204,8 @@ templ adminMirrorRemoveForm(prefix string, csrf string, v mirrorEditView) {
 	<details>
 		<summary>Remove this mirror</summary>
 		<p class="muted">
-			Removing a mirror stops it at the next restart. Its bookkeeping
-			stays in the database: adding the same name and peer back
-			resumes where it left off.
+			Removing a mirror stops it immediately. Adding the same name
+			and peer again resumes sync where it left off.
 		</p>
 		<form method="post" action={ prefix + "admin/mirror/delete" }>
 			<input type="hidden" name="csrf" value={ csrf }/>

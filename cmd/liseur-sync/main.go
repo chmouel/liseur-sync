@@ -127,11 +127,49 @@ func run(args []string) error {
 	}
 }
 
-// mirrorRunners builds one worker per enabled mirror. Each entry is a
-// peer of its own, scoped to the account it names, so they share nothing
-// but the store. A configuration change needs a restart: a worker cannot
-// be swapped out mid-pass without the old one finishing on the same
-// cursors, and the admin page says so.
+type mirrorWorker struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+type mirrorGroup struct {
+	mu     sync.Mutex
+	active map[config.MirrorConfig]mirrorWorker
+}
+
+// Wait for changed workers to release their cursors and peer sessions
+// before starting replacements. Unchanged peers keep their polling timers.
+func (g *mirrorGroup) apply(ctx context.Context, runners []*mirror.Runner) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	next := make(map[config.MirrorConfig]mirrorWorker, len(runners))
+	for _, r := range runners {
+		if w, ok := g.active[r.Cfg]; ok {
+			next[r.Cfg] = w
+			delete(g.active, r.Cfg)
+		}
+	}
+	for _, w := range g.active {
+		w.cancel()
+	}
+	for _, w := range g.active {
+		<-w.done
+	}
+	g.active = next
+	for _, r := range runners {
+		if _, ok := next[r.Cfg]; ok || ctx.Err() != nil {
+			continue
+		}
+		child, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		next[r.Cfg] = mirrorWorker{cancel: cancel, done: done}
+		go func() {
+			defer close(done)
+			_ = r.Run(child)
+		}()
+	}
+}
+
 func mirrorRunners(st store.Store, cfg config.Config) []*mirror.Runner {
 	entries := cfg.EnabledMirrors()
 	runners := make([]*mirror.Runner, 0, len(entries))
@@ -259,11 +297,6 @@ func cmdServe(args []string) error {
 	// safety timer; a pass is idempotent and holds no state, so there is
 	// no queue to drain and nothing to recover on restart (ADR-0017).
 	watcher := content.NewWatcher(st, reconciler, slog.Default())
-	// The mirrors exchange reading positions with peers that speak
-	// KOReader's protocol or BookOrbit's own (ADR-0047, ADR-0061). Each
-	// entry gets its own worker, because each is scoped to the one
-	// account it names and keeps its own bookkeeping.
-	mirrorRunners := mirrorRunners(st, cfg)
 	absService := audiobookshelf.NewService(st, cfg.Audiobookshelf)
 	absRunner := &audiobookshelf.Runner{Service: absService, Log: slog.Default()}
 	apiSrv.Audiobookshelf = absRunner
@@ -331,12 +364,12 @@ func cmdServe(args []string) error {
 			errCh <- fmt.Errorf("folder watcher: %w", err)
 		}
 	}()
-	// A mirror is an accessory to this server, not a part of it: it
-	// reports nothing terminal, so it has no place on errCh. A peer
-	// that is down is the peer's problem (ADR-0047). Every worker is
-	// waited for, so shutting down does not leave one mid-request.
-	var mirrorWG sync.WaitGroup
-	mirrorWG.Go(func() {
+	var mirrors mirrorGroup
+	uiServer.ApplyMirrors = func(c config.Config) { mirrors.apply(bgCtx, mirrorRunners(st, c)) }
+	uiServer.ApplyMirrors(cfg)
+	spotifyDone := make(chan struct{})
+	go func() {
+		defer close(spotifyDone)
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		for {
@@ -351,14 +384,7 @@ func cmdServe(args []string) error {
 				}
 			}
 		}
-	})
-	for _, runner := range mirrorRunners {
-		mirrorWG.Add(1)
-		go func() {
-			defer mirrorWG.Done()
-			_ = runner.Run(bgCtx)
-		}()
-	}
+	}()
 	absDone := make(chan struct{})
 	go func() {
 		defer close(absDone)
@@ -394,7 +420,8 @@ func cmdServe(args []string) error {
 	}
 	<-serverDone
 	<-watcherDone
-	mirrorWG.Wait()
+	mirrors.apply(bgCtx, nil)
+	<-spotifyDone
 	<-absDone
 	<-materializerDone
 	return errors.Join(runErr, shutdownErr)

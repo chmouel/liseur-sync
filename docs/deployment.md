@@ -854,10 +854,9 @@ overwritten by a coarser copy here. Configuring two peers to sync with each othe
 the log line `mirror took a position from the peer` repeating for one
 book on every pass is what that looks like.
 
-The page reads the config file on every request, so an entry saved and
-disabled can still be edited. The running process does not: **a saved
-change takes effect at the next restart**, and the page says so. There
-is no hot reload.
+Saving a mirror applies the change immediately. Sync stops the old
+connection before it starts a replacement. Other mirrors keep running.
+Restart Sync after editing the configuration file by hand.
 
 Two things about the file are worth knowing before editing it by hand:
 
