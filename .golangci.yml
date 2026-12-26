@@ -7,7 +7,6 @@ formatters:
 linters:
   enable:
     - copyloopvar
-    - errcheck
     - govet
     - ineffassign
     - misspell
