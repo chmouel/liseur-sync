@@ -22,6 +22,7 @@ die() { printf 'translate: %s\n' "$*" >&2; exit 1; }
 need() { [[ $# -ge 2 && -n $2 ]] || die "$1 needs a value"; }
 server=${LISEUR_SYNC_URL:-http://127.0.0.1:8585}
 token=${LISEUR_SYNC_TOKEN:-}
+unset LISEUR_SYNC_TOKEN
 language='' quality='' glossary='' output='' job='' preview=0 multilingual=0
 args=()
 while (($#)); do
@@ -44,15 +45,22 @@ while (($#)); do
 done
 
 for cmd in curl jq; do command -v "$cmd" >/dev/null || die "$cmd is required"; done
-server=${server%/}/v1/narrate
 [[ -n $token ]] || die "set LISEUR_SYNC_TOKEN to a Sync narrate token"
-[[ $server == https://* || $server == http://127.0.0.1:* || $server == http://localhost:* || ${LISEUR_INSECURE_HTTP:-} == true ]] || die "use HTTPS or explicitly set LISEUR_INSECURE_HTTP=true"
-[[ $server == http://* || $server == https://* ]] || die "expected an http(s) URL"
-auth=()
-[[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
+[[ $token != *[[:space:]]* ]] || die "invalid token"
+[[ $server =~ ^https?://[^/@?#[:space:]]+(/[^?#[:space:]]*)?$ ]] || die "expected a Sync base URL without credentials, query or fragment"
+if [[ $server != https://* && ! $server =~ ^http://(127\.0\.0\.1|localhost):[0-9]+(/|$) && ${LISEUR_INSECURE_HTTP:-} != true ]]; then
+    die "use HTTPS or explicitly set LISEUR_INSECURE_HTTP=true"
+fi
+server=${server%/}/v1/narrate
+
+# Keep the token out of curl's argument list and ignore user redirect settings.
+sync_curl() {
+    curl -q --globoff --header @- "$@" <<<"Authorization: Bearer $token"
+}
+
 api() {
     local body
-    body=$(curl -sS --connect-timeout 10 "${auth[@]}" "$@") || die "cannot reach $server"
+    body=$(sync_curl -sS --connect-timeout 10 "$@") || die "cannot reach $server"
     jq -e '.kind == "translate"' <<<"$body" >/dev/null ||
         die "$(jq -r '.error // "expected a translation job"' <<<"$body")"
     printf '%s' "$body"
@@ -101,21 +109,17 @@ else
     [[ $job =~ ^[a-f0-9]{32}$ ]] || die "invalid job ID"
 fi
 printf 'job %s\n' "$job" >&2
-printf 'Estimated USD at GPT-6 Luna standard rates, excluding cache adjustments.\n' >&2
 url=$server/jobs/$job
 trap 'printf "\nStopped following. To pause, POST %s/pause\n" "$url" >&2; exit 130' INT
 last=''
 while :; do
-    # https://developers.openai.com/api/docs/models/gpt-6-luna (USD per million tokens)
-    read -r state stage percent completed total cost milestone < <(jq -r '
-        .translation as $t | $t.usage as $u | (.progress_percent // 0) as $pct |
+    read -r state stage percent completed total milestone < <(jq -r '
+        .translation as $t | (.progress_percent // 0) as $pct |
         [.state, (.stage // .state), $pct,
-         $t.completed_paragraphs, $t.paragraphs,
-         (($u.input_tokens * 0.10 + $u.output_tokens * 0.50) / 1000000),
-         ($pct / 5 | floor)] | @tsv
+         ($t.completed_paragraphs // 0), ($t.paragraphs // 0), ($pct / 5 | floor)] | @tsv
     ' <<<"$body")
     [[ $state == running ]] || stage=$state
-    LC_ALL=C printf -v line '%6.2f%%  ~$%.3f  %s' "$percent" "$cost" "$stage"
+    LC_ALL=C printf -v line '%6.2f%%  %s' "$percent" "$stage"
     if [[ $total != 0 ]]; then line+="  $completed/$total paragraphs"; fi
     if [[ -t 2 ]]; then
         [[ $line == "$last" ]] || printf '\r\033[K%s' "$line" >&2
@@ -137,7 +141,8 @@ jq -r '.translation | "\(.usage.input_tokens) input tokens, \(.usage.output_toke
 mkdir -p -- "$(dirname -- "$output")"
 tmp=$(mktemp -- "$output.part.XXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
-curl -fsS "${auth[@]}" -o "$tmp" "$url/result?format=epub"
+status=$(sync_curl -fsS -w '%{http_code}' -o "$tmp" "$url/result?format=epub")
+[[ $status == 200 ]] || die "unexpected download status $status"
 mv -n -- "$tmp" "$output"
 [[ ! -e $tmp ]] || die "$output appeared during download; refusing to overwrite it"
 printf '%s\n' "$output"

@@ -42,6 +42,7 @@ note() { printf '%s\n' "$*" >&2; }
 
 server=${LISEUR_SYNC_URL:-http://127.0.0.1:8585}
 token=${LISEUR_SYNC_TOKEN:-}
+unset LISEUR_SYNC_TOKEN
 epub_root=${LISEUR_EPUB_ROOT:-.}
 audio_root=${LISEUR_AUDIO_ROOT:-.}
 language='' output='' job='' dry_run='' no_wait='' convert='' name=''
@@ -71,15 +72,21 @@ while (($#)); do
 done
 
 for cmd in curl jq; do command -v "$cmd" >/dev/null || die "$cmd is required"; done
+[[ -z $dry_run || -z $job ]] || die "--dry-run requires local files"
+[[ -n $dry_run || -n $token ]] || die "set LISEUR_SYNC_TOKEN to a Sync narrate token"
+[[ $token != *[[:space:]]* ]] || die "invalid token"
+[[ $server =~ ^https?://[^/@?#[:space:]]+(/[^?#[:space:]]*)?$ ]] || die "expected a Sync base URL without credentials, query or fragment"
+if [[ $server != https://* && ! $server =~ ^http://(127\.0\.0\.1|localhost):[0-9]+(/|$) && ${LISEUR_INSECURE_HTTP:-} != true ]]; then
+    die "use HTTPS or explicitly set LISEUR_INSECURE_HTTP=true"
+fi
 server=${server%/}/v1/narrate
-[[ -n $token ]] || die "set LISEUR_SYNC_TOKEN to a Sync narrate token"
-[[ $server == https://* || $server == http://127.0.0.1:* || $server == http://localhost:* || ${LISEUR_INSECURE_HTTP:-} == true ]] || die "use HTTPS or explicitly set LISEUR_INSECURE_HTTP=true"
-[[ $server == http://* || $server == https://* ]] || die "server must be an http(s) URL: $server"
 [[ -z $language || $language =~ ^[a-z]{2,3}$ ]] || die "language must be a 2-3 letter code such as fr"
 [[ -z $job || $job =~ ^[a-f0-9]{32}$ ]] || die "job id must be 32 hex characters"
 
-auth=()
-[[ -n $token ]] && auth=(-H "Authorization: Bearer $token")
+# Keep the token out of curl's argument list and ignore user redirect settings.
+sync_curl() {
+    curl -q --globoff --header @- "$@" <<<"Authorization: Bearer $token"
+}
 
 # api METHOD PATH [curl args...]: sets $status and $body. Fails on
 # transport errors only; callers decide what each HTTP status means.
@@ -87,7 +94,7 @@ status='' body=''
 api() {
     local method=$1 path=$2 out
     shift 2
-    out=$(curl -sS --connect-timeout 10 -X "$method" "${auth[@]}" -w '\n%{http_code}' "$@" "$server$path") || return 1
+    out=$(sync_curl -sS --connect-timeout 10 -X "$method" -w '\n%{http_code}' "$@" "$server$path") || return 1
     status=${out##*$'\n'}
     body=${out%$'\n'*}
 }
@@ -105,7 +112,9 @@ api_error() {
 
 check_server() {
     api GET /capabilities || die "cannot reach $server"
-    [[ $status == 200 ]] && jq -e '.align' <<<"$body" >/dev/null || die "alignment unavailable"
+    if [[ $status != 200 ]] || ! jq -e '.align' <<<"$body" >/dev/null; then
+        die "alignment unavailable"
+    fi
     max_upload=0
 }
 
@@ -164,7 +173,7 @@ wait_for() {
         case $state in
         done) break ;;
         failed | mismatch) die "job $id $state: $(jq -r '[.error_code, .error] | map(select(.)) | join(": ")' <<<"$body")" ;;
-        paused) die "job $id is paused; resume it with: curl -X POST ${auth:+-H 'Authorization: Bearer …' }$server/jobs/$id/resume" ;;
+        paused) die "job $id is paused; send an authenticated POST to $server/jobs/$id/resume to resume" ;;
         esac
         line=$(progress_line <<<"$body")
         [[ $line == "$last" ]] || note "$line"
@@ -303,12 +312,12 @@ name=${name%.*}
 file=$(output_for "$name")
 
 if [[ -n $dry_run ]]; then
-    # shellcheck disable=SC2016 # $TOKEN is for the printed commands
-    h=${token:+ -H "Authorization: Bearer \$TOKEN"}
-    printf 'curl -fS -X POST%s' "$h"
+    # shellcheck disable=SC2016 # Leave the credential for the caller to supply.
+    h='curl -q --globoff -fS --header @- <<<"Authorization: Bearer $LISEUR_SYNC_TOKEN"'
+    printf '%s -X POST' "$h"
     for ((i = 1; i < ${#form[@]}; i += 2)); do printf ' \\\n  -F %q' "${form[i]}"; done
     printf ' \\\n  %q\n' "$server/jobs$query"
-    printf 'curl -fS%s -o %q %q\n' "$h" "$file" "$server/jobs/<id>/result?format=epub&wait=1"
+    printf '%s -o %q %q\n' "$h" "$file" "$server/jobs/<id>/result?format=epub&wait=1"
     exit
 fi
 
@@ -327,7 +336,7 @@ else
 fi
 progress=(-sS)
 [[ -t 2 ]] && progress=(--progress-bar)
-out=$(curl "${progress[@]}" --connect-timeout 10 -X POST "${auth[@]}" -w '\n%{http_code}' \
+out=$(sync_curl "${progress[@]}" --connect-timeout 10 -X POST -w '\n%{http_code}' \
     "${form[@]}" "$server/jobs$query") || die "upload failed"
 status=${out##*$'\n'}
 body=${out%$'\n'*}
