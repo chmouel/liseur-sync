@@ -1,0 +1,104 @@
+package webui
+
+templ productionCard(prefix, csrf string, b BookView) {
+	{{ path := prefix + "books/" + b.ID + "/production" }}
+	<details class="card fold" id="production" open?={ b.ProductionOpen }>
+		<summary><h2>Create a recording or translation</h2></summary>
+		@productionList(prefix, csrf, b.ID, b.Productions, b.CanAddAudio)
+		if b.Speech || b.Translate {
+			<p>OpenAI charges for previews and full books. Your results stay private until you attach a recording to the library.</p>
+		}
+		if b.Speech {
+			<details>
+				<summary>Record an audiobook</summary>
+				if b.RemoteSpeech {
+					<p>The configured Sync worker receives the EPUB and sends the text to OpenAI.</p>
+				}
+				<form class="edition-form" method="post" action={ path }>
+					@productionFields(csrf, b.SHA256, "generate")
+					<label>Language or regional accent<input name="language" placeholder="Use the book’s language"/></label>
+					<label>
+						Narrator
+						<select name="narrator">
+							<option value="">Automatic</option>
+							for _,voice:=range []string{"alloy","ash","coral","echo","sage","shimmer","ballad"} {
+								<option value={ voice }>{ voice }</option>
+							}
+						</select>
+					</label>
+					<label class="check"><input type="checkbox" name="single_voice"/>Use one voice throughout</label>
+					<label>Character voices (optional JSON)<textarea name="overrides" placeholder={ `{"Claire":"coral"}` }></textarea></label>
+					<button name="preview" value="1">Record preview</button>
+					<button class="primary" name="preview" value="0">Record full book</button>
+				</form>
+			</details>
+		}
+		if b.Translate {
+			<details>
+				<summary>Translate a private copy</summary>
+				<form class="edition-form" method="post" action={ path }>
+					@productionFields(csrf, b.SHA256, "translate")
+					<label>Target language<input name="language" required placeholder="fr"/></label>
+					<label>Quality<select name="quality"><option>literary</option><option>standard</option><option>fast</option></select></label>
+					<label>Glossary (optional JSON)<textarea name="overrides" placeholder={ `{"The Watch":"La Garde"}` }></textarea></label>
+					<label class="check"><input type="checkbox" name="output" value="multilingual"/>Keep the original in the full EPUB (full translation only)</label>
+					<button name="preview" value="1">Translate preview</button>
+					<button class="primary" name="preview" value="0">Translate full book</button>
+				</form>
+			</details>
+		}
+		if b.Align && b.Audio!=nil && b.Audio.CanMap {
+			@exportRecording(path, csrf, b.SHA256, "local", "", "local recording")
+		}
+		if b.Align && b.Audiobookshelf!=nil && b.Audiobookshelf.Linked() && b.Audiobookshelf.Item!=nil && b.Audiobookshelf.Item.Link!=nil {
+			@exportRecording(path, csrf, b.SHA256, "audiobookshelf", b.Audiobookshelf.Item.Link.Generation, "Audiobookshelf recording")
+		}
+	</details>
+}
+
+templ productionFields(csrf, source, kind string) {
+	<input type="hidden" name="csrf" value={ csrf }/>
+	<input type="hidden" name="source" value={ source }/>
+	<input type="hidden" name="kind" value={ kind }/>
+}
+
+templ exportRecording(path, csrf, source, provider, generation, label string) {
+	<form method="post" action={ path }>
+		@productionFields(csrf, source, "align")
+		<input type="hidden" name="provider" value={ provider }/>
+		<input type="hidden" name="generation" value={ generation }/>
+		<button>Build narrated EPUB from { label }</button>
+	</form>
+}
+
+templ productionList(prefix, csrf, id string, list []production, attach bool) {
+	{{ path := prefix + "books/" + id + "/production" }}
+	<div class="production-list" hx-get={ path } hx-trigger={ productionTrigger(list) } hx-swap="outerHTML">
+		for _,v:=range list {
+			<section>
+				<strong>{ v.label() }</strong>
+				<p role="status">{ v.State } · { v.Message }</p>
+				<form method="post" action={ path }>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<input type="hidden" name="job" value={ v.ID }/>
+					if v.Action=="cancel" {
+						<span>Cancelling…</span>
+					} else {
+						switch v.State {
+							case "done":
+								<a href={ path + "/" + v.ID } download>Download</a>
+								if attach && !v.Preview && v.Kind=="generate" {
+									<button name="action" value="attach">Attach to book</button>
+								}
+							case "paused","failed":
+								<button name="action" value="resume">Resume</button>
+							case "running","queued":
+								<button name="action" value="pause">Pause</button>
+						}
+						<button name="action" value="cancel">Discard job</button>
+					}
+				</form>
+			</section>
+		}
+	</div>
+}

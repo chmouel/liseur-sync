@@ -68,6 +68,11 @@ func (s *Server) StartNarrate(ctx context.Context, cache string) error {
 	if s.Narration.Backend == nil {
 		return nil
 	}
+	if e, ok := s.Narration.Backend.(*narrate.Engine); ok {
+		if err := s.startProductions(ctx, cache, e); err != nil {
+			return err
+		}
+	}
 	jobs := &narrateJobs{available: s.Narration.Alignment, ctx: ctx, dir: filepath.Join(cache, "narrate"), views: make(map[string]generationView)}
 	if err := os.MkdirAll(jobs.dir, 0700); err != nil {
 		return err

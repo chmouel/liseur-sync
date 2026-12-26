@@ -167,6 +167,14 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	v.CanRead = bookReadable(book)
 	if v.Present && book.MediaType == "application/epub+zip" {
 		v.Edition = s.languages(r, u, book)
+		if p := s.productions; p != nil {
+			v.ProductionOpen = r.URL.Query().Get("tab") == "production"
+			v.RemoteSpeech = s.Cfg.Narrate.RemoteURL != ""
+			v.Speech = p.engine.Speech || v.RemoteSpeech
+			v.Translate = p.engine.CanGenerate()
+			v.Align = p.engine.Alignment
+			v.Productions = p.list(u.ID, book.ID)
+		}
 	}
 	if link, err := s.St.UserBookWork(r.Context(), readerID(u), book.ID); err == nil {
 		readings, err := s.St.WorkReadings(r.Context(), readerID(u), []string{link.WorkID})

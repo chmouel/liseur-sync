@@ -35,6 +35,9 @@ type ChipLink struct {
 }
 
 type BookView struct {
+	Speech, Translate, Align, ProductionOpen, RemoteSpeech bool
+	Productions []production
+
 	Edition     *editionView
 	ID          string
 	Title       string
@@ -288,6 +291,9 @@ templ bookBody(prefix, csrf string, b BookView) {
 	}
 	if b.hasAudiobookSection() {
 		@bookAudiobookSection(prefix, csrf, b)
+	}
+	if b.Speech || b.Translate || len(b.Productions)>0 || (b.Align && (b.Audio!=nil || b.Audiobookshelf!=nil)) {
+		@productionCard(prefix, csrf, b)
 	}
 	if b.Edition!=nil {
 		@languagesCard(prefix, csrf, *b.Edition)

@@ -292,7 +292,7 @@ func cmdServe(args []string) error {
 	apiSrv.Spotify = uiServer.SpotifyService
 	bgCtx, bgStop := context.WithCancel(context.Background())
 	defer bgStop()
-	engine, err := narrate.Start(bgCtx, cfg, filepath.Join(cache.Root(), "narration"))
+	engine, err := narrate.Start(bgCtx, cfg, filepath.Join(cache.Root(), "narration"), nil)
 	if err != nil {
 		return fmt.Errorf("start narration engine: %w", err)
 	}

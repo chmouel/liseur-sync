@@ -67,7 +67,7 @@ type AudiobookUploadResult struct {
 func (s *Server) ReceiveAudiobook(
 	w http.ResponseWriter, r *http.Request, userID, bookID string,
 ) (AudiobookUploadResult, error) {
-	book, folder, err := s.audiobookUploadTarget(r.Context(), userID, bookID)
+	book, _, err := s.audiobookUploadTarget(r.Context(), userID, bookID)
 	if err != nil {
 		return AudiobookUploadResult{}, err
 	}
@@ -83,15 +83,42 @@ func (s *Server) ReceiveAudiobook(
 	}
 	defer spooled.cleanup()
 
+	return s.attachAudio(r.Context(), userID, bookID, book.ContentSHA256, spooled)
+}
+
+func (s *Server) AttachGenerated(ctx context.Context, user, book, source string, file *os.File) error {
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	size := info.Size()
+	if size <= 0 || size > s.Cfg.Content.MaxAudiobookUploadBytes {
+		return errors.New("invalid recording size")
+	}
+	h := sha256.New()
+	if _, err = io.Copy(h, file); err != nil {
+		return err
+	}
+	meta, err := m4b.ReadMetadataSeeker(file, size)
+	if err != nil || meta.Duration <= 0 || m4b.ValidateAudio(ctx, m4b.SeekerRangeReader(file, size), size) != nil {
+		return errors.New("invalid recording")
+	}
+	_, err = s.attachAudio(ctx, user, book, source, spooledAudiobook{file: file, size: size, sha: hex.EncodeToString(h.Sum(nil))})
+	return err
+}
+
+func (s *Server) attachAudio(ctx context.Context, userID, bookID, source string, spooled spooledAudiobook) (AudiobookUploadResult, error) {
 	s.uploading.Lock()
 	defer s.uploading.Unlock()
 
-	// Checked again under the lock: another upload may have finished
-	// while this one was spooling.
-	if err := s.refuseLinkedBook(r.Context(), book.ID); err != nil {
+	book, folder, err := s.audiobookUploadTarget(ctx, userID, bookID)
+	if err != nil {
 		return AudiobookUploadResult{}, err
 	}
-	switch _, err := s.St.CatalogAudiobookByDigest(r.Context(), userID, spooled.sha); {
+	if book.ContentSHA256 != source {
+		return AudiobookUploadResult{}, uploadErr(http.StatusConflict, "the source book changed")
+	}
+	switch _, err := s.St.CatalogAudiobookByDigest(ctx, userID, spooled.sha); {
 	case err == nil:
 		return AudiobookUploadResult{}, uploadErr(http.StatusConflict,
 			"that audiobook is already in the library")
@@ -104,7 +131,7 @@ func (s *Server) ReceiveAudiobook(
 		return AudiobookUploadResult{}, uploadErr(http.StatusInternalServerError,
 			"upload could not be read")
 	}
-	_, err = s.Ingest.IngestAudiobook(r.Context(), folder, book,
+	_, err = s.Ingest.IngestAudiobook(ctx, folder, book,
 		content.AudiobookUpload{Source: spooled.file, Size: spooled.size})
 	switch {
 	case errors.Is(err, content.ErrUploadsRefused):
@@ -126,10 +153,10 @@ func (s *Server) ReceiveAudiobook(
 	}
 
 	result := AudiobookUploadResult{BookID: book.ID, ContentSHA256: spooled.sha}
-	if ab, err := s.St.CatalogAudiobookByDigest(r.Context(), userID, spooled.sha); err == nil {
+	if ab, err := s.St.CatalogAudiobookByDigest(ctx, userID, spooled.sha); err == nil {
 		result.AudiobookID = ab.ID
 	}
-	if link, ab, err := s.St.BookAudiobookByBookID(r.Context(), userID, book.ID); err == nil &&
+	if link, ab, err := s.St.BookAudiobookByBookID(ctx, userID, book.ID); err == nil &&
 		ab.ContentSHA256 == spooled.sha {
 		result.AudiobookID = ab.ID
 		result.State = string(link.State)

@@ -11,11 +11,11 @@ import (
 func TestEngineOptInAndInvalidUpload(t *testing.T) {
 	dir := t.TempDir()
 	c := config.Default()
-	if e, err := Start(t.Context(), c, dir); e != nil || err != nil {
+	if e, err := Start(t.Context(), c, dir, nil); e != nil || err != nil {
 		t.Fatal("engine enabled by default")
 	}
 	c.Narrate.Embedded = true
-	e, err := Start(t.Context(), c, dir)
+	e, err := Start(t.Context(), c, dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

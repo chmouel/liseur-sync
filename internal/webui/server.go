@@ -37,6 +37,7 @@ func staticContent() fs.FS {
 
 // Server is the web UI handler set.
 type Server struct {
+	productions     *productions
 	Narration       narrate.Server
 	oidc            oidcState
 	jobs            *narrateJobs
@@ -405,6 +406,9 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("POST /ui/books/{id}/spotify/preview", sec(s.requireAuth(s.handleBookSpotifyPreview)))
 	mux.Handle("POST /ui/books/{id}/spotify/apply", sec(s.requireAuth(s.handleBookSpotifyApply)))
 	mux.Handle("POST /ui/books/{id}/reading-status", sec(s.requireAuth(s.handleBookReadingStatus)))
+	mux.Handle("GET /ui/books/{id}/production", sec(s.requireAuth(s.handleProduction)))
+	mux.Handle("GET /ui/books/{id}/production/{job}", sec(s.requireAuth(s.handleProduction)))
+	mux.Handle("POST /ui/books/{id}/production", sec(s.requireAuth(s.handleProduction)))
 	mux.Handle("POST /ui/books/{id}/generate", sec(s.requireAuth(s.handleGenerate)))
 	mux.Handle("GET /ui/books/{id}/generate", sec(s.requireAuth(s.handleGenerationStatus)))
 	mux.Handle("GET /ui/books/{id}/recordings", sec(s.requireAuth(s.handleRecordingBrowser)))

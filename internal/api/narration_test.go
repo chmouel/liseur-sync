@@ -32,7 +32,7 @@ func TestNarrationWorkerAccess(t *testing.T) {
 	}
 	f.srv.Cfg.Narrate.Embedded = true
 	f.srv.Cfg.Narrate.AcceptIncoming = true
-	e, err := narrate.Start(t.Context(), f.srv.Cfg, t.TempDir())
+	e, err := narrate.Start(t.Context(), f.srv.Cfg, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

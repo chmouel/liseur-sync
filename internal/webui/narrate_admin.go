@@ -2,10 +2,8 @@ package webui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -147,19 +145,8 @@ func (s *Server) saveNarrate(r *http.Request) (string, error) {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
-		req, err := http.NewRequestWithContext(ctx, "GET", effective.RemoteURL+"/v1/narrate/capabilities", nil)
-		if err != nil {
-			return "", errors.New("invalid worker URL")
-		}
-		req.Header.Set("Authorization", "Bearer "+effective.RemoteToken)
-		resp, err := narrate.WorkerClient.Do(req)
-		if err != nil {
-			return "", errors.New("cannot reach worker")
-		}
-		defer resp.Body.Close()
-		var capabilities struct{ Generate bool }
-		if resp.StatusCode != 200 || json.NewDecoder(io.LimitReader(resp.Body, 65536)).Decode(&capabilities) != nil || !capabilities.Generate {
-			return "", errors.New("worker refused connection or is missing speech support")
+		if err := narrate.WorkerFor(effective).Ready(ctx, effective); err != nil {
+			return "", errors.New("worker unavailable. Check the URL, generation-only token and speech support")
 		}
 		return "Worker ready for audiobook generation.", nil
 	}

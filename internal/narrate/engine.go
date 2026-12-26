@@ -10,6 +10,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/narrate/generate"
 	"github.com/chmouel/liseur-sync/internal/narrate/jobs"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +26,7 @@ type Engine struct {
 	slots             chan struct{}
 }
 
-func Start(ctx context.Context, c config.Config, dir string) (*Engine, error) {
+func Start(ctx context.Context, c config.Config, dir string, transport http.RoundTripper) (*Engine, error) {
 	n := c.Narrate
 	if !n.Active() {
 		return nil, nil
@@ -34,7 +35,7 @@ func Start(ctx context.Context, c config.Config, dir string) (*Engine, error) {
 	_, ff := exec.LookPath("ffmpeg")
 	_, probe := exec.LookPath("ffprobe")
 	media := ff == nil && probe == nil
-	m := jobs.NewManager(jobs.Config{Verbose: n.Verbose, DataDir: filepath.Join(dir, "jobs"), Language: &n.Language, ChunkSeconds: n.ChunkSeconds, CPULimit: n.CPULimit, Retention: n.Retention.Duration(), Provider: provider, OpenAI: generate.Client{APIKey: n.OpenAIKey, TextModel: n.TextModel, AudioModel: n.AudioModel, Instruction: n.Instruction}})
+	m := jobs.NewManager(jobs.Config{Verbose: n.Verbose, DataDir: filepath.Join(dir, "jobs"), Language: &n.Language, ChunkSeconds: n.ChunkSeconds, CPULimit: n.CPULimit, Retention: n.Retention.Duration(), Provider: provider, OpenAI: generate.Client{Transport: transport, APIKey: n.OpenAIKey, TextModel: n.TextModel, AudioModel: n.AudioModel, Instruction: n.Instruction}})
 	if err := m.Start(ctx); err != nil {
 		closeModels()
 		return nil, err
@@ -59,6 +60,7 @@ func (e *Engine) HasSpace(need int64) bool {
 }
 
 type Input struct {
+	ExpectedSHA string
 	BeforeQueue func() error
 	Managed     bool
 	ID          string
@@ -131,6 +133,9 @@ func (e *Engine) Stage(ctx context.Context, input Input) (jobs.Snapshot, error) 
 		return zero, err
 	}
 	digest := fmt.Sprintf("%x", h.Sum(nil))
+	if input.ExpectedSHA != "" && input.ExpectedSHA != digest {
+		return zero, errors.New("source EPUB changed")
+	}
 	id := input.ID
 	if tr := input.Translation; tr != nil {
 		if !e.CanGenerate() {
