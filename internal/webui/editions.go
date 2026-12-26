@@ -77,18 +77,22 @@ func (v editionView) summary() string {
 type editionLanguage struct{ Code, Name string }
 
 var editionLanguages = func() []editionLanguage {
+	first := []string{"en", "fr", "es", "de", "it", "pt-PT", "nl", "pl", "ru", "uk"}
 	var choices []editionLanguage
+	for _, code := range first {
+		choices = append(choices, editionLanguage{code, languageName(code)})
+	}
 	for _, base := range language.Supported.BaseLanguages() {
 		code := base.String()
-		if len(code) != 2 || language.Make(code).String() != code || code == "zh" || code == "pt" {
+		if len(code) != 2 || language.Make(code).String() != code || code == "zh" || code == "pt" || slices.Contains(first, code) {
 			continue
 		}
 		choices = append(choices, editionLanguage{code, languageName(code)})
 	}
-	for _, code := range []string{"pt-BR", "pt-PT", "zh-Hans", "zh-Hant"} {
+	for _, code := range []string{"pt-BR", "zh-Hans", "zh-Hant"} {
 		choices = append(choices, editionLanguage{code, languageName(code)})
 	}
-	slices.SortFunc(choices, func(a, b editionLanguage) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(choices[len(first):], func(a, b editionLanguage) int { return strings.Compare(a.Name, b.Name) })
 	return choices
 }()
 

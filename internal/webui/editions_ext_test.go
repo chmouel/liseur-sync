@@ -51,6 +51,16 @@ func TestBookLanguages(t *testing.T) {
 	if !strings.Contains(page, "Add languages") || !strings.Contains(page, "OpenAI") {
 		t.Fatal("missing translation controls")
 	}
+	first, rest, ok := strings.Cut(page, `name="language" value="af"`)
+	if !ok || !strings.Contains(rest, `name="language" value="pt-BR"`) {
+		t.Fatal("missing alphabetical language choices")
+	}
+	for _, code := range []string{"fr", "es", "de", "it", "pt-PT"} {
+		option := `name="language" value="` + code + `"`
+		if !strings.Contains(first, option) || strings.Count(page, option) != 1 {
+			t.Errorf("expected %s once before the alphabetical list", code)
+		}
+	}
 	form := url.Values{"operation": {"add"}, "quality": {"fast"}, "source": {b.ContentSHA256}, "language": {"fr", "es"}}
 	post := func(want int) {
 		t.Helper()
