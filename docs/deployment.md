@@ -65,8 +65,8 @@ document applies however the server was installed.
 
 ## Postures
 
-One static binary, one config file, one database, one disposable cover
-cache, and one or more folders that already hold books. Three supported
+One static binary, one config file, one database, one cache
+directory, and one or more folders that already hold books. Three supported
 database setups are covered by `compose.yaml`:
 
 | Posture | Command | Notes |
@@ -81,10 +81,11 @@ when `-config` is omitted, which is more convenient for
 compose/systemd units that only want to inject an environment
 variable.
 
-`[content].cache_dir` defaults to `./cache`. It holds rendered covers
-and nothing else. It is safe to delete while the server is running; the
-cost is a re-render on the next cover request. Do not put books there.
-Books are read from the folders you register.
+`[content].cache_dir` defaults to `./cache`. Keep it outside watched
+folders. Alongside rendered covers, it stores private multilingual
+EPUBs and their translation queues in `translations/`. Deleting that
+directory loses the translations. The original books stay in their
+registered folders.
 
 ## TLS
 
@@ -1360,10 +1361,10 @@ collection. They are not owned by this server, and restoring the server
 database without restoring the same mounted folders leaves books
 `missing` until the paths return.
 
-The cache directory may be skipped. Every file in it is a rendered cover
-that can be produced again from a book. If you do copy it, it does not
-need to be consistent with the database; stale entries are just cache
-misses by another name.
+If you use Narrate for translations, back up `cache_dir/translations/`
+with the database. Keep each private EPUB and its job record together.
+Sync resumes active jobs on startup, so let paid queues finish before
+taking a backup you intend to restore. You can skip rendered covers.
 
 ## Upgrades
 

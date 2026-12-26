@@ -1,0 +1,241 @@
+package webui
+
+templ editionLink(v editionView, oob bool) {
+	<div
+		class="edition-link"
+		id="edition-link"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		if v.Revision!="" || v.active() || v.paused() {
+			<a href="#languages">
+				<strong>Languages</strong>
+				if v.Revision!="" {
+					{ " · "+v.summary() }
+				}
+				if v.active() {
+					{ " · "+v.status() }
+					if v.progress()!="" {
+						{ " "+v.progress()+"%" }
+					}
+				} else if v.paused() {
+					{ " · Translation "+v.State }
+				}
+			</a>
+		}
+	</div>
+}
+
+templ editionDownload(prefix string, v editionView, oob bool) {
+	<a
+		id="edition-download"
+		href={ prefix + "books/" + v.ID + "/languages/download" }
+		hidden?={ v.Revision=="" }
+		if oob {
+			hx-swap-oob="true"
+		}
+	>Download multilingual EPUB</a>
+}
+
+templ editionFields(csrf, action string, v editionView) {
+	<input type="hidden" name="csrf" value={ csrf }/>
+	<input type="hidden" name="version" value={ v.Version }/>
+	<input type="hidden" name="source" value={ v.Source }/>
+	<input type="hidden" name="operation" value={ action }/>
+}
+
+templ editionProgress(prefix string, v editionView) {
+	<div class="narrate-progress" id="edition-progress" role="status" hx-get={ prefix + "books/" + v.ID + "/languages?version=" + v.Version } hx-trigger="every 3s" hx-swap="outerHTML">
+		<span>
+			{ v.status() }
+			if v.Quality!="" {
+				{ " · "+qualityName(v.Quality) }
+			}
+		</span>
+		if v.progress()!="" {
+			<strong>{ v.progress() }%</strong>
+		}
+		<progress
+			aria-label="Translation progress"
+			max="100"
+			if v.progress()!="" {
+				value={ v.progress() }
+			}
+		></progress>
+	</div>
+}
+
+templ editionPicker(path, csrf string, v editionView) {
+	<details class="edition-picker">
+		<summary class="btn">
+			if v.paused() {
+				{ "Retry "+languageName(v.Target) }
+			} else {
+				Add languages
+			}
+		</summary>
+		<form method="post" action={ path } class="edition-form">
+			if v.paused() {
+				@editionFields(csrf, "retry", v)
+				<input type="hidden" name="language" value={ v.Target }/>
+				<h2 id="edition-heading">{ "Retry "+languageName(v.Target)+" translation" }</h2>
+			} else {
+				@editionFields(csrf, "add", v)
+				<h2 id="edition-heading">Add languages to your edition</h2>
+				<label class="edition-search" hidden>
+					Find a language
+					<input type="search" autocomplete="off" placeholder="Search languages"/>
+				</label>
+				<fieldset class="edition-options">
+					<legend>Choose languages</legend>
+					<div>
+						for _, l := range v.choices() {
+							<label class="check"><input type="checkbox" name="language" value={ l.Code }/>{ l.Name }</label>
+						}
+					</div>
+				</fieldset>
+				<output class="edition-selected"></output>
+			}
+			<fieldset class="edition-quality">
+				<legend>Translation quality</legend>
+				for _, q := range []string{"fast","standard","literary"} {
+					<label class="check">
+						<input type="radio" name="quality" value={ q } checked?={ q==v.defaultQuality() } required/>
+						<span>
+							{ qualityName(q) }
+							<small class="muted">
+								switch q {
+									case "fast":
+										A single pass with the lowest usage
+									case "standard":
+										Checks names and terms for consistency
+									case "literary":
+										Reviews tone and phrasing with higher usage
+								}
+							</small>
+						</span>
+					</label>
+				}
+			</fieldset>
+			<div class="edition-consent">
+				Narrate will send the full book text to OpenAI. Each language adds a separate translation charge.
+				<label class="check"><input type="checkbox" name="consent" value="yes" required/>I agree to send the text and bill the server’s OpenAI account.</label>
+			</div>
+			<div class="edition-actions">
+				<button type="button" class="edition-close" hidden>Cancel</button>
+				<button type="submit" class="primary">
+					if v.active() {
+						Queue language
+					} else {
+						Start translation
+					}
+				</button>
+			</div>
+		</form>
+	</details>
+}
+
+templ languagesCard(prefix, csrf string, v editionView) {
+	{{ path := prefix + "books/" + v.ID + "/languages" }}
+	<details class="card fold book-languages" id="languages" open?={ v.Open }>
+		<summary><h2>Languages</h2><span class="fold-count muted">{ v.summary() }</span></summary>
+		<div class="edition-line">
+			<div class="chips">
+				if len(v.Languages)==0 {
+					<span class="chip">Original</span>
+				}
+				for i, code := range v.Languages {
+					<span class="chip">
+						{ languageName(code) }
+						if i==0 {
+							<small class="muted">Original</small>
+						}
+					</span>
+				}
+			</div>
+			<div class="edition-actions">
+				if v.Revision!="" {
+					<a class="btn primary" href={ path + "/download" }>Download multilingual EPUB</a>
+				}
+				if v.Admin && v.Available && v.State!="cancelling" && v.State!="submitting" {
+					@editionPicker(path, csrf, v)
+				}
+			</div>
+		</div>
+		<p class="muted">Translations are private to your account. The web reader opens the original.</p>
+		if v.Admin&&!v.Available {
+			<p class="muted">Narrate is unavailable.</p>
+		}
+		if v.active() {
+			<div class="edition-job">
+				@editionProgress(prefix, v)
+				<div class="edition-line">
+					<p class="muted">You can keep reading while Narrate translates the book.</p>
+					if v.Admin && v.Job!="" && v.State!="cancelling" {
+						<details class="edition-cancel">
+							<summary class="btn">Cancel translation</summary>
+							<form method="post" action={ path }>
+								@editionFields(csrf, "cancel", v)
+								<input type="hidden" name="job" value={ v.Job }/>
+								<p>Discard the { languageName(v.Target) } translation in progress? Completed languages stay available. Charges may already apply.</p>
+								if len(v.Queue)>0 {
+									<p>The remaining queue will pause.</p>
+								}
+								<button type="submit" class="danger">Confirm cancellation</button>
+							</form>
+						</details>
+					}
+				</div>
+			</div>
+		} else if v.paused() {
+			<div class="edition-job" role="status">
+				<p>
+					{ languageName(v.Target) } translation { v.State }. Your saved book is unchanged.
+					if len(v.Queue)>0 {
+						The queue is paused.
+					}
+				</p>
+				if v.Admin {
+					<div class="edition-actions">
+						if len(v.Queue)>0 && v.Available {
+							<form method="post" action={ path }>
+								@editionFields(csrf, "skip", v)
+								<button type="submit">{ "Skip to "+languageName(v.Queue[0].Language) }</button>
+							</form>
+						}
+						<form method="post" action={ path }>
+							@editionFields(csrf, "clear", v)
+							<button type="submit">
+								if len(v.Queue)>0 {
+									Clear queue
+								} else {
+									Dismiss
+								}
+							</button>
+						</form>
+					</div>
+				}
+			</div>
+		} else if v.State=="done"&&v.Open {
+			<p role="status">{ languageName(v.Target) } added to your multilingual EPUB.</p>
+		}
+		if len(v.Queue)>0 {
+			<div class="edition-job">
+				<h3>Queued next</h3>
+				for _, q := range v.Queue {
+					<div class="edition-line">
+						<span>{ languageName(q.Language)+" · "+qualityName(q.Quality) }</span>
+						if v.Admin && v.State!="submitting" {
+							<form method="post" action={ path }>
+								@editionFields(csrf, "remove", v)
+								<input type="hidden" name="language" value={ q.Language }/>
+								<button class="linkish" type="submit" aria-label={ "Remove " + languageName(q.Language) }>Remove</button>
+							</form>
+						}
+					</div>
+				}
+			</div>
+		}
+	</details>
+}

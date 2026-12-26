@@ -1,0 +1,111 @@
+//go:build unix
+
+package webui_test
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/chmouel/liseur-sync/internal/config"
+)
+
+func TestBookLanguages(t *testing.T) {
+	f := newBooksFixture(t)
+	ctx := t.Context()
+	id := f.addBook(t, "sample", browserTestEPUB(t))
+	b, err := f.st.CatalogBookByID(ctx, "u1", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requests atomic.Int32
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/healthz":
+			fmt.Fprint(w, `{"service":"liseur-narrate","api_version":1,"status":"ok","instance_id":"one","transfers":["upload"],"multilingual":true}`)
+		case "/pair":
+			fmt.Fprint(w, `{"token":"test"}`)
+		case "/jobs/translate":
+			requests.Add(1)
+			if r.URL.Query().Get("language") != "fr" || r.URL.Query().Get("quality") != "fast" {
+				t.Error("wrong language or quality")
+			}
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.WriteHeader(202)
+			fmt.Fprint(w, `{"id":"0123456789abcdef0123456789abcdef"}`)
+		default:
+			fmt.Fprint(w, `{"state":"running","progress_percent":35}`)
+		}
+	}))
+	defer peer.Close()
+	f.api.StartTranslations(ctx, t.TempDir())
+	f.api.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL}
+	base := "/ui/books/" + id
+	path := base + "/languages"
+	if err := f.st.SetUserAdmin(ctx, "u1", true); err != nil {
+		t.Fatal(err)
+	}
+	_, page := f.get(t, base, f.cookie)
+	if !strings.Contains(page, "Add languages") || !strings.Contains(page, "OpenAI") {
+		t.Fatal("missing translation controls")
+	}
+	form := url.Values{"operation": {"add"}, "quality": {"fast"}, "source": {b.ContentSHA256}, "language": {"fr", "es"}}
+	post := func(want int) {
+		t.Helper()
+		if got := f.postForm(t, path, f.cookie, form).StatusCode; got != want {
+			t.Fatalf("got %d, want %d", got, want)
+		}
+	}
+	post(403)
+	form.Set("csrf", csrfFrom(t, page))
+	post(400)
+	form.Set("consent", "yes")
+	form.Set("operation", "start")
+	post(400)
+	form.Set("operation", "add")
+	if requests.Load() != 0 {
+		t.Fatal("book submitted without consent")
+	}
+	post(303)
+	if requests.Load() != 1 {
+		t.Fatal("expected only the first paid job")
+	}
+	_, page = f.get(t, base, f.cookie)
+	if !strings.Contains(page, "Queued French") || !strings.Contains(page, "Spanish · Fast") || !strings.Contains(page, "Cancel translation") {
+		t.Fatal("missing queue or progress")
+	}
+	e, _, err := f.api.BookEdition(ctx, "u1", id, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, progress := f.get(t, path+"?version="+e.Version, f.cookie)
+	if !strings.Contains(progress, `hx-trigger="every 3s"`) || !strings.Contains(progress, "hx-swap-oob") || strings.Contains(progress, "<form") {
+		t.Fatal("progress refresh would replace form")
+	}
+	cancel := url.Values{"operation": {"cancel"}, "csrf": form["csrf"], "job": {"obsolete"}}
+	if resp := f.postForm(t, path, f.cookie, cancel); resp.StatusCode != http.StatusSeeOther || !strings.Contains(resp.Header.Get("Location"), "problem=") {
+		t.Fatalf("stale cancellation should return to the book with a notice, got %d", resp.StatusCode)
+	}
+	bob := f.readerCookie(t)
+	_, page = f.get(t, base, bob)
+	if strings.Contains(page, `id="languages"`) {
+		t.Fatal("another user sees the queue")
+	}
+	if resp := f.postForm(t, path, bob, form); resp.StatusCode != 403 {
+		t.Fatalf("non-admin mutation: %d", resp.StatusCode)
+	}
+	if err := f.st.UnassignUserFolder(ctx, "u1", f.folder); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{path, path + "/download"} {
+		if resp, _ := f.get(t, p, f.cookie); resp.StatusCode != 404 {
+			t.Fatalf("%s without access: %d", p, resp.StatusCode)
+		}
+	}
+	post(404)
+}

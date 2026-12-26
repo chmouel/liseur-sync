@@ -67,13 +67,72 @@
     });
   }
 
+  // The picker remains an inline form without dialog support. Keep the
+  // same controls for both presentations so only one consent can be sent.
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('#edition-link a')) document.getElementById('languages').open = true;
+    const trigger = e.target.closest('.edition-picker > summary');
+    if (!trigger || !dialogSupported) return;
+    e.preventDefault();
+    const picker = trigger.parentNode;
+    const form = picker.querySelector('form');
+    const dialog = document.createElement('dialog');
+    dialog.className = 'folder-dialog edition-dialog';
+    dialog.setAttribute('aria-labelledby', 'edition-heading');
+    document.body.append(dialog);
+    dialog.append(form);
+    const close = form.querySelector('.edition-close');
+    const submit = form.querySelector('button[type="submit"]');
+    const original = submit.textContent;
+    const search = form.querySelector('input[type="search"]');
+    const consent = form.elements.consent;
+    const output = form.querySelector('output');
+    function update() {
+      const chosen = Array.from(form.querySelectorAll('input[name="language"]:checked'));
+      if (output) output.textContent = chosen.map(input => input.parentNode.textContent.trim()).join(', ');
+      submit.disabled = !consent.checked || (search && !chosen.length);
+      submit.textContent = chosen.length > 1 ? 'Queue ' + chosen.length + ' languages' : original;
+    }
+    function filter() {
+      const query = search.value.trim().toLowerCase();
+      form.querySelectorAll('.edition-options label').forEach(label => {
+        label.hidden = !label.textContent.toLowerCase().includes(query);
+      });
+    }
+    if (search) {
+      search.parentNode.hidden = false;
+      search.oninput = filter;
+      search.onkeydown = event => { if (event.key === 'Enter') event.preventDefault(); };
+      filter();
+    }
+    form.onchange = event => {
+      if (event.target !== consent && event.target !== search) consent.checked = false;
+      update();
+    };
+    close.hidden = false;
+    close.onclick = () => dialog.close();
+    dialog.onclose = () => {
+      form.reset();
+      submit.textContent = original;
+      picker.append(form);
+      dialog.remove();
+    };
+    update();
+    dialog.showModal();
+  });
+  document.addEventListener('htmx:beforeSwap', function (e) {
+    if (e.detail.target?.id === 'languages' && document.querySelector('.edition-dialog[open]')) {
+      e.preventDefault();
+    }
+  });
+
   // "/" puts the cursor in the search box.
   document.addEventListener('keydown', function (e) {
     const active = document.activeElement;
     const tag = active && active.tagName;
     if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' &&
       !(active && active.isContentEditable)) {
-      const input = document.querySelector('form input[type="search"]');
+      const input = document.querySelector('form input[type="search"]:not(.edition-search input)');
       if (input) {
         e.preventDefault();
         input.focus();
