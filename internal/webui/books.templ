@@ -292,7 +292,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 	if b.hasAudiobookSection() {
 		@bookAudiobookSection(prefix, csrf, b)
 	}
-	if b.Speech || b.Translate || len(b.Productions)>0 || (b.Align && (b.Audio!=nil || b.Audiobookshelf!=nil)) {
+	if b.Speech || b.Translate || len(b.Productions)>0 || b.canAlignLocal() || b.canAlignShelf() {
 		@productionCard(prefix, csrf, b)
 	}
 	if b.Edition!=nil {

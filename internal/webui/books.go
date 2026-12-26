@@ -416,6 +416,14 @@ func (b BookView) hasAudiobookSection() bool {
 	return b.Audiobookshelf != nil || b.Audio != nil || b.CanAddAudio || b.Spotify != nil
 }
 
+func (b BookView) canAlignLocal() bool {
+	return b.Align && b.Audio != nil && b.Audio.CanMap
+}
+
+func (b BookView) canAlignShelf() bool {
+	return b.Align && b.Audiobookshelf.Linked()
+}
+
 // selectAudiobookTab picks the active tab in the Audiobook section:
 // explicit query override first, then the first linked provider, then
 // the first available provider.

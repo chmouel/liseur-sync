@@ -302,6 +302,33 @@ func TestTranscriptActions(t *testing.T) {
 	}
 }
 
+func TestBookProductionActions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		book BookView
+		want string
+	}{
+		{"unlinked shelf", BookView{Align: true, Audiobookshelf: &BookAudiobookshelfView{}}, ""},
+		{"unmappable audio", BookView{Align: true, Audio: &BookAudioView{}}, ""},
+		{"local audio", BookView{Align: true, Audio: &BookAudioView{CanMap: true}}, "Build narrated EPUB from local recording"},
+		{"linked shelf", BookView{Align: true, Audiobookshelf: &BookAudiobookshelfView{
+			Item: &audiobookshelf.ItemView{Link: &store.AudiobookLink{Generation: "g1"}},
+		}}, "Build narrated EPUB from Audiobookshelf recording"},
+		{"saved result", BookView{Productions: []production{{State: "done"}}}, "Download"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			if err := bookBody("/ui/", "csrf", tc.book).Render(t.Context(), &out); err != nil {
+				t.Fatal(err)
+			}
+			_, panel, visible := strings.Cut(out.String(), `id="production"`)
+			if visible != (tc.want != "") || !strings.Contains(panel, tc.want) {
+				t.Fatalf("production panel visible=%t, wanted action %q", visible, tc.want)
+			}
+		})
+	}
+}
+
 func TestRecordingMenuRegenerateTranscript(t *testing.T) {
 	renderABS := func(transcribed, missing bool, state store.AudiobookLinkState, job generationView) string {
 		t.Helper()

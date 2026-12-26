@@ -47,10 +47,10 @@ templ productionCard(prefix, csrf string, b BookView) {
 				</form>
 			</details>
 		}
-		if b.Align && b.Audio!=nil && b.Audio.CanMap {
+		if b.canAlignLocal() {
 			@exportRecording(path, csrf, b.SHA256, "local", "", "local recording")
 		}
-		if b.Align && b.Audiobookshelf!=nil && b.Audiobookshelf.Linked() && b.Audiobookshelf.Item!=nil && b.Audiobookshelf.Item.Link!=nil {
+		if b.canAlignShelf() {
 			@exportRecording(path, csrf, b.SHA256, "audiobookshelf", b.Audiobookshelf.Item.Link.Generation, "Audiobookshelf recording")
 		}
 	</details>
