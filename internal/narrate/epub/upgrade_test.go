@@ -33,7 +33,7 @@ func TestUpgradeMultilingualEPUB2(t *testing.T) {
 	<item id="toc" href="nav/toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>
 	<spine toc="toc"><itemref idref="liseur-nav"/></spine></package>`)
 	add("Book/cover.jpg", "cover")
-	add("Book/ch.xhtml", `<!DOCTYPE   html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Morning</title></head><body><p id="one">Hello</p></body></html>`)
+	add("Book/ch.xhtml", `<!DOCTYPE   html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd"><html xmlns="http://www.w3.org/1999/xhtml"><head><title>Morning</title></head><body id=""><p id="one">Hello</p><p id="one">Again</p></body></html>`)
 	add("Book/nav/toc.ncx", `<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><head><meta name="dtb:uid" content=""/></head>
 	<navMap><navPoint><navLabel><text>One</text></navLabel><content src="../ch.xhtml"/>
 	<navPoint><navLabel><text>Sun &amp; sky</text></navLabel><content src="../ch.xhtml#one"/></navPoint></navPoint></navMap></ncx>`)
@@ -90,10 +90,13 @@ func TestUpgradeMultilingualEPUB2(t *testing.T) {
 	}
 	check(input, "Book/content.opf", `version="2.0"`)
 	check(src, "Book/content.opf", `version="3.0"`, `id="book">original`, `property="dcterms:modified"`, `properties="cover-image"`, `id="liseur-nav-2" properties="nav" href="nav/liseur-nav.xhtml"`)
-	check(src, "Book/ch.xhtml", `<!DOCTYPE html>`, `id="one">Hello`)
+	check(src, "Book/ch.xhtml", `<!DOCTYPE html>`, `id="one">Hello`, `id="liseur-p2">Again`)
+	check(src, mapping, `href="Book/ch.xhtml#liseur-p2"`)
 	check(src, "Book/nav/toc.ncx", `content="original"`)
 	check(src, "Book/nav/liseur-nav.xhtml", `xml:lang="en"`, `epub:type="toc"`, `href="../ch.xhtml#one">Sun &amp; sky`)
 	for _, lang := range []string{"fr", "es"} {
+		check(src, "Book/liseur-"+lang+"-ch.xhtml", `id="liseur-p2">`+lang+` Again`)
+		check(src, mapping, `href="Book/liseur-`+lang+`-ch.xhtml#liseur-p2"`)
 		check(src, "Book/liseur-"+lang+"-content.opf", `version="3.0"`, `id="book">urn:uuid:`, `href="nav/liseur-`+lang+`-liseur-nav.xhtml"`)
 		check(src, "Book/nav/liseur-"+lang+"-liseur-nav.xhtml", `</a><ol><li><a href="../liseur-`+lang+`-ch.xhtml#one">`+lang+` Sun &amp; sky`)
 	}

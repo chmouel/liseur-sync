@@ -71,37 +71,81 @@ func (b *Translation) multilingual(a *Archive, target string) error {
 	return nil
 }
 
+func renditionID(name xml.Name) bool {
+	return name.Local == "id" && (name.Space == "" || name.Space == "http://www.w3.org/XML/1998/namespace")
+}
+
+// Keep the first target of each fragment link. Remove unusable IDs before
+// adding block anchors so both renditions get the same collision-free IDs.
+func cleanRenditionIDs(raw []byte, used map[string]bool) ([]byte, error) {
+	scan := xml.NewDecoder(bytes.NewReader(raw))
+	scan.Entity = xml.HTMLEntity
+	var out bytes.Buffer
+	prev := 0
+	for {
+		start := int(scan.InputOffset())
+		tok, err := scan.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		el, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		var attrs [][]int
+		for i, attr := range el.Attr {
+			if !renditionID(attr.Name) {
+				continue
+			}
+			if strings.TrimSpace(attr.Value) != "" && !used[attr.Value] {
+				used[attr.Value] = true
+				continue
+			}
+			if attrs == nil {
+				tag := raw[start:scan.InputOffset()]
+				attrs = attribute.FindAllSubmatchIndex(tag, -1)
+				if len(attrs) != len(el.Attr) {
+					return nil, errors.New("invalid XHTML attributes")
+				}
+				// encoding/xml also accepts adjacent attributes. Reject gaps
+				// rather than cutting an apparent ID out of a quoted value.
+				pos := bytes.IndexAny(tag, " \t\n\r")
+				for _, match := range attrs {
+					if pos < 0 || len(bytes.TrimSpace(tag[pos:match[0]])) != 0 {
+						return nil, errors.New("invalid XHTML attributes")
+					}
+					pos = match[1]
+				}
+			}
+			out.Write(raw[prev : start+attrs[i][0]])
+			prev = start + attrs[i][1]
+		}
+	}
+	if prev == 0 {
+		return raw, nil
+	}
+	out.Write(raw[prev:])
+	return out.Bytes(), nil
+}
+
 // Add identical block IDs to both copies without reserializing mixed XHTML.
 // Rewrite only links to translated documents, including OPF and NCX links.
 func (a *Archive) renditionDoc(raw []byte, name, lang string, linear bool, docs map[string][]byte) ([]byte, []string, error) {
+	used := map[string]bool{}
+	if linear {
+		var err error
+		raw, err = cleanRenditionIDs(raw, used)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	var out bytes.Buffer
 	var ids []string
 	dec := xml.NewDecoder(bytes.NewReader(raw))
 	dec.Entity = xml.HTMLEntity
-	used := map[string]bool{}
-	if linear {
-		scan := xml.NewDecoder(bytes.NewReader(raw))
-		scan.Entity = xml.HTMLEntity
-		for {
-			tok, err := scan.Token()
-			if err == io.EOF {
-				break
-			}
-			if err != nil {
-				return nil, nil, err
-			}
-			if el, ok := tok.(xml.StartElement); ok {
-				for _, attr := range el.Attr {
-					if attr.Name.Local == "id" {
-						if attr.Value == "" || used[attr.Value] {
-							return nil, nil, errors.New("empty or duplicate XHTML id")
-						}
-						used[attr.Value] = true
-					}
-				}
-			}
-		}
-	}
 	prefix := "liseur-p"
 	prev := 0
 	for {
@@ -144,7 +188,7 @@ func (a *Archive) renditionDoc(raw []byte, name, lang string, linear bool, docs 
 		}
 		id := ""
 		for _, attr := range el.Attr {
-			if attr.Name.Local == "id" {
+			if renditionID(attr.Name) {
 				id = attr.Value
 			}
 		}
