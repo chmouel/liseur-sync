@@ -709,7 +709,7 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request, a st
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	if err := s.reauth(r, u); err != nil {
+	if err := s.reauth(r, a, u); err != nil {
 		logAdminAction(r, u, "create-invite", "", err)
 		if errors.Is(err, errRateLimited) {
 			w.Header().Set("Retry-After", "60")

@@ -11,9 +11,20 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
+func (s *Server) oidcEnabled() bool {
+	if s.WebUI != nil {
+		return s.WebUI.OIDCEnabled()
+	}
+	return s.Cfg.OIDC.Enabled()
+}
+
 // HandleLogin implements POST /v1/login. Returns a short-lived auth
 // credential usable only for token management (design §8.1).
 func (s *Server) HandleLogin(w http.ResponseWriter, r *http.Request) {
+	if s.oidcEnabled() {
+		writeError(w, http.StatusForbidden, "OpenID Connect is enabled. Sign in on the web to create a device token.")
+		return
+	}
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -43,6 +54,9 @@ func (s *Server) HandleLogin(w http.ResponseWriter, r *http.Request) {
 // loginAuth authenticates the token-management endpoints with the
 // short-lived login credential (not a device token).
 func (s *Server) loginAuth(r *http.Request) (string, bool) {
+	if s.oidcEnabled() {
+		return "", false
+	}
 	h := r.Header.Get("Authorization")
 	secret, ok := cutBearer(h)
 	if !ok {

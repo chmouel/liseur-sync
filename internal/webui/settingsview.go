@@ -28,6 +28,7 @@ const (
 	settingsAdminAudiobookshelf = "audiobookshelf"
 	settingsAdminNarrate        = "narrate"
 	settingsAdminSpotify        = "spotify"
+	settingsAdminOIDC           = "oidc"
 	settingsAdminAssistants     = "assistants"
 
 	// The Devices page is three pages, so each kind of credential has
@@ -140,6 +141,7 @@ type settingsAdminView struct {
 	AudiobookshelfPanel audiobookshelfAdminView
 	Narrate             narrateAdminView
 	Spotify             spotifyAdminView
+	OIDC                oidcAdminView
 	Assistants          adminAssistantsView
 }
 
@@ -255,6 +257,14 @@ func settingsAdminHref(prefix, view string) string {
 func settingsAdminUserHref(prefix, userID string) string {
 	return settingsAdminHref(prefix, settingsAdminUser) +
 		"&user=" + url.QueryEscape(userID)
+}
+
+func settingsOIDCReauthHref(prefix string, a settingsAdminView) string {
+	href := prefix + "oidc/login?reauth=1&view=" + url.QueryEscape(a.View)
+	if a.View == settingsAdminUser && a.HasUser && a.User.User.ID != "" {
+		href += "&user=" + url.QueryEscape(a.User.User.ID)
+	}
+	return href
 }
 
 func settingsBack(section, view, userID string) string {
@@ -401,7 +411,7 @@ func settingsSelection(r *http.Request) (section, view, userID string) {
 		view = r.URL.Query().Get("view")
 		switch view {
 		case settingsAdminUsers, settingsAdminFolders, settingsAdminMirror,
-			settingsAdminAudiobookshelf, settingsAdminNarrate, settingsAdminSpotify, settingsAdminAssistants:
+			settingsAdminAudiobookshelf, settingsAdminNarrate, settingsAdminSpotify, settingsAdminOIDC, settingsAdminAssistants:
 		case settingsAdminUser:
 			userID = r.URL.Query().Get("user")
 			if userID == "" {
@@ -596,7 +606,9 @@ func (s *Server) settingsAdmin(
 		}
 		view := adminUserView{
 			User: target, Self: target.ID == u.ID,
-			Base: s.serverBaseURL(r),
+			Subject:      s.oidcConfig().Subjects[target.ID],
+			NoConfigPath: s.ConfigPath == "",
+			Base:         s.serverBaseURL(r),
 		}
 		ownTokens, browsers := splitReaderTokens(
 			listOrNil(s.St.ListTokens(r.Context(), target.ID)),
@@ -651,6 +663,8 @@ func (s *Server) settingsAdmin(
 		v.AudiobookshelfPanel = s.audiobookshelfView(users)
 	case settingsAdminNarrate:
 		v.Narrate = s.narrateView(r)
+	case settingsAdminOIDC:
+		v.OIDC = s.oidcAdminView(r)
 	case settingsAdminSpotify:
 		v.Spotify = s.spotifyAdminView(r)
 	case settingsAdminAssistants:

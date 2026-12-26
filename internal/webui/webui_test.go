@@ -918,6 +918,7 @@ func TestSecureTransportOnAllUIRoutes(t *testing.T) {
 		"/ui/library", "/ui/books/x", "/ui/books/x/download", "/ui/books/x/read",
 		"/ui/export/library.csv", "/ui/export/goodreads.csv",
 		"/ui/search", "/ui/audiobookshelf", "/ui/oauth/authorize",
+		"/ui/oidc/login", "/ui/oidc/callback",
 	} {
 		if code, _ := page(t, ts, nil, p); code != http.StatusForbidden {
 			t.Errorf("GET %s over plain HTTP: want 403, got %d", p, code)
@@ -943,6 +944,7 @@ func TestSecureTransportOnAllUIRoutes(t *testing.T) {
 		"/ui/oauth/authorize", "/ui/oauth/grants/g1/revoke",
 		"/ui/admin/oauth/chatgpt", "/ui/admin/oauth/clients",
 		"/ui/admin/oauth/clients/delete", "/ui/admin/oauth/grants/g1/revoke",
+		"/ui/admin/oidc", "/ui/admin/users/u1/oidc",
 	} {
 		if code, _ := postForm(t, ts, nil, p, url.Values{}); code != http.StatusForbidden {
 			t.Errorf("POST %s over plain HTTP: want 403, got %d", p, code)

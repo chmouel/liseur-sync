@@ -521,7 +521,7 @@ paths:
                   auth_token: { type: string, description: "Short-lived (1 h) token-management credential" }
                   expires_in: { type: integer, description: seconds }
         "401": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error", description: "HTTPS required" }
+        "403": { $ref: "#/components/responses/Error", description: "HTTPS required or password login disabled by OpenID Connect" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
   /v1/register:
@@ -554,7 +554,7 @@ paths:
                 properties:
                   user_id: { type: string }
         "400": { $ref: "#/components/responses/Error" }
-        "403": { $ref: "#/components/responses/Error", description: "Invalid or expired invite" }
+        "403": { $ref: "#/components/responses/Error", description: "Invalid or expired invite, HTTPS required, or registration disabled by OpenID Connect" }
         "409": { $ref: "#/components/responses/Error", description: "Username taken" }
         "429": { $ref: "#/components/responses/RateLimited", description: "Per-IP limit or shared password capacity reached. The invite has not been consumed." }
 

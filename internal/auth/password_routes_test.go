@@ -3,6 +3,7 @@ package auth_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +11,8 @@ import (
 	"github.com/chmouel/liseur-sync/internal/api"
 	"github.com/chmouel/liseur-sync/internal/auth"
 	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/chmouel/liseur-sync/internal/store/sqlite"
 	"github.com/chmouel/liseur-sync/internal/webui"
 )
 
@@ -70,5 +73,74 @@ func TestAnonymousPasswordRoutesShareAdmissionLimit(t *testing.T) {
 	handler.ServeHTTP(w, httptest.NewRequest("GET", "/v1/folders", nil))
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("password saturation changed bearer gate: %d", w.Code)
+	}
+}
+
+func TestOIDCDisablesPasswordAPI(t *testing.T) {
+	st, err := sqlite.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	hash, err := auth.HashPassword("long-enough-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CreateUser(t.Context(), store.User{
+		ID: "u1", Name: "alice", Argon2Hash: hash, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	svc := auth.NewService(st)
+	loginSecret, err := svc.Login(t.Context(), "alice", "long-enough-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.InsecureHTTP = true
+	ui := &webui.Server{Cfg: cfg}
+	s := &api.Server{
+		Cfg: cfg, St: st, Auth: svc,
+		LoginLimiter: auth.NewRateLimiter(10, time.Minute),
+		WebUI:        ui,
+	}
+	h := s.Handler()
+
+	// Pre-existing auth_token works while OIDC is disabled.
+	req := httptest.NewRequest("GET", "/v1/tokens", nil)
+	req.Header.Set("Authorization", "Bearer "+loginSecret)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /v1/tokens before OIDC: want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	ui.Cfg.OIDC.Issuer = "https://id.example"
+	s.Cfg.OIDC.Issuer = "https://id.example"
+	for _, path := range []string{"/v1/register", "/v1/login"} {
+		req := httptest.NewRequest("POST", path, strings.NewReader(`{"username":"alice","password":"long-enough-password","invite":"unused"}`))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != 403 || !strings.Contains(w.Body.String(), "OpenID Connect") || w.Header().Get("Location") != "" {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	for _, tc := range []struct {
+		method, path, body string
+	}{
+		{"GET", "/v1/tokens", ""},
+		{"POST", "/v1/tokens", `{"name":"ereader","scope":"sync"}`},
+	} {
+		req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Authorization", "Bearer "+loginSecret)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized || w.Header().Get("Location") != "" {
+			t.Fatalf("%s %s with pre-existing auth_token under OIDC: want 401, got %d (%s)", tc.method, tc.path, w.Code, w.Body.String())
+		}
 	}
 }

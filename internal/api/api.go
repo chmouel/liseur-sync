@@ -89,6 +89,7 @@ type Server struct {
 	}
 	// WebUI is the minimal admin UI (nil disables it).
 	WebUI interface {
+		OIDCEnabled() bool
 		Mount(mux *http.ServeMux, secure func(http.Handler) http.Handler)
 	}
 	// Live fans committed changes out to connected clients (ADR-0034).

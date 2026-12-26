@@ -162,7 +162,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	slog.Info("admin action", "action", "setup.first_admin",
 		"target_user", u.ID, "target_name", u.Name)
-	if err := s.startSession(w, r, u); err != nil {
+	if err := s.startSession(w, r, u, ""); err != nil {
 		// The account is real; only the convenience of being signed in
 		// straight away was lost. The folder is not attempted: it would
 		// be a disk read on behalf of a request that is, once again,
@@ -249,7 +249,7 @@ func isUserError(err error) bool {
 // is never shown a form that no password can satisfy.
 func (s *Server) unauthenticatedLanding(w http.ResponseWriter, r *http.Request) {
 	prefix := relPrefix(r.URL.Path)
-	if s.instanceEmpty(r) {
+	if !s.OIDCEnabled() && s.instanceEmpty(r) {
 		redirectRel(w, prefix+"setup", http.StatusSeeOther)
 		return
 	}

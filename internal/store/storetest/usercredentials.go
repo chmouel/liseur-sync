@@ -63,6 +63,20 @@ func testUserCredentialOperations(t *testing.T, open OpenFunc) {
 		t.Fatalf("unknown user: want ErrNotFound, got %v", err)
 	}
 
+	mkSession("login-before-switch", "login")
+	if err := s.RevokeUserSessions(ctx, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, sha := range []string{kept.SHA256, "sha-login-before-switch"} {
+		if a, err := s.AuthSessionByHash(ctx, sha); err != nil || a.RevokedAt == nil {
+			t.Fatalf("%s still active after session revocation: %v", sha, err)
+		}
+	}
+	if a, err := s.AuthSessionByHash(ctx, "sha-other"); err != nil || a.RevokedAt != nil {
+		t.Fatalf("another account's session was revoked: %v", err)
+	}
+	mkSession("after-switch", "web")
+
 	// Now every other kind of credential, and the sweep that takes them.
 	if err := s.CreateToken(ctx, store.Token{
 		ID: "tok", UserID: u.ID, DeviceID: "d", Name: "boox",
@@ -118,8 +132,8 @@ func testUserCredentialOperations(t *testing.T, open OpenFunc) {
 			}
 		}
 	}
-	if a, err := s.AuthSessionByHash(ctx, "sha-sess-kept"); err != nil || a.RevokedAt == nil {
-		t.Fatalf("the spared session survived a full revocation: %+v %v", a, err)
+	if a, err := s.AuthSessionByHash(ctx, "sha-after-switch"); err != nil || a.RevokedAt == nil {
+		t.Fatalf("the new session survived a full revocation: %+v %v", a, err)
 	}
 	// The pairing code is the one an operator forgets: unspent, it mints
 	// a fresh kosync slot minutes after being told everything was gone.

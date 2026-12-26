@@ -27,6 +27,14 @@ integrate.
 
 ## Setup
 
+When [OpenID Connect](deployment.md#openid-connect) is active, both
+`/v1/login` and `/v1/register` return `403`. Readers sign in on the
+web and create a device token under **Settings → Devices & integrations
+→ Apps**. Accept that token directly in your client. Existing device
+tokens continue to work.
+
+On servers with local passwords, clients can create a token directly.
+
 1. Create an account (invite-only): `POST /v1/register` with the invite
    code, or an admin runs `liseur-sync admin create-user <name>`.
 2. Log in once: `POST /v1/login` returns an `auth_token` valid for one

@@ -470,15 +470,15 @@ func TestAdminReauthSpendsBothBudgetsOnEveryAttempt(t *testing.T) {
 		return r
 	}
 
-	if err := s.reauth(request("192.0.2.1:1000"), actor1); !errors.Is(err, errBadAdminPassword) {
+	if err := s.reauth(request("192.0.2.1:1000"), store.AuthSession{}, actor1); !errors.Is(err, errBadAdminPassword) {
 		t.Fatalf("first attempt: got %v", err)
 	}
-	if err := s.reauth(request("192.0.2.2:1000"), actor1); !errors.Is(err, errRateLimited) {
+	if err := s.reauth(request("192.0.2.2:1000"), store.AuthSession{}, actor1); !errors.Is(err, errRateLimited) {
 		t.Fatalf("exhausted user budget: got %v", err)
 	}
 	// The second request must still have spent 192.0.2.2's IP budget even
 	// though actor1's user budget was already exhausted.
-	if err := s.reauth(request("192.0.2.2:1000"), actor2); !errors.Is(err, errRateLimited) {
+	if err := s.reauth(request("192.0.2.2:1000"), store.AuthSession{}, actor2); !errors.Is(err, errRateLimited) {
 		t.Fatalf("IP budget was skipped after user refusal: got %v", err)
 	}
 }

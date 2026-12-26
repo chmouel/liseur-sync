@@ -92,3 +92,10 @@ func (s *Store) RevokeAuthSession(ctx context.Context, userID, id string) error 
 	}
 	return nil
 }
+
+func (s *Store) RevokeUserSessions(ctx context.Context, userID string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
+		formatTime(time.Now()), userID)
+	return err
+}

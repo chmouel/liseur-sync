@@ -1,6 +1,7 @@
 package webui
 
 import "github.com/chmouel/liseur-sync/internal/buildinfo"
+import "net/url"
 
 // The shell (ADR-0011): a top bar, a persistent left rail, and a content
 // column. prefix is the relative path back to the UI root ("" or "../"),
@@ -241,14 +242,18 @@ templ loginBody(prefix string, errMsg string, next string) {
 		if errMsg != "" {
 			<p class="error" role="alert">{ errMsg }</p>
 		}
-		<form class="auth-form" method="post" action={ prefix + "login" }>
-			if next != "" {
-				<input type="hidden" name="next" value={ next }/>
-			}
-			<label>Username <input name="username" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false"/></label>
-			<label>Password <input name="password" type="password" required autocomplete="current-password"/></label>
-			<button type="submit" class="auth-submit">Sign in <span aria-hidden="true">→</span></button>
-		</form>
+		if !usingOIDC(ctx) {
+			<form class="auth-form" method="post" action={ prefix + "login" }>
+				if next != "" {
+					<input type="hidden" name="next" value={ next }/>
+				}
+				<label>Username <input name="username" required autofocus autocomplete="username" autocapitalize="none" spellcheck="false"/></label>
+				<label>Password <input name="password" type="password" required autocomplete="current-password"/></label>
+				<button type="submit" class="auth-submit">Sign in <span aria-hidden="true">→</span></button>
+			</form>
+		} else {
+			<div class="auth-form"><a class="btn auth-submit" href={ prefix + "oidc/login?next=" + url.QueryEscape(next) }>Sign in with OpenID Connect <span aria-hidden="true">→</span></a></div>
+		}
 	}
 }
 

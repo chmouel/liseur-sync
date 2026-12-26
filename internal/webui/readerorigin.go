@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -92,8 +93,12 @@ func (s *Server) handleReaderHandoff(w http.ResponseWriter, r *http.Request, a s
 		http.NotFound(w, r)
 		return
 	}
-	secret, _, err := s.Auth.MintReaderToken(r.Context(), u.ID)
+	secret, _, err := s.mintReaderToken(r, a)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			redirectRel(w, relPrefix(r.URL.Path)+"login", http.StatusSeeOther)
+			return
+		}
 		http.Error(w, "internal", http.StatusInternalServerError)
 		return
 	}

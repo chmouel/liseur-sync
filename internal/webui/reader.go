@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,6 +12,17 @@ import (
 
 	"github.com/chmouel/liseur-sync/internal/store"
 )
+
+// A link change must not slip between the last session check and minting
+// a token, including when a detached reader is opened.
+func (s *Server) mintReaderToken(r *http.Request, a store.AuthSession) (string, store.Token, error) {
+	s.oidc.saveMu.RLock()
+	defer s.oidc.saveMu.RUnlock()
+	if current, _, ok := s.session(r); !ok || current.ID != a.ID {
+		return "", store.Token{}, store.ErrNotFound
+	}
+	return s.Auth.MintReaderToken(r.Context(), a.UserID)
+}
 
 // handleReaderPage serves the browser reader for one book (ADR-0007).
 //
@@ -89,13 +101,17 @@ type readerTokenResponse struct {
 // The token's scopes are fixed at library-read and sync. They are not
 // copied from what the user is otherwise allowed, so a librarian reading
 // a book in a tab is not carrying a credential that can delete one.
-func (s *Server) handleReaderToken(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User) {
+func (s *Server) handleReaderToken(w http.ResponseWriter, r *http.Request, a store.AuthSession, _ *store.User) {
 	if !s.checkCSRF(r, a) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	secret, tok, err := s.Auth.MintReaderToken(r.Context(), u.ID)
+	secret, tok, err := s.mintReaderToken(r, a)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
 		http.Error(w, "internal", http.StatusInternalServerError)
 		return
 	}

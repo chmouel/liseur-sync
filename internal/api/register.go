@@ -13,6 +13,10 @@ import (
 // creation (design §8.2). The invite code authenticates the request;
 // it's redeemed atomically single-use.
 func (s *Server) HandleRegister(w http.ResponseWriter, r *http.Request) {
+	if s.oidcEnabled() {
+		writeError(w, http.StatusForbidden, "OpenID Connect is enabled. Sign in on the web to create a device token.")
+		return
+	}
 	var req struct {
 		Invite   string `json:"invite"`
 		Username string `json:"username"`

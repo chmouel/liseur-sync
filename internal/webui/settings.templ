@@ -120,24 +120,26 @@ templ settingsProfileBody(prefix string, u userCtx, csrf string, v settingsView)
 	if v.SpotifyEnabled {
 		@settingsSpotifyCard(prefix, csrf, v.SpotifyCallback, v.SpotifyLastSync, v.SpotifyConnected)
 	}
-	<section class="card settings-card">
-		<h2>Change password</h2>
-		<p class="muted">Changing it signs out your other web sessions.</p>
-		if v.PasswordMessage != "" {
-			if v.PasswordError {
-				<p class="error">{ v.PasswordMessage }</p>
-			} else {
-				<p class="ok">{ v.PasswordMessage }</p>
+	if !usingOIDC(ctx) {
+		<section class="card settings-card">
+			<h2>Change password</h2>
+			<p class="muted">Changing it signs out your other web sessions.</p>
+			if v.PasswordMessage != "" {
+				if v.PasswordError {
+					<p class="error">{ v.PasswordMessage }</p>
+				} else {
+					<p class="ok">{ v.PasswordMessage }</p>
+				}
 			}
-		}
-		<form method="post" action={ prefix + "settings/password" }>
-			<input type="hidden" name="csrf" value={ csrf }/>
-			<label>Current password <input name="current" type="password" required autocomplete="current-password"/></label>
-			<label>New password <input name="new" type="password" required minlength="8" autocomplete="new-password"/></label>
-			<label>Repeat new password <input name="repeat" type="password" required minlength="8" autocomplete="new-password"/></label>
-			<button type="submit" class="primary">Change password</button>
-		</form>
-	</section>
+			<form method="post" action={ prefix + "settings/password" }>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<label>Current password <input name="current" type="password" required autocomplete="current-password"/></label>
+				<label>New password <input name="new" type="password" required minlength="8" autocomplete="new-password"/></label>
+				<label>Repeat new password <input name="repeat" type="password" required minlength="8" autocomplete="new-password"/></label>
+				<button type="submit" class="primary">Change password</button>
+			</form>
+		</section>
+	}
 	<section class="card settings-card">
 		<h2>Export library</h2>
 		<p class="muted">Export your book list and reading status as a CSV file — in this server's own columns, or in the ones Goodreads imports — to preview, copy, or download.</p>
@@ -246,6 +248,7 @@ templ settingsAdminBody(prefix string, csrf string, v settingsView) {
 	<nav class="settings-subnav" aria-label="Administration sections">
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminOverview), "Overview", v.Admin.View == settingsAdminOverview)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminUsers), "Users", v.Admin.View == settingsAdminUsers || v.Admin.View == settingsAdminUser)
+		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminOIDC), "Sign-in", v.Admin.View == settingsAdminOIDC)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminFolders), "Folders", v.Admin.View == settingsAdminFolders)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminMirror), "Mirror", v.Admin.View == settingsAdminMirror)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminAudiobookshelf), "Audiobookshelf", v.Admin.View == settingsAdminAudiobookshelf)
@@ -253,12 +256,20 @@ templ settingsAdminBody(prefix string, csrf string, v settingsView) {
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminSpotify), "Spotify", v.Admin.View == settingsAdminSpotify)
 		@settingsAdminTab(settingsAdminHref(prefix, settingsAdminAssistants), "AI assistants", v.Admin.View == settingsAdminAssistants)
 	</nav>
+	if usingOIDC(ctx) && (v.Admin.View == settingsAdminOIDC || v.Admin.View == settingsAdminUsers || v.Admin.View == settingsAdminUser) {
+		<p class="muted">
+			Verify your identity with your provider before changing sign-in or account access. Verification lasts five minutes.
+			<a href={ settingsOIDCReauthHref(prefix, v.Admin) }>Sign in again</a>
+		</p>
+	}
 	if v.Admin.View == settingsAdminFolders {
 		@adminFoldersBody(prefix, csrf, v.Admin.Folders, v.Admin.HasFolders, v.Admin.FoldersNext, v.Admin.Roots, v.Admin.OpenFolderForm, v.Flash)
 	} else if v.Admin.View == settingsAdminUsers {
 		@adminUsersBody(prefix, csrf, v.Admin.Users, v.Admin.UsersNext, v.Admin.Invites, v.Admin.Create, v.Flash)
 	} else if v.Admin.View == settingsAdminUser && v.Admin.HasUser {
 		@adminUserBody(prefix, csrf, v.Admin.User, v.Flash)
+	} else if v.Admin.View == settingsAdminOIDC {
+		@adminOIDCBody(prefix, csrf, v.Admin.OIDC, v.Flash)
 	} else if v.Admin.View == settingsAdminMirror {
 		@adminMirrorBody(prefix, csrf, v.Admin.Mirror, v.Flash)
 	} else if v.Admin.View == settingsAdminAudiobookshelf {

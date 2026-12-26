@@ -107,3 +107,25 @@ func TestMCPPublicURLIsBareOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestOIDCRejectsIncompleteOrUnsafeConfiguration(t *testing.T) {
+	valid := OIDCConfig{Issuer: "https://id.example", ClientID: "reader", RedirectURL: "https://books.example" + OIDCCallback, Subjects: map[string]string{"admin": "abc"}}
+	for _, change := range []func(*OIDCConfig){
+		func(c *OIDCConfig) { c.Issuer = "http://id.example" },
+		func(c *OIDCConfig) { c.Issuer = "https://id.example?query" },
+		func(c *OIDCConfig) { c.RedirectURL = "https://books.example/ui/login" },
+		func(c *OIDCConfig) { c.RedirectURL = "http://books.example" + OIDCCallback },
+		func(c *OIDCConfig) { c.Subjects = nil },
+		func(c *OIDCConfig) { c.ClientID = "" },
+	} {
+		c := Default()
+		c.OIDC = valid
+		if err := c.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		change(&c.OIDC)
+		if err := c.Validate(); err == nil {
+			t.Fatal("accepted invalid OpenID Connect configuration")
+		}
+	}
+}

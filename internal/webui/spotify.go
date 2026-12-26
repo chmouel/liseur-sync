@@ -343,7 +343,7 @@ func (s *Server) handleSpotifyCallback(w http.ResponseWriter, r *http.Request) {
 			// stays under whatever prefix a proxy mounted the UI at.
 			self := "callback?" + next.Encode()
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			spotifyCallbackBouncePage(self).Render(r.Context(), w)
+			callbackBouncePage(self, "Spotify").Render(r.Context(), w)
 			return
 		}
 		redirectRel(w, relPrefix(r.URL.Path)+"login", http.StatusSeeOther)

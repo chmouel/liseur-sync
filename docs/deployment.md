@@ -334,7 +334,7 @@ annotations are not synced.
 ## The Administration section
 
 The Administration section of `/ui/settings` is where an administrator runs
-the instance without a shell. It holds three things:
+the instance without a shell.
 
 - **Overview**: where to go next, and the state of the library — how many
   accounts, folders (by kind) and books (active and missing) there are,
@@ -352,7 +352,9 @@ the instance without a shell. It holds three things:
   form can replace safely (500) creates the account without grants and
   says to use the CLI. Creating an account or invite, and every action
   that hands out or takes away a way into an account, asks for your
-  password again; every attempt is logged.
+  password again or requires a recent OpenID Connect sign-in. Every
+  attempt is logged.
+- **Sign-in** lets you [configure OpenID Connect](#openid-connect).
 - **Folders**: every watched folder on the instance. Add a plain or
   Calibre folder by naming an existing path, or remove one the server
   should stop reflecting. Only this page shows `root_path`.
@@ -374,6 +376,43 @@ liseur-sync admin -config liseur-sync.toml enable-user alice
 
 The last enabled administrator can be neither demoted nor disabled, from
 the panel or the shell, so an instance cannot lock itself out.
+
+## OpenID Connect
+
+After creating the first administrator, open **Settings → Administration
+→ Sign-in**. Register the displayed callback URL with Pocket ID or another
+OpenID provider. Use the public HTTPS address ending in
+`/ui/oidc/callback`. Enter the issuer URL, client ID and client secret
+(leave it blank for a public client). The provider must support the
+authorization code flow with PKCE S256 and return `auth_time` in the
+ID token when the server requests `max_age=0`.
+
+**Test sign-in and save** links the identity you sign in with to your
+current administrator account. Check which identity you use. A failed
+test leaves sign-in unchanged. A successful test switches the whole
+instance immediately. Password sign-in and invite registration stop,
+including `/v1/login` and `/v1/register`. Switching sign-in methods ends
+all existing web and API login sessions, including browser reader tokens.
+Device tokens and paired readers keep working.
+
+In **Administration → Users**, open or create each reader's account and
+enter the exact subject (`sub`) issued for this client. Each subject can
+belong to one account. Changing or removing a link ends that reader’s
+sessions and revokes their browser reader tokens. Restoring the link
+requires a new sign-in. Disable the account to block all credentials.
+
+Use **Sign in again** before changing account access. You have five
+minutes from the time the provider verifies your identity. A silent
+sign-in with an existing provider session does not start this window.
+
+The server needs write access to the config directory. It stores the
+client secret and links in the owner-only TOML file under `[oidc]`.
+Keep authorization codes out of proxy logs by omitting the callback
+query string. If the provider is unavailable, remove the `[oidc]`
+section and restart to recover local sign-in. Disabling OpenID Connect
+in the panel also clears the links. Previous local passwords work again.
+Accounts created under OpenID Connect need a password set by another
+administrator or with `liseur-sync admin reset-password <user>`.
 
 ## Watching folders
 

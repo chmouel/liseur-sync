@@ -59,16 +59,22 @@ templ adminUsersBody(prefix string, csrf string, users []store.User, next string
 	</section>
 	<section class="card">
 		<h2>Create an account</h2>
-		<p class="muted">
-			The password is set here and shown to nobody afterwards. Tell the
-			person what it is and let them change it, or send an invite code
-			instead and let them choose their own.
-		</p>
+		if !usingOIDC(ctx) {
+			<p class="muted">
+				The password is set here and shown to nobody afterwards. Tell the
+				person what it is and let them change it, or send an invite code
+				instead and let them choose their own.
+			</p>
+		} else {
+			<p class="muted">After creating the account, link its OpenID Connect subject to allow sign-in.</p>
+		}
 		<form method="post" action={ prefix + "admin/users" }>
 			<input type="hidden" name="csrf" value={ csrf }/>
 			<label>Name <input name="name" value={ create.Name } required autocomplete="off"/></label>
-			<label>Password <input name="password" type="password" required autocomplete="new-password"/></label>
-			<label>Repeat <input name="repeat" type="password" required autocomplete="new-password"/></label>
+			if !usingOIDC(ctx) {
+				<label>Password <input name="password" type="password" required autocomplete="new-password"/></label>
+				<label>Repeat <input name="repeat" type="password" required autocomplete="new-password"/></label>
+			}
 			<fieldset>
 				<legend>Folder access</legend>
 				if create.Unmanageable {
@@ -102,49 +108,51 @@ templ adminUsersBody(prefix string, csrf string, users []store.User, next string
 					}
 				}
 			</fieldset>
-			@adminPasswordField(csrf)
+			@adminPasswordField()
 			<button type="submit" class="primary">Create</button>
 		</form>
 	</section>
-	<section class="card">
-		<h2>Invite codes</h2>
-		<p class="muted">Registration is invite-only. Codes expire after 7 days and are single-use.</p>
-		<form method="post" action={ prefix + "admin/invites" } class="inline">
-			<input type="hidden" name="csrf" value={ csrf }/>
-			@adminPasswordField(csrf)
-			<button type="submit" class="primary">New invite</button>
-		</form>
-		if len(invites) > 0 {
-			<table>
-				<thead>
-					<tr><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">State</th><th scope="col"></th></tr>
-				</thead>
-				for _, inv := range invites {
-					<tr>
-						<td>{ inv.ExpiresAt.AddDate(0, 0, -7).Format("2006-01-02 15:04") }</td>
-						<td>{ inv.ExpiresAt.Format("2006-01-02 15:04") }</td>
-						<td>
-							if inv.UsedAt != nil {
-								used
-							} else {
-								open
-							}
-						</td>
-						<td>
-							if inv.UsedAt == nil {
-								<form method="post" action={ prefix + "admin/invites/" + inv.ID + "/revoke" }
-									hx-confirm="Revoke this invite? It can no longer be used to create an account."
-								>
-									<input type="hidden" name="csrf" value={ csrf }/>
-									<button type="submit" class="danger">Revoke</button>
-								</form>
-							}
-						</td>
-					</tr>
-				}
-			</table>
-		}
-	</section>
+	if !usingOIDC(ctx) {
+		<section class="card">
+			<h2>Invite codes</h2>
+			<p class="muted">Registration is invite-only. Codes expire after 7 days and are single-use.</p>
+			<form method="post" action={ prefix + "admin/invites" } class="inline">
+				<input type="hidden" name="csrf" value={ csrf }/>
+				@adminPasswordField()
+				<button type="submit" class="primary">New invite</button>
+			</form>
+			if len(invites) > 0 {
+				<table>
+					<thead>
+						<tr><th scope="col">Created</th><th scope="col">Expires</th><th scope="col">State</th><th scope="col"></th></tr>
+					</thead>
+					for _, inv := range invites {
+						<tr>
+							<td>{ inv.ExpiresAt.AddDate(0, 0, -7).Format("2006-01-02 15:04") }</td>
+							<td>{ inv.ExpiresAt.Format("2006-01-02 15:04") }</td>
+							<td>
+								if inv.UsedAt != nil {
+									used
+								} else {
+									open
+								}
+							</td>
+							<td>
+								if inv.UsedAt == nil {
+									<form method="post" action={ prefix + "admin/invites/" + inv.ID + "/revoke" }
+										hx-confirm="Revoke this invite? It can no longer be used to create an account."
+									>
+										<input type="hidden" name="csrf" value={ csrf }/>
+										<button type="submit" class="danger">Revoke</button>
+									</form>
+								}
+							</td>
+						</tr>
+					}
+				</table>
+			}
+		</section>
+	}
 }
 
 templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
@@ -159,6 +167,9 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 		}
 	</p>
 	@adminFlash(flash)
+	if usingOIDC(ctx) {
+		@adminOIDCLink(prefix, csrf, v)
+	}
 	<section class="card">
 		<h2>Folder access</h2>
 		<p class="muted">
@@ -255,7 +266,7 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 						@scopeChoice(store.ScopeAdmin, false)
 					}
 				</div>
-				@adminPasswordField(csrf)
+				@adminPasswordField()
 				<button type="submit" class="primary">Mint token</button>
 			</form>
 		</details>
@@ -298,7 +309,7 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 			</p>
 			<form method="post" action={ prefix + "admin/users/" + v.User.ID + "/pairing" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				@adminPasswordField(csrf)
+				@adminPasswordField()
 				<button type="submit" class="primary">Generate pairing code</button>
 			</form>
 		</details>
@@ -341,7 +352,7 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 			<form method="post" action={ prefix + "admin/users/" + v.User.ID + "/koplugin" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
 				<label>Device name <input name="name" required autocomplete="off" placeholder="Kobo Libra"/></label>
-				@adminPasswordField(csrf)
+				@adminPasswordField()
 				<button type="submit" class="primary">Create capability</button>
 			</form>
 		</details>
@@ -362,30 +373,30 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 	</section>
 	<section class="card">
 		<h2>Account &amp; security</h2>
-		<p class="muted">
-			Each control opens on its own, so the disruptive ones are never a
-			click away by accident. Every one of them asks for your password.
-		</p>
-
-		<details class="setup-guide">
-			<summary>Reset the password</summary>
+		if !usingOIDC(ctx) {
 			<p class="muted">
-				Revokes { v.User.Name }'s web and login sessions. Their API tokens,
-				kosync slots and statistics devices keep working — a password
-				nobody used on those is not a reason to unpair a household's
-				e-readers.
+				Each control opens on its own, so the disruptive ones are never a
+				click away by accident. Every one of them asks for your password.
 			</p>
-			<form method="post" action={ prefix + "admin/users/" + v.User.ID + "/password" }
-				hx-confirm="Reset this user's password? Their web sessions will be revoked."
-			>
-				<input type="hidden" name="csrf" value={ csrf }/>
-				<label>New password <input name="password" type="password" required autocomplete="new-password"/></label>
-				<label>Repeat <input name="repeat" type="password" required autocomplete="new-password"/></label>
-				@adminPasswordField(csrf)
-				<button type="submit" class="danger">Reset password</button>
-			</form>
-		</details>
-
+			<details class="setup-guide">
+				<summary>Reset the password</summary>
+				<p class="muted">
+					Revokes { v.User.Name }'s web and login sessions. Their API tokens,
+					kosync slots and statistics devices keep working — a password
+					nobody used on those is not a reason to unpair a household's
+					e-readers.
+				</p>
+				<form method="post" action={ prefix + "admin/users/" + v.User.ID + "/password" }
+					hx-confirm="Reset this user's password? Their web sessions will be revoked."
+				>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<label>New password <input name="password" type="password" required autocomplete="new-password"/></label>
+					<label>Repeat <input name="repeat" type="password" required autocomplete="new-password"/></label>
+					@adminPasswordField()
+					<button type="submit" class="danger">Reset password</button>
+				</form>
+			</details>
+		}
 		<details class="setup-guide">
 			<summary>Administrator rights</summary>
 			if v.Self {
@@ -411,7 +422,7 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 					} else {
 						<input type="hidden" name="admin" value="on"/>
 					}
-					@adminPasswordField(csrf)
+					@adminPasswordField()
 					if v.User.IsAdmin {
 						<button type="submit" class="danger">Remove administrator rights</button>
 					} else {
@@ -448,7 +459,7 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 					} else {
 						<input type="hidden" name="disabled" value="off"/>
 					}
-					@adminPasswordField(csrf)
+					@adminPasswordField()
 					if v.User.Enabled() {
 						<button type="submit" class="danger">Disable this account</button>
 					} else {
@@ -457,20 +468,23 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 				</form>
 			}
 		</details>
-
 		<details class="setup-guide danger-zone">
 			<summary>Revoke every credential</summary>
-			<p class="muted">
-				For a password known to be compromised: API tokens, web and login
-				sessions, kosync slots, statistics devices and any unused pairing
-				code, all at once. The account keeps its password — reset that as
-				well when the password is what leaked.
-			</p>
+			if !usingOIDC(ctx) {
+				<p class="muted">
+					For a password known to be compromised: API tokens, web and login
+					sessions, kosync slots, statistics devices and any unused pairing
+					code, all at once. The account keeps its password — reset that as
+					well when the password is what leaked.
+				</p>
+			} else {
+				<p class="muted">Revoke API tokens, sessions, paired devices and unused pairing codes. The OpenID Connect link stays in place.</p>
+			}
 			<form method="post" action={ prefix + "admin/users/" + v.User.ID + "/credentials/revoke" }
 				hx-confirm="Revoke every credential for this user? All tokens, sessions, kosync slots and statistics devices will stop working."
 			>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				@adminPasswordField(csrf)
+				@adminPasswordField()
 				<button type="submit" class="danger">Revoke everything</button>
 			</form>
 		</details>
@@ -478,13 +492,11 @@ templ adminUserBody(prefix string, csrf string, v adminUserView, flash Flash) {
 	<p><a href={ settingsAdminHref(prefix, "users") }>← All users</a></p>
 }
 
-// adminPasswordField is the re-verification every high-impact action
-// carries. A session cookie that renews itself for as long as somebody
-// keeps reading is not a good enough authorization for taking over
-// somebody else's account.
-templ adminPasswordField(csrf string) {
-	<label>
-		Confirm with your password
-		<input name="admin_password" type="password" required autocomplete="current-password"/>
-	</label>
+templ adminPasswordField() {
+	if !usingOIDC(ctx) {
+		<label>
+			Confirm with your password
+			<input name="admin_password" type="password" required autocomplete="current-password"/>
+		</label>
+	}
 }

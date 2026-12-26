@@ -36,6 +36,7 @@ func staticContent() fs.FS {
 
 // Server is the web UI handler set.
 type Server struct {
+	oidc            oidcState
 	jobs            *narrateJobs
 	Audiobookshelf  Audiobookshelf
 	AudiobookRunner *audiobookshelf.Runner
@@ -145,7 +146,7 @@ func (s *Server) session(r *http.Request) (store.AuthSession, *store.User, bool)
 		return store.AuthSession{}, nil, false
 	}
 	a, err := s.St.AuthSessionByHash(r.Context(), auth.HashSecret(c.Value))
-	if err != nil || a.Kind != "web" || a.RevokedAt != nil || time.Now().After(a.ExpiresAt) {
+	if err != nil || !s.sessionMatchesProvider(a) || a.Kind != "web" || a.RevokedAt != nil || time.Now().After(a.ExpiresAt) {
 		return store.AuthSession{}, nil, false
 	}
 	u, err := s.St.UserByID(r.Context(), a.UserID)
@@ -232,9 +233,23 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	sec := func(h http.HandlerFunc) http.Handler {
 		next := h
 		h = func(w http.ResponseWriter, r *http.Request) {
+			if s.OIDCEnabled() {
+				r = r.WithContext(context.WithValue(r.Context(), oidcKey{}, true))
+			}
 			next(w, withOfflineEnabled(r, s.Cfg.ReaderOrigin == ""))
 		}
 		return secure(pagePolicy(h))
+	}
+
+	// The sign-in mode can change while the server is running.
+	localOnly := func(h http.HandlerFunc) http.Handler {
+		return sec(func(w http.ResponseWriter, r *http.Request) {
+			if s.OIDCEnabled() {
+				http.Error(w, "Password sign-in is disabled.", http.StatusForbidden)
+				return
+			}
+			h(w, r)
+		})
 	}
 
 	// The re-verification budgets are stricter than the login limiter
@@ -301,6 +316,10 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("GET /ui/{$}", sec(frontDoor))
 	mux.Handle("/ui/", http.NotFoundHandler())
 	mux.Handle("GET /ui/insights", sec(s.requireAuth(s.handleInsights)))
+	mux.Handle("GET /ui/oidc/login", sec(s.rateLimited(s.handleOIDCLogin)))
+	mux.Handle("GET /ui/oidc/callback", sec(s.rateLimited(s.handleOIDCCallback)))
+	mux.Handle("POST /ui/admin/oidc", sec(s.requireAdminAction("oidc.save", s.handleOIDCAdmin)))
+	mux.Handle("POST /ui/admin/users/{id}/oidc", sec(s.requireAdmin(s.handleOIDCLink)))
 	mux.Handle("GET /ui/login", sec(func(w http.ResponseWriter, r *http.Request) {
 		if _, _, ok := s.session(r); ok {
 			redirectRel(w, "./", http.StatusSeeOther)
@@ -308,8 +327,8 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 		}
 		s.unauthenticatedLanding(w, r)
 	}))
-	mux.Handle("GET /ui/setup", sec(s.handleSetupPage))
-	mux.Handle("POST /ui/setup", sec(s.rateLimited(s.handleSetup)))
+	mux.Handle("GET /ui/setup", localOnly(s.handleSetupPage))
+	mux.Handle("POST /ui/setup", localOnly(s.rateLimited(s.handleSetup)))
 	mux.Handle("GET /ui/library", sec(s.requireAuth(s.handleLibrary)))
 	// The shelf as a file, all of it under one prefix: an export is a
 	// download of the library in some other format, and it will not stay
@@ -352,7 +371,7 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("GET /ui/search", sec(s.requireAuth(s.handleTopSearch)))
 	mux.Handle("GET /ui/settings", sec(s.requireAuth(s.handleSettings)))
 
-	mux.Handle("POST /ui/login", sec(s.rateLimited(s.handleLogin)))
+	mux.Handle("POST /ui/login", localOnly(s.rateLimited(s.handleLogin)))
 	mux.Handle("POST /ui/logout", sec(s.handleLogout))
 	mux.Handle("POST /ui/tokens", sec(s.requireAuth(s.handleCreateToken)))
 	mux.Handle("POST /ui/koreader/setup", sec(s.requireAuth(s.handleKOReaderSetup)))
@@ -423,12 +442,12 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 		sec(s.requireAdminAction("audiobookshelf.save", s.handleSaveAudiobookshelf)))
 	mux.Handle("POST /ui/admin/spotify",
 		sec(s.requireAdminAction("spotify.save", s.handleSaveSpotifyAdmin)))
-	mux.Handle("POST /ui/settings/password", sec(s.requireAuth(s.handleChangePassword)))
+	mux.Handle("POST /ui/settings/password", localOnly(s.requireAuth(s.handleChangePassword)))
 	mux.Handle("GET /ui/books/{id}/read", sec(s.handleReaderRoute))
 	mux.Handle("POST /ui/reader/token", sec(s.requireAuth(s.handleReaderToken)))
 	mux.Handle("POST /ui/admin/users", sec(s.requireAdmin(s.handleAdminCreateUser)))
 	mux.Handle("POST /ui/admin/users/{id}/password",
-		sec(s.requireAdmin(s.handleAdminSetPassword)))
+		localOnly(s.requireAdmin(s.handleAdminSetPassword)))
 	mux.Handle("POST /ui/admin/users/{id}/admin",
 		sec(s.requireAdmin(s.handleAdminSetRole)))
 	mux.Handle("POST /ui/admin/users/{id}/disabled",
@@ -475,8 +494,8 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 		mux.Handle("POST /ui/admin/oauth/grants/{id}/revoke",
 			sec(s.requireAdminAction("oauth.grant.revoke", s.handleAdminRevokeOAuthGrant)))
 	}
-	mux.Handle("POST /ui/admin/invites", sec(s.requireAdmin(s.handleCreateInvite)))
-	mux.Handle("POST /ui/admin/invites/{id}/revoke", sec(s.requireAdmin(s.handleRevokeInvite)))
+	mux.Handle("POST /ui/admin/invites", localOnly(s.requireAdmin(s.handleCreateInvite)))
+	mux.Handle("POST /ui/admin/invites/{id}/revoke", localOnly(s.requireAdmin(s.handleRevokeInvite)))
 }
 
 // requireAuth redirects to the canonical login page when
@@ -605,7 +624,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		loginPage(prefix, uiCtx(r, nil), "invalid credentials", next).Render(r.Context(), w)
 		return
 	}
-	if err := s.startSession(w, r, u); err != nil {
+	if err := s.startSession(w, r, u, ""); err != nil {
 		loginPage(prefix, uiCtx(r, nil), "internal error", next).Render(r.Context(), w)
 		return
 	}
@@ -619,7 +638,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 // startSession mints a web session for u and sets the cookie. Sign-in
 // and first-run setup share it so that an account created by setup is
 // signed in on exactly the same terms as one that typed its password.
-func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u store.User) error {
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u store.User, idPrefix string) error {
 	secret, err := auth.NewSecret()
 	if err != nil {
 		return err
@@ -632,12 +651,18 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u store.Us
 	if err != nil {
 		return err
 	}
+	s.oidc.saveMu.RLock()
+	defer s.oidc.saveMu.RUnlock()
 	now := time.Now()
-	if err := s.St.CreateAuthSession(r.Context(), store.AuthSession{
-		ID: id, UserID: u.ID, SHA256: auth.HashSecret(secret), Kind: "web",
+	session := store.AuthSession{
+		ID: idPrefix + id, UserID: u.ID, SHA256: auth.HashSecret(secret), Kind: "web",
 		CSRFHash: auth.HashSecret(csrf), CreatedAt: now,
 		ExpiresAt: now.Add(s.Cfg.WebSessionTTL()),
-	}); err != nil {
+	}
+	if !s.sessionMatchesProvider(session) {
+		return store.ErrConflict
+	}
+	if err := s.St.CreateAuthSession(r.Context(), session); err != nil {
 		return err
 	}
 	s.setSessionCookie(w, secret, now.Add(s.Cfg.WebSessionTTL()))
@@ -656,7 +681,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, secret string, expires 
 		Name: cookieName, Value: secret,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode,
 		Secure:  !s.Cfg.InsecureHTTP,
-		Path:    "/ui/",
+		Path:    s.sessionCookiePath(),
 		Expires: expires,
 	})
 }
@@ -701,7 +726,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		_ = s.St.RevokeAuthSession(r.Context(), a.UserID, a.ID)
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: "", Path: "/ui/", MaxAge: -1,
+		Name: cookieName, Value: "", Path: s.sessionCookiePath(), MaxAge: -1,
 	})
 	redirectRel(w, "./", http.StatusSeeOther)
 }

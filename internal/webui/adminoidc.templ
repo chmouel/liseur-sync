@@ -1,0 +1,63 @@
+package webui
+
+templ adminOIDCBody(prefix string, csrf string, v oidcAdminView, flash Flash) {
+	<h2>OpenID Connect</h2>
+	@adminFlash(flash)
+	<section class="card">
+		if v.Issuer != "" {
+			<h3>OpenID Connect is active</h3>
+			<p>Only linked accounts can sign in. Set each reader’s subject in <a href={ settingsAdminHref(prefix, settingsAdminUsers) }>Users</a>.</p>
+		} else {
+			<h3>Sign in with Pocket ID or another OpenID provider</h3>
+			<p>Register the callback URL below with your provider. Sign in as yourself to link this administrator account and enable OpenID Connect.</p>
+			<p>Once verified, password sign-in and invite registration stop working for everyone, including API clients. Link each reader in Users. Existing device tokens keep working.</p>
+		}
+		if v.NoConfigPath {
+			<p class="error">Start the server with a writable configuration file to change sign-in settings.</p>
+		} else {
+			<form method="post" action={ prefix + "admin/oidc" } autocomplete="off">
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<label>Callback URL <input type="url" name="redirect_url" required value={ v.RedirectURL }/></label>
+				<label>Issuer URL <input type="url" name="issuer" placeholder="https://id.example.org" required readonly?={ v.Issuer!="" } value={ v.Issuer }/></label>
+				<label>Client ID <input name="client_id" required readonly?={ v.Issuer!="" } value={ v.ClientID }/></label>
+				<label>Client secret <input type="password" name="client_secret" autocomplete="new-password"/></label>
+				if v.HasSecret {
+					<p class="muted">Leave blank to keep the saved secret.</p>
+				} else {
+					<p class="muted">Leave blank for a public client. Both client types use PKCE.</p>
+				}
+				@adminPasswordField()
+				<button type="submit" class="primary">Test sign-in and save</button>
+			</form>
+			if v.Issuer != "" {
+				<form method="post" action={ prefix + "admin/oidc" } hx-confirm="Clear all OpenID Connect links and return to password sign-in?">
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<input type="hidden" name="disable" value="1"/>
+					<p>Disabling clears all links and restores local passwords. Accounts created while OpenID Connect was active need a password reset.</p>
+					<button type="submit" class="danger">Disable OpenID Connect</button>
+				</form>
+			}
+		}
+	</section>
+}
+
+templ adminOIDCLink(prefix string, csrf string, v adminUserView) {
+	<section class="card">
+		<h2>OpenID Connect</h2>
+		if v.Self {
+			<p>Your subject is <code>{ v.Subject }</code>.</p>
+		} else if v.NoConfigPath {
+			if v.Subject != "" {
+				<p>Linked subject: <code>{ v.Subject }</code>.</p>
+			}
+			<p class="error">Start the server with a writable configuration file to change sign-in settings.</p>
+		} else {
+			<p>Copy this reader’s subject (<code>sub</code>) from your provider. Leave blank to remove sign-in access. Changing the link signs this reader out of all browsers. Device tokens keep working.</p>
+			<form method="post" action={ prefix + "admin/users/" + v.User.ID + "/oidc" }>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<label>Subject <input name="subject" value={ v.Subject } maxlength="255" autocomplete="off"/></label>
+				<button type="submit" class="primary">Save link</button>
+			</form>
+		}
+	</section>
+}

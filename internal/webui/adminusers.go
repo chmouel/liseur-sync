@@ -52,7 +52,9 @@ var errTooManyFolders = errors.New(
 
 // adminUserView is one account as the per-user page shows it.
 type adminUserView struct {
-	User     store.User
+	Subject      string
+	NoConfigPath bool
+	User         store.User
 	Tokens   []store.Token
 	Kosync   []store.KosyncDevice
 	Koplugin []store.KopluginDevice
@@ -215,16 +217,21 @@ func (s *Server) adminCreateFolders(r *http.Request, flash Flash) (adminCreateVi
 	return view, nil
 }
 
-// reauth is the shared gate in front of every high-impact mutation: the
-// acting admin types their own password, and it is checked against two
-// independent budgets before it is checked against the hash.
+// High-impact mutations require recent provider authentication or the
+// acting admin's password.
 //
 // A verifier reachable from a stolen session is an online password
 // oracle. One budget is keyed on the acting admin's account, so an
 // attacker who moves between addresses still runs out; the other on the
 // remote address, so one account cannot spend the whole instance's.
 // Both must allow the attempt.
-func (s *Server) reauth(r *http.Request, actor *store.User) error {
+func (s *Server) reauth(r *http.Request, a store.AuthSession, actor *store.User) error {
+	if s.OIDCEnabled() {
+		if !s.recentOIDCAuth(a) {
+			return errors.New("sign in again with OpenID Connect before making this change")
+		}
+		return nil
+	}
 	userAllowed, ipAllowed := true, true
 	if s.AdminReauthUserLimiter != nil {
 		userAllowed = s.AdminReauthUserLimiter.Allow(actor.ID)
@@ -329,7 +336,7 @@ func (s *Server) handleAdminCreateUser(
 		s.renderAdminUsers(w, r, a, u, flash)
 	}
 
-	if err := s.reauth(r, u); err != nil {
+	if err := s.reauth(r, a, u); err != nil {
 		logAdminAction(r, u, "create-user", name, err)
 		if errors.Is(err, errRateLimited) {
 			// The status has to stay 429, so this one renders in place
@@ -347,6 +354,15 @@ func (s *Server) handleAdminCreateUser(
 		return
 	}
 	pw, repeat := r.FormValue("password"), r.FormValue("repeat")
+	if s.OIDCEnabled() {
+		// New accounts have no known password even if OIDC is later disabled.
+		pw, err = auth.NewSecret()
+		if err != nil {
+			http.Error(w, "Could not create account.", http.StatusInternalServerError)
+			return
+		}
+		repeat = ""
+	}
 	if err := admin.ValidatePassword(pw, repeat); err != nil {
 		logAdminAction(r, u, "create-user", name, err)
 		refuse(err)
@@ -754,7 +770,7 @@ func (s *Server) withTargetSecret(
 		http.Error(w, "no such user", http.StatusNotFound)
 		return
 	}
-	if err := s.reauth(r, u); err != nil {
+	if err := s.reauth(r, a, u); err != nil {
 		logAdminAction(r, u, action, targetID, err)
 		if errors.Is(err, errRateLimited) {
 			w.Header().Set("Retry-After", "60")
@@ -805,7 +821,7 @@ func (s *Server) runUserMutation(
 		return
 	}
 	if reverify {
-		if err := s.reauth(r, u); err != nil {
+		if err := s.reauth(r, a, u); err != nil {
 			logAdminAction(r, u, action, targetID, err)
 			if errors.Is(err, errRateLimited) {
 				w.Header().Set("Retry-After", "60")

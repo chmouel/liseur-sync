@@ -2880,6 +2880,9 @@ type Store interface {
 	CreateAuthSession(ctx context.Context, a AuthSession) error
 	AuthSessionByHash(ctx context.Context, sha256 string) (AuthSession, error)
 	RevokeAuthSession(ctx context.Context, userID, id string) error
+	// RevokeUserSessions permanently ends all web and login sessions for
+	// one account without touching its password or device credentials.
+	RevokeUserSessions(ctx context.Context, userID string) error
 	// ExtendAuthSession pushes a live session's expiry out to
 	// expiresAt, which is how a web session in regular use stays signed
 	// in without ever being reissued. It only updates a row whose

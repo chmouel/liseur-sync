@@ -721,7 +721,14 @@ Designed as the direct negation of the KoInsight findings.
 
 ### 8.1 Accounts and tokens
 
-- Users authenticate with username + password, hashed with argon2id.
+- Local sign-in uses a username and an Argon2id password. An administrator
+  can replace it with OpenID Connect after a successful test sign-in.
+  The authorization code flow uses PKCE, a nonce and single-use state
+  bound to the browser. The verified issuer and subject identify one
+  explicitly linked local account. Only the local account determines
+  permissions. No identity provider tokens are persisted.
+- In OpenID Connect mode, password login and invite registration are
+  disabled on the web and API. Readers mint device tokens in the web UI.
 - Login yields nothing directly usable; it authorises creating
   per-device API tokens: random 256-bit, stored hashed (SHA-256), shown
   once, revocable individually, named by device.
@@ -746,7 +753,12 @@ Designed as the direct negation of the KoInsight findings.
   ([ADR-0077](adr/0077-integration-settings.md)).
 - Registration is invite-only. An administrator can also create an account
   directly, and both account and invite creation in the panel re-verify the
-  acting administrator's password before minting durable access.
+  acting administrator's password before minting durable access. With
+  OpenID Connect, sensitive actions require explicit reauthentication.
+  The five-minute window starts at the signed ID token’s `auth_time`.
+  Admins create accounts directly and link them to provider subjects.
+  Changing or removing a link revokes that account’s sessions and browser
+  reader tokens. Switching sign-in methods revokes them for all accounts.
 - Per-token and per-IP rate limits protect auth endpoints; credential checks
   use constant-time compares.
 - Anonymous API login, invite registration, web login and first-run setup

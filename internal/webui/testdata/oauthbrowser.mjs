@@ -76,6 +76,22 @@ async function run() {
     document.querySelector('input[name=password]').value = 'hunter2hunter';
     document.querySelector('form.auth-form').requestSubmit();`);
   await waitFor('location.pathname === "/ui/library"', 'sign-in');
+  if (process.env.OIDC_PROVIDER) {
+    await call('Page.navigate', { url: process.env.OAUTH_ISSUER + '/ui/settings?section=admin&view=oidc' });
+    await waitFor('!!document.querySelector("input[name=issuer]")', 'config form');
+    await evaluate(`document.querySelector('input[name=issuer]').value = ${JSON.stringify(process.env.OIDC_PROVIDER)};
+      document.querySelector('input[name=client_id]').value = 'client';
+      document.querySelector('input[name=client_secret]').value = 'test-secret';
+      document.querySelector('input[name=admin_password]').value = 'hunter2hunter';
+      document.querySelector('input[name=issuer]').form.requestSubmit();`);
+    await waitFor('!!document.querySelector("input[name=disable]")', 'provider activation');
+    await call('Network.clearBrowserCookies', {});
+    await call('Page.navigate', { url: process.env.OAUTH_ISSUER + '/ui/login' });
+    await waitFor('!!document.querySelector("a.auth-submit")', 'OpenID Connect sign-in link');
+    await evaluate('document.querySelector("a.auth-submit").click()');
+    await waitFor('location.pathname === "/ui/library"', 'OpenID Connect sign-in');
+    return;
+  }
   await call('Page.navigate', { url: process.env.OAUTH_CLIENT + '/' });
   await waitFor('!!document.querySelector("#connect")', 'assistant link');
   await evaluate('document.querySelector("#connect").click()');

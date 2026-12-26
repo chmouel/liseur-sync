@@ -21,7 +21,8 @@ import (
 // Config is the server configuration, loaded from one TOML file with
 // env overrides (LISEUR_*).
 type Config struct {
-	ListenAddr string `toml:"listen_addr"` // default 127.0.0.1:8585
+	OIDC       OIDCConfig `toml:"oidc"`
+	ListenAddr string     `toml:"listen_addr"` // default 127.0.0.1:8585
 
 	Database struct {
 		Driver string `toml:"driver"` // sqlite | postgres
@@ -940,6 +941,12 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if err := c.Narrate.Validate(); err != nil {
+		return err
+	}
+	if c.OIDC.Enabled() && len(c.OIDC.Subjects) == 0 {
+		return fmt.Errorf("oidc: at least one linked account is required")
+	}
+	if err := c.OIDC.Validate(c.InsecureHTTP); err != nil {
 		return err
 	}
 	return c.validateSpotify()
