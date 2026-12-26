@@ -96,6 +96,8 @@ type Server struct {
 	// (ADR-0069). Nil when [mcp] is off: the consent page is a 404 and
 	// the settings pages say the feature is disabled.
 	OAuth *oauth.Server
+	// Three admin forms read and update different parts of [narrate].
+	narrateAdminMu sync.Mutex
 	// Spotify is the optional Spotify audiobook integration. Nil when
 	// [spotify] is not configured. Guarded by spotifyMu so the admin
 	// settings page can apply changes live without a restart.

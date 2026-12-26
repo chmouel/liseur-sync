@@ -1079,7 +1079,10 @@ one second but cannot verify the remote audio hash.
 Narration is on by default. You can turn it off in **Settings →
 Administration → Narration** or set `enabled = false` under `[narrate]`
 in [liseur-sync.toml](../liseur-sync.example.toml). Restart Sync after
-saving changes. Each server uses the same settings.
+saving changes. This switch also controls translation and audiobook
+generation. **Translation** and **Audiobooks** share one OpenAI key
+and text model per server. Saving either page updates both.
+Use **Narration** to match existing recordings to ebooks.
 Environment overrides are read-only in the form. Keep the configuration
 file and its backups private. Sync needs the original OpenAI key and
 outgoing worker token to make requests.
@@ -1103,11 +1106,13 @@ a recording. You can also build a narrated EPUB from an existing recording.
 
 #### Choose Sync servers for audiobook generation
 
-1. On each worker, enable incoming jobs. Set its OpenAI key, models and
-   resource limits, save and restart. Create a token for an administrator
+1. On each worker, enable incoming jobs under **Administration →
+   Audiobooks → Advanced**. Set its OpenAI key and models, save and
+   restart. Create a token for an administrator
    with only the `narrate-generate` scope.
 2. On the library server, add each worker's HTTPS base URL and its own
-   token under **Administration → Narration**. Save to add another row.
+   token under **Administration → Audiobooks → Audiobook workers**.
+   Save to add another row.
    Lower priority numbers go first. **Test worker selection** checks
    which server would receive the next book without sending any text.
    Restart the library server to apply the saved list.

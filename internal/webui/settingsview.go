@@ -26,6 +26,8 @@ const (
 	settingsAdminMirror   = "mirror"
 
 	settingsAdminAudiobookshelf = "audiobookshelf"
+	settingsAdminTranslation    = "translation"
+	settingsAdminAudiobooks     = "audiobooks"
 	settingsAdminNarrate        = "narrate"
 	settingsAdminSpotify        = "spotify"
 	settingsAdminOIDC           = "oidc"
@@ -411,7 +413,8 @@ func settingsSelection(r *http.Request) (section, view, userID string) {
 		view = r.URL.Query().Get("view")
 		switch view {
 		case settingsAdminUsers, settingsAdminFolders, settingsAdminMirror,
-			settingsAdminAudiobookshelf, settingsAdminNarrate, settingsAdminSpotify, settingsAdminOIDC, settingsAdminAssistants:
+			settingsAdminAudiobookshelf, settingsAdminTranslation, settingsAdminAudiobooks,
+			settingsAdminNarrate, settingsAdminSpotify, settingsAdminOIDC, settingsAdminAssistants:
 		case settingsAdminUser:
 			userID = r.URL.Query().Get("user")
 			if userID == "" {
@@ -661,8 +664,8 @@ func (s *Server) settingsAdmin(
 			return err
 		}
 		v.AudiobookshelfPanel = s.audiobookshelfView(users)
-	case settingsAdminNarrate:
-		v.Narrate = s.narrateView(r)
+	case settingsAdminTranslation, settingsAdminAudiobooks, settingsAdminNarrate:
+		v.Narrate = s.narrateView(view)
 	case settingsAdminOIDC:
 		v.OIDC = s.oidcAdminView(r)
 	case settingsAdminSpotify:

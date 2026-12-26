@@ -17,12 +17,25 @@ import (
 
 type narrateAdminView struct {
 	Config           config.NarrateConfig
+	View             string
 	Status, ReadOnly string
 	Restart          bool
 }
 
-func (s *Server) narrateView(_ *http.Request) narrateAdminView {
-	v := narrateAdminView{Config: s.Cfg.Narrate, Status: "Disabled"}
+func narrateTitle(view string) string {
+	switch view {
+	case settingsAdminTranslation:
+		return "Translation"
+	case settingsAdminAudiobooks:
+		return "Audiobooks"
+	case settingsAdminNarrate:
+		return "Narration"
+	}
+	return ""
+}
+
+func (s *Server) narrateView(view string) narrateAdminView {
+	v := narrateAdminView{View: view, Config: s.Cfg.Narrate, Status: "Disabled"}
 	if e, ok := s.Narration.Backend.(*narrate.Engine); ok {
 		_, busy, queued := e.Health()
 		state := "Idle"
@@ -30,12 +43,10 @@ func (s *Server) narrateView(_ *http.Request) narrateAdminView {
 			state = "Processing"
 		}
 		v.Status = fmt.Sprintf("%s · %d queued", state, queued)
-		if !e.Alignment {
+		if view == settingsAdminNarrate && !e.Alignment {
 			v.Status += " · Alignment requires ONNX Runtime, FFmpeg and ffprobe"
 		}
-		if !e.CanGenerate() {
-			v.Status += " · No local OpenAI key"
-		} else if !e.Speech {
+		if view == settingsAdminAudiobooks && len(s.Cfg.Narrate.Workers) == 0 && e.CanGenerate() && !e.Speech {
 			v.Status += " · Speech requires FFmpeg and ffprobe"
 		}
 	}
@@ -56,21 +67,31 @@ func (s *Server) handleSaveNarrate(w http.ResponseWriter, r *http.Request, a sto
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	notice, err := s.saveNarrate(r)
+	view := r.PostFormValue("view")
+	if narrateTitle(view) == "" {
+		http.Error(w, "unknown settings page", http.StatusBadRequest)
+		return
+	}
+	notice, err := s.saveNarrate(r, view)
 	flash := Flash{Notice: notice}
 	logAdminAction(r, u, "narrate.save", "narrate", err)
 	if err != nil {
 		flash.Error = err.Error()
 	}
-	if settingsRedirect(w, r, settingsAdmin, settingsAdminNarrate, "", flash) {
+	if settingsRedirect(w, r, settingsAdmin, view, "", flash) {
 		return
 	}
-	s.renderSettings(w, r, a, u, settingsAdmin, settingsAdminNarrate, "", flash, false, "", false)
+	s.renderSettings(w, r, a, u, settingsAdmin, view, "", flash, false, "", false)
 }
 
-func (s *Server) saveNarrate(r *http.Request) (string, error) {
+func (s *Server) saveNarrate(r *http.Request, view string) (string, error) {
 	if s.ConfigPath == "" {
 		return "", errors.New("no configuration file")
+	}
+	testWorker := view == settingsAdminAudiobooks && r.PostFormValue("action") == "test"
+	if !testWorker {
+		s.narrateAdminMu.Lock()
+		defer s.narrateAdminMu.Unlock()
 	}
 	c, err := config.ReadNarrate(s.ConfigPath)
 	if err != nil {
@@ -78,55 +99,71 @@ func (s *Server) saveNarrate(r *http.Request) (string, error) {
 	}
 	old := c
 	locked := config.NarrateLocked
-	for key, dst := range map[string]*bool{"enabled": &c.Enabled, "allow_download": &c.AllowDownload, "accept_incoming": &c.AcceptIncoming, "verbose": &c.Verbose} {
+	setCheck := func(key string, dst *bool) {
 		if !locked(key) {
 			*dst = r.PostFormValue(key) == "on"
 		}
 	}
-	for key, dst := range map[string]*string{"language": &c.Language, "text_model": &c.TextModel, "audio_model": &c.AudioModel, "instruction": &c.Instruction} {
+	setText := func(key string, dst *string) {
 		if !locked(key) && r.PostForm.Has(key) {
 			*dst = strings.TrimSpace(r.PostFormValue(key))
 		}
 	}
-	for key, dst := range map[string]*int{"threads": &c.Threads, "chunk_seconds": &c.ChunkSeconds, "cpu_limit": &c.CPULimit} {
-		if !locked(key) && r.PostForm.Has(key) {
-			*dst, err = strconv.Atoi(r.PostFormValue(key))
+	if view == settingsAdminNarrate {
+		setCheck("enabled", &c.Enabled)
+		setCheck("allow_download", &c.AllowDownload)
+		setCheck("verbose", &c.Verbose)
+		setText("language", &c.Language)
+		for key, dst := range map[string]*int{"threads": &c.Threads, "chunk_seconds": &c.ChunkSeconds, "cpu_limit": &c.CPULimit} {
+			if !locked(key) && r.PostForm.Has(key) {
+				*dst, err = strconv.Atoi(r.PostFormValue(key))
+				if err != nil {
+					return "", errors.New("enter whole numbers for resource limits")
+				}
+			}
+		}
+		if !locked("retention") && r.PostForm.Has("retention") {
+			d, err := time.ParseDuration(r.PostFormValue("retention"))
 			if err != nil {
-				return "", errors.New("enter whole numbers for resource limits")
+				return "", errors.New("enter a retention duration such as 24h")
+			}
+			c.Retention = config.Duration(d)
+		}
+		if !locked("audiobookshelf_paths") && r.PostForm.Has("paths") {
+			c.SetMappings(r.PostFormValue("paths"))
+			if err = c.RestrictMappings(old); err != nil {
+				return "", err
+			}
+		}
+	} else {
+		// An older open tab must not undo a model change made on the other page.
+		if r.PostFormValue("text_model") != r.PostFormValue("original_text_model") {
+			setText("text_model", &c.TextModel)
+		}
+		if !locked("openai_key") {
+			if r.PostFormValue("clear_openai_key") == "on" {
+				c.OpenAIKey = ""
+			} else if secret := strings.TrimSpace(r.PostFormValue("openai_key")); secret != "" {
+				c.OpenAIKey = secret
 			}
 		}
 	}
-	if !locked("retention") && r.PostForm.Has("retention") {
-		d, err := time.ParseDuration(r.PostFormValue("retention"))
-		if err != nil {
-			return "", errors.New("enter a retention duration such as 24h")
-		}
-		c.Retention = config.Duration(d)
-	}
-	if !locked("audiobookshelf_paths") {
-		c.SetMappings(r.PostFormValue("paths"))
-	}
-	if err = c.RestrictMappings(old); err != nil {
-		return "", err
-	}
-	if !locked("openai_key") {
-		if r.PostFormValue("clear_openai_key") == "on" {
-			c.OpenAIKey = ""
-		} else if secret := strings.TrimSpace(r.PostFormValue("openai_key")); secret != "" {
-			c.OpenAIKey = secret
-		}
-	}
-	if !locked("workers") && r.PostForm.Has("worker_url") {
-		c.Workers, err = workerSettings(r, old.Workers)
-		if err != nil {
-			return "", err
+	if view == settingsAdminAudiobooks {
+		setCheck("accept_incoming", &c.AcceptIncoming)
+		setText("audio_model", &c.AudioModel)
+		setText("instruction", &c.Instruction)
+		if !locked("workers") && r.PostForm.Has("worker_url") {
+			c.Workers, err = workerSettings(r, old.Workers)
+			if err != nil {
+				return "", err
+			}
 		}
 	}
 	effective := c.Effective()
 	if err := effective.Validate(s.Cfg.InsecureHTTP); err != nil {
 		return "", err
 	}
-	if r.PostFormValue("action") == "test" {
+	if testWorker {
 		if len(effective.Workers) == 0 {
 			return "", errors.New("enter a worker URL and token")
 		}
@@ -139,7 +176,7 @@ func (s *Server) saveNarrate(r *http.Request) (string, error) {
 	if err = config.SaveNarrate(s.ConfigPath, c); err != nil {
 		return "", err
 	}
-	return "Narration settings saved. Restart liseur-sync to apply them.", nil
+	return narrateTitle(view) + " settings saved. Restart liseur-sync to apply them.", nil
 }
 
 func workerSettings(r *http.Request, old []config.NarrateWorker) ([]config.NarrateWorker, error) {

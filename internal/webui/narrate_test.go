@@ -39,7 +39,7 @@ func TestForgedNarrateSaveIsAudited(t *testing.T) {
 func TestNarrateAdminEnableSwitch(t *testing.T) {
 	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
 	for _, enabled := range []bool{false, true} {
-		form := narrateForm(csrf, nil)
+		form := narrateForm(csrf, map[string]string{"view": "narrate"})
 		if enabled {
 			form["enabled"] = []string{"on"}
 		}
@@ -54,13 +54,13 @@ func TestNarrateAdminEnableSwitch(t *testing.T) {
 func TestNarrateAdminSettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "env-private")
 	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
-	form := narrateForm(csrf, map[string]string{"enabled": "on", "threads": "3", "openai_key": "ignored", "worker_url": "https://worker", "worker_token": "worker-private", "worker_priority": "10"})
+	form := narrateForm(csrf, map[string]string{"view": "audiobooks", "openai_key": "ignored", "worker_url": "https://worker", "worker_token": "worker-private", "worker_priority": "10"})
 	code, body := postForm(t, ts, cookie, "/ui/admin/narrate", form)
-	if code != 200 || !strings.Contains(body, "Narration settings saved") || strings.Contains(body, "worker-private") || strings.Contains(body, "env-private") {
+	if code != 200 || !strings.Contains(body, "Audiobooks settings saved") || strings.Contains(body, "worker-private") || strings.Contains(body, "env-private") {
 		t.Fatal("save or masking failed")
 	}
 	c, err := config.ReadNarrate(path)
-	if err != nil || !c.Enabled || c.Threads != 3 || c.OpenAIKey != "" || len(c.Workers) != 1 || c.Workers[0].Token != "worker-private" {
+	if err != nil || !c.Enabled || !c.AllowDownload || c.OpenAIKey != "" || len(c.Workers) != 1 || c.Workers[0].Token != "worker-private" {
 		t.Fatal("incorrect disk settings", err)
 	}
 	form["worker_url"] = []string{"https://other"}
@@ -72,14 +72,64 @@ func TestNarrateAdminSettings(t *testing.T) {
 	}
 }
 
+func TestNarrateAdminSharedOpenAI(t *testing.T) {
+	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
+	save := func(view string, fields map[string]string) {
+		t.Helper()
+		fields["view"] = view
+		code, body := postForm(t, ts, cookie, "/ui/admin/narrate", narrateForm(csrf, fields))
+		if code != http.StatusOK || !strings.Contains(body, "settings saved") || !strings.Contains(body, `name="view" value="`+view+`"`) || strings.Contains(body, "private-key") {
+			t.Fatalf("saving %s did not return to the same page with masked credentials", view)
+		}
+	}
+	saved := func() config.NarrateConfig {
+		t.Helper()
+		c, err := config.ReadNarrate(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	initial := saved()
+	save("narrate", map[string]string{"enabled": "on", "threads": "3", "allow_download": "on", "verbose": "on"})
+	save("translation", map[string]string{"openai_key": "private-key-1", "text_model": "shared", "audio_model": "ignored"})
+	_, body := page(t, ts, cookie, "/ui/settings?section=admin&view=audiobooks")
+	if !strings.Contains(body, `name="clear_openai_key"`) || strings.Contains(body, "private-key") || !strings.Contains(body, `name="text_model" value="shared"`) {
+		t.Fatal("audiobooks did not pick up shared settings")
+	}
+	save("audiobooks", map[string]string{
+		"accept_incoming": "on", "openai_key": "private-key-2",
+		"text_model": initial.TextModel, "original_text_model": initial.TextModel,
+		"worker_url": "https://worker", "worker_token": "worker-private", "worker_priority": "10",
+	})
+	c := saved()
+	if c.OpenAIKey != "private-key-2" || c.TextModel != "shared" || c.AudioModel != initial.AudioModel || !c.Verbose || !c.Enabled || c.Threads != 3 {
+		t.Fatal("stale audiobook page replaced unrelated settings")
+	}
+	save("translation", map[string]string{"openai_key": "", "text_model": "translated"})
+	c = saved()
+	if c.OpenAIKey != "private-key-2" || !c.AcceptIncoming || len(c.Workers) != 1 || c.Workers[0].Token != "worker-private" {
+		t.Fatal("translation changed the worker or cleared the shared key")
+	}
+	save("audiobooks", map[string]string{"clear_openai_key": "on", "text_model": "new-model"})
+	_, body = page(t, ts, cookie, "/ui/settings?section=admin&view=translation")
+	if saved().OpenAIKey != "" || strings.Contains(body, `name="clear_openai_key"`) || !strings.Contains(body, `name="text_model" value="new-model"`) || strings.Contains(body, `name="worker_url"`) {
+		t.Fatal("translation did not reflect the updated shared settings")
+	}
+	_, body = page(t, ts, cookie, "/ui/settings?section=admin&view=narrate")
+	if strings.Contains(body, "openai_key") || strings.Contains(body, `name="worker_url"`) || !strings.Contains(body, `name="threads"`) {
+		t.Fatal("wrong settings on the narration page")
+	}
+}
+
 func TestNarrateAdminWorkerOrder(t *testing.T) {
 	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
-	form := narrateForm(csrf, map[string]string{"enabled": "on"})
+	form := narrateForm(csrf, map[string]string{"view": "audiobooks"})
 	save := func(urls, tokens, priorities []string) []config.NarrateWorker {
 		t.Helper()
 		form["worker_url"], form["worker_token"], form["worker_priority"] = urls, tokens, priorities
 		code, body := postForm(t, ts, cookie, "/ui/admin/narrate", form)
-		if code != 200 || !strings.Contains(body, "Narration settings saved") || strings.Contains(body, "secret-") {
+		if code != 200 || !strings.Contains(body, "Audiobooks settings saved") || strings.Contains(body, "secret-") {
 			t.Fatal("worker save or masking failed")
 		}
 		c, err := config.ReadNarrate(path)

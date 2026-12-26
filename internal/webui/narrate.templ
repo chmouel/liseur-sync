@@ -2,7 +2,6 @@ package webui
 
 import "net/url"
 import "strconv"
-import "strings"
 import "github.com/chmouel/liseur-sync/internal/config"
 
 templ generationStatus(prefix, csrf, book, provider string, v generationView) {
@@ -125,71 +124,120 @@ templ recordingFiles(v recordingListing) {
 }
 
 templ adminNarrate(prefix, csrf string, v narrateAdminView, flash Flash) {
-	<h2>Narration</h2>
+	<h2>{ narrateTitle(v.View) }</h2>
 	@adminFlash(flash)
 	<section class="card settings-card">
-		<p class="muted">{ v.Status }</p>
-		if v.Restart {
+		if v.View == settingsAdminNarrate {
+			<p class="muted">{ v.Status }</p>
+		} else if !v.Config.Enabled {
+			<p>Enable <a href={ settingsAdminHref(prefix, settingsAdminNarrate) }>narration</a> to use this feature.</p>
+		} else if v.View == settingsAdminAudiobooks {
+			<p class="muted">{ v.Status }</p>
+		}
+		if v.Restart && flash.Notice=="" {
 			<p>Restart liseur-sync to apply the saved settings.</p>
 		}
 		if v.ReadOnly!="" {
 			<p>{ v.ReadOnly }</p>
 		} else {
-			<form method="post" action={ prefix + "admin/narrate" }>
+			<form class="narrate-settings" method="post" action={ prefix + "admin/narrate" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
-				<label class="check"><input type="checkbox" name="enabled" checked?={ v.Config.Enabled } disabled?={ config.NarrateLocked("enabled") }/>Enable narration</label>
-				<p>Readers can translate or record any book they can open. OpenAI charges for both, including previews.</p>
-				<p class="muted" id="narrate-locked">The server sets the read-only fields through environment variables.</p>
-				<label>OpenAI API key<input type="password" name="openai_key" autocomplete="new-password" disabled?={ config.NarrateLocked("openai_key") }/></label>
-				if v.Config.OpenAIKey!="" && !config.NarrateLocked("openai_key") {
-					<label class="check"><input type="checkbox" name="clear_openai_key"/>Clear saved OpenAI API key</label>
+				<input type="hidden" name="view" value={ v.View }/>
+				if v.View == settingsAdminNarrate {
+					@alignmentSettings(v.Config, flash.Error != "")
+				} else {
+					if v.View == settingsAdminTranslation {
+						<p>Readers can translate any book they can open. OpenAI charges for translations and previews.</p>
+					} else {
+						<p>Readers can record any book they can open. OpenAI charges for recordings and previews.</p>
+					}
+					@sharedOpenAI(v.Config)
+					if v.View == settingsAdminAudiobooks {
+						@audiobookSettings(v.Config, flash.Error != "")
+					} else {
+						<details class="advanced" open?={ flash.Error!="" }>
+							<summary>Advanced</summary>
+							@sharedTextModel(v.Config)
+						</details>
+					}
 				}
-				<details class="advanced" id="narrate-advanced" open?={ flash.Error!="" }>
-					<summary>Advanced</summary>
-					<div class="audiobook-tabs" role="tablist" aria-label="Advanced narration settings" hidden>
-						for _, name := range []string{"Workers", "Models", "Processing", "Files"} {
-							{{ id := strings.ToLower(name) }}
-							<button type="button" class="audiobook-tab" role="tab" id={ "narrate-tab-" + id } aria-controls={ "narrate-" + id } data-audiobook-tab={ id }>{ name }</button>
-						}
-					</div>
-					<div role="tabpanel" id="narrate-workers" aria-labelledby="narrate-tab-workers" data-audiobook-panel="workers">
-						<label class="check"><input type="checkbox" name="accept_incoming" checked?={ v.Config.AcceptIncoming } disabled?={ config.NarrateLocked("accept_incoming") }/>Accept authenticated jobs from scripts and Sync servers</label>
-						<p>Leave the list empty to record here. Otherwise Sync uses the first available worker, lowest priority number first. Each worker uses its own OpenAI account.</p>
-						{{ locked := config.NarrateLocked("workers") }}
-						for i, worker := range v.Config.Workers {
-							@workerRow(i, worker.URL, locked)
-						}
-						if !locked {
-							@workerRow(len(v.Config.Workers), "", false)
-							<p class="muted">Leave a token blank to keep it for the same URL. Clear the URL to remove a worker. Finish its jobs before removing it or replacing its token.</p>
-						}
-					</div>
-					<div role="tabpanel" id="narrate-models" aria-labelledby="narrate-tab-models" data-audiobook-panel="models">
-						<label>Text model<input type="text" name="text_model" value={ v.Config.TextModel } disabled?={ config.NarrateLocked("text_model") }/></label>
-						<label>Audio model<input type="text" name="audio_model" value={ v.Config.AudioModel } disabled?={ config.NarrateLocked("audio_model") }/></label>
-						<label>Narration instructions<input type="text" name="instruction" value={ v.Config.Instruction } disabled?={ config.NarrateLocked("instruction") }/></label>
-					</div>
-					<div role="tabpanel" id="narrate-processing" aria-labelledby="narrate-tab-processing" data-audiobook-panel="processing">
-						<label>Fallback language<input type="text" name="language" value={ v.Config.Language } disabled?={ config.NarrateLocked("language") }/></label>
-						<label>Alignment threads<input type="text" name="threads" value={ strconv.Itoa(v.Config.Threads) } disabled?={ config.NarrateLocked("threads") }/></label>
-						<label>CPU limit (%), 0 disables<input type="text" name="cpu_limit" value={ strconv.Itoa(v.Config.CPULimit) } disabled?={ config.NarrateLocked("cpu_limit") }/></label>
-						<label>Chunk length (seconds)<input type="text" name="chunk_seconds" value={ strconv.Itoa(v.Config.ChunkSeconds) } disabled?={ config.NarrateLocked("chunk_seconds") }/></label>
-						<label class="check"><input type="checkbox" name="verbose" checked?={ v.Config.Verbose } disabled?={ config.NarrateLocked("verbose") }/>Log processing stages</label>
-					</div>
-					<div role="tabpanel" id="narrate-files" aria-labelledby="narrate-tab-files" data-audiobook-panel="files">
-						<label class="check"><input type="checkbox" name="allow_download" checked?={ v.Config.AllowDownload } disabled?={ config.NarrateLocked("allow_download") }/>Download missing alignment models</label>
-						<label>Keep completed jobs for<input type="text" name="retention" value={ v.Config.Retention.Duration().String() } disabled?={ config.NarrateLocked("retention") }/></label>
-						<label>Audiobookshelf folder mappings<textarea name="paths" disabled?={ config.NarrateLocked("audiobookshelf_paths") } placeholder="/remote => /local">{ v.Config.MappingText() }</textarea></label>
-						<p class="muted">Use one mapping per line. Local mounts must be listed in narrate.audio_roots. Leave blank to stream recordings.</p>
-					</div>
-				</details>
+				<p class="muted" id="narrate-locked">The server sets the read-only fields through environment variables.</p>
 				<div class="form-actions">
 					<button type="submit" class="primary">Save</button>
-					<button type="submit" name="action" value="test">Test worker selection</button>
+					if v.View == settingsAdminAudiobooks {
+						<button type="submit" name="action" value="test">Test worker selection</button>
+					}
 				</div>
 			</form>
 		}
 	</section>
+}
+
+templ sharedOpenAI(c config.NarrateConfig) {
+	<label>
+		OpenAI API key
+		if config.NarrateLocked("openai_key") {
+			<input type="password" disabled placeholder="Set by the server"/>
+		} else if c.OpenAIKey!="" {
+			<input type="password" name="openai_key" autocomplete="new-password" placeholder="Saved. Leave blank to keep it."/>
+		} else {
+			<input type="password" name="openai_key" autocomplete="new-password"/>
+		}
+	</label>
+	if c.OpenAIKey!="" && !config.NarrateLocked("openai_key") {
+		<label class="check"><input type="checkbox" name="clear_openai_key"/>Clear saved key for both features</label>
+	}
+	<p class="muted">Translation and Audiobooks share this key and the text model on this server.</p>
+}
+
+templ sharedTextModel(c config.NarrateConfig) {
+	<input type="hidden" name="original_text_model" value={ c.TextModel }/>
+	<label>Shared text model<input type="text" name="text_model" value={ c.TextModel } disabled?={ config.NarrateLocked("text_model") }/></label>
+}
+
+templ audiobookSettings(c config.NarrateConfig, problem bool) {
+	<details class="advanced" id="audiobook-workers" open?={ problem }>
+		<summary>
+			if len(c.Workers)==0 {
+				Audiobook workers (recording locally)
+			} else {
+				Audiobook workers ({ strconv.Itoa(len(c.Workers)) })
+			}
+		</summary>
+		<p>Sync uses the first available worker, lowest priority number first. Each worker uses its own OpenAI key and models. Leave the list empty to record here.</p>
+		{{ locked := config.NarrateLocked("workers") }}
+		for i, worker := range c.Workers {
+			@workerRow(i, worker.URL, locked)
+		}
+		if !locked {
+			@workerRow(len(c.Workers), "", false)
+			<p class="muted">Leave a token blank to keep it for the same URL. Clear the URL to remove a worker. Finish its jobs before removing it or replacing its token.</p>
+		}
+	</details>
+	<details class="advanced" open?={ problem }>
+		<summary>Advanced</summary>
+		<label class="check"><input type="checkbox" name="accept_incoming" checked?={ c.AcceptIncoming } disabled?={ config.NarrateLocked("accept_incoming") }/>Accept authenticated jobs from scripts and Sync servers</label>
+		@sharedTextModel(c)
+		<label>Audio model<input type="text" name="audio_model" value={ c.AudioModel } disabled?={ config.NarrateLocked("audio_model") }/></label>
+		<label>Voice instructions<input type="text" name="instruction" value={ c.Instruction } disabled?={ config.NarrateLocked("instruction") }/></label>
+	</details>
+}
+
+templ alignmentSettings(c config.NarrateConfig, problem bool) {
+	<label class="check"><input type="checkbox" name="enabled" checked?={ c.Enabled } disabled?={ config.NarrateLocked("enabled") }/>Enable narration</label>
+	<p>Match a recording to its ebook to keep reading and listening in sync. Turning narration off also disables translation and audiobook generation.</p>
+	<label>Fallback language<input type="text" name="language" value={ c.Language } disabled?={ config.NarrateLocked("language") }/></label>
+	<details class="advanced" open?={ problem }>
+		<summary>Advanced</summary>
+		<label class="check"><input type="checkbox" name="allow_download" checked?={ c.AllowDownload } disabled?={ config.NarrateLocked("allow_download") }/>Download missing alignment models</label>
+		<label>Alignment threads<input type="text" name="threads" value={ strconv.Itoa(c.Threads) } disabled?={ config.NarrateLocked("threads") }/></label>
+		<label>CPU limit (%), 0 disables<input type="text" name="cpu_limit" value={ strconv.Itoa(c.CPULimit) } disabled?={ config.NarrateLocked("cpu_limit") }/></label>
+		<label>Chunk length (seconds)<input type="text" name="chunk_seconds" value={ strconv.Itoa(c.ChunkSeconds) } disabled?={ config.NarrateLocked("chunk_seconds") }/></label>
+		<label>Keep completed jobs for<input type="text" name="retention" value={ c.Retention.Duration().String() } disabled?={ config.NarrateLocked("retention") }/></label>
+		<label class="check"><input type="checkbox" name="verbose" checked?={ c.Verbose } disabled?={ config.NarrateLocked("verbose") }/>Log processing stages</label>
+		<label>Audiobookshelf folder mappings<textarea name="paths" disabled?={ config.NarrateLocked("audiobookshelf_paths") } placeholder="/remote => /local">{ c.MappingText() }</textarea></label>
+		<p class="muted">Use one mapping per line. Local mounts must be listed in narrate.audio_roots. Leave blank to stream recordings.</p>
+	</details>
 }
 
 templ workerRow(index int, base string, locked bool) {

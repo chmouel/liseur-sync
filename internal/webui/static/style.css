@@ -489,25 +489,18 @@ details.advanced[open] > summary::before { content: "−"; }
 	font-weight: 600;
 }
 .settings-card > form { max-width: 36rem; }
-form:not(:has(:disabled)) > #narrate-locked { display: none; }
-#narrate-advanced { container-type: inline-size; }
-#narrate-advanced > summary { padding-block: .6rem; }
-#narrate-advanced .audiobook-tabs { flex-wrap: wrap; }
-@container (max-width: 17rem) {
-	#narrate-advanced .audiobook-tab { flex: 1 0 42%; }
-}
-#narrate-advanced .audiobook-tabs[hidden],
-#narrate-advanced:not([open]) + .form-actions [value="test"],
-#narrate-advanced:has(#narrate-workers[hidden]) + .form-actions [value="test"] { display: none; }
-#narrate-advanced fieldset { min-width: 0; }
+.narrate-settings:not(:has(:disabled)) > #narrate-locked,
+#audiobook-workers:not([open]) ~ .form-actions [value="test"] { display: none; }
+.narrate-settings .advanced > summary { padding-block: .6rem; }
+.narrate-settings fieldset { min-width: 0; }
 .card > h2 + .muted { font-size: .87rem; margin-top: -.15rem; max-width: 65ch; }
 .card form > label:not(.check), .card form > p:has(input, select, textarea),
-.card fieldset > label:not(.check), #narrate-advanced [role="tabpanel"] > label:not(.check) {
+.card fieldset > label:not(.check), .narrate-settings details > label:not(.check) {
 	display: grid; gap: .5rem; max-width: 36rem; margin: 1.1rem 0;
 }
 .card form > label:not(.check) > :is(input, select, textarea),
 .card fieldset > label:not(.check) > :is(input, select, textarea),
-#narrate-advanced [role="tabpanel"] > label:not(.check) > :is(input, textarea) { width: 100%; min-width: 0; }
+.narrate-settings details > label:not(.check) > :is(input, textarea) { width: 100%; min-width: 0; }
 .card fieldset { margin: 1.5rem 0; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .card fieldset legend { padding: 0 .4rem; color: var(--ink-dim); font-size: .8rem; font-weight: 600; }
 .card fieldset label:last-child { margin-bottom: 0; }

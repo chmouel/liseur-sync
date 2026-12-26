@@ -2475,7 +2475,7 @@ ordinary changes feed. See [Spotify API limits](adr/0070-spotify-audiobooks.md).
 
 ## Narration jobs
 
-Enable incoming jobs in Administration → Narration and mint a dedicated
+Enable incoming jobs in Administration → Audiobooks → Advanced and mint a dedicated
 token. The scripts use `LISEUR_SYNC_URL` and `LISEUR_SYNC_TOKEN`. Use a
 `narrate` token for scripts. Each token sees only its own jobs.
 
