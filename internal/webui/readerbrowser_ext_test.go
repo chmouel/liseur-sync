@@ -109,6 +109,11 @@ func utf16LEWithBOM(text string) []byte {
 // an engine that laid pages out wrong or not at all (ADR-0012).
 func browserTestEPUB(t *testing.T) []byte {
 	t.Helper()
+	return browserTestEPUBVersion(t, "3.0")
+}
+
+func browserTestEPUBVersion(t *testing.T, version string) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
 	stored, err := w.CreateHeader(&zip.FileHeader{Name: "mimetype", Method: zip.Store})
@@ -206,7 +211,7 @@ func browserTestEPUB(t *testing.T) []byte {
 		spine += fmt.Sprintf("<itemref idref=\"c%d\"/>", i)
 	}
 	files["OEBPS/content.opf"] = `<?xml version="1.0"?>
-<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<package xmlns="http://www.idpf.org/2007/opf" version="` + version + `" unique-identifier="id">
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Moby-Dick</dc:title></metadata>
   <manifest>
     ` + manifest + `

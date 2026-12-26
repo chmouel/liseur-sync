@@ -97,6 +97,9 @@ templ editionPicker(path, csrf string, v editionView) {
 				</fieldset>
 				<output class="edition-selected"></output>
 			}
+			if v.Upgrade {
+				<p>Narrate will convert your copy to EPUB 3 for translation. The original EPUB 2 file stays unchanged.</p>
+			}
 			<fieldset class="edition-quality">
 				<legend>Translation quality</legend>
 				for _, q := range []string{"fast","standard","literary"} {

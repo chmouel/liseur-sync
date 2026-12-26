@@ -407,3 +407,17 @@ func TestEPUB3FallsBackToNCXWhenNavDocumentMissing(t *testing.T) {
 }
 
 var _ io.ReaderAt = guardedArchive{}
+
+func TestPackageVersionRejectsInvalidRoot(t *testing.T) {
+	for _, pkg := range []string{
+		`<package version="2.0"/>`,
+		`<!DOCTYPE package [<!ENTITY test "x">]>` + readerPackage,
+		`<package`,
+	} {
+		entries := validEntries()
+		entries[2].body = pkg
+		data := makeEPUB(t, entries...)
+		_, err := PackageVersion(t.Context(), bytes.NewReader(data), int64(len(data)), DefaultLimits())
+		requireCode(t, err, CodeInvalidEPUB)
+	}
+}

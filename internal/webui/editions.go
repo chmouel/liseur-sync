@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/chmouel/liseur-sync/internal/content"
+	"github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/narrate"
 	"github.com/chmouel/liseur-sync/internal/store"
 	"golang.org/x/text/language"
@@ -22,8 +24,8 @@ type editionService interface {
 
 type editionView struct {
 	narrate.Edition
-	ID              string
-	Available, Open bool
+	ID                       string
+	Available, Open, Upgrade bool
 }
 
 func (v editionView) active() bool { return v.Job != "" || v.State == "submitting" }
@@ -119,7 +121,8 @@ func (v editionView) choices() []editionLanguage {
 	return choices
 }
 
-func (s *Server) languages(r *http.Request, u *store.User, id string) *editionView {
+func (s *Server) languages(r *http.Request, u *store.User, book store.CatalogBook) *editionView {
+	id := book.ID
 	svc, ok := s.Downloads.(editionService)
 	if !ok {
 		return nil
@@ -132,6 +135,13 @@ func (s *Server) languages(r *http.Request, u *store.User, id string) *editionVi
 	v := &editionView{Edition: e, ID: id, Available: available}
 	if v.Revision == "" && !available && !v.active() && !v.paused() {
 		return nil
+	}
+	if available && v.Revision == "" && !v.active() {
+		if f, size, err := content.NewFiles(s.St).OpenBook(ctx, book); err == nil {
+			version, _ := epub.PackageVersion(ctx, f, size, s.Cfg.EPUBLimits())
+			_ = f.Close()
+			v.Upgrade = version == "2.0"
+		}
 	}
 	if len(e.Languages) == 0 {
 		if rel, err := s.St.CatalogBookRelationsForBooks(ctx, u.ID, []string{id}); err == nil && len(rel.Languages[id]) > 0 {
@@ -207,7 +217,12 @@ func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request, a store
 	if v.active() && v.Version == r.URL.Query().Get("version") {
 		_ = editionProgress(prefix, v).Render(r.Context(), w)
 	} else {
-		current := s.languages(r, u, id)
+		book, err := s.St.CatalogBookByID(r.Context(), u.ID, id)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		current := s.languages(r, u, book)
 		if current == nil {
 			w.Header().Set("HX-Refresh", "true")
 			return

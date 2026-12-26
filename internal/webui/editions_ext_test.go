@@ -3,6 +3,7 @@
 package webui_test
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,7 +13,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/chmouel/liseur-sync/internal/api"
 	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/narrate"
 )
 
 func TestBookLanguages(t *testing.T) {
@@ -132,4 +135,35 @@ func TestBookLanguages(t *testing.T) {
 		}
 	}
 	post(404)
+}
+
+type editionFixture struct {
+	*api.Server
+	edition narrate.Edition
+}
+
+func (f editionFixture) BookEdition(context.Context, string, string, bool) (narrate.Edition, bool, error) {
+	return f.edition, true, nil
+}
+
+func TestEditionConversionNotice(t *testing.T) {
+	f := newBooksFixture(t)
+	older := f.addBook(t, "older", browserTestEPUBVersion(t, "2.0"))
+	newer := f.addBook(t, "newer", browserTestEPUB(t))
+	for _, tc := range []struct {
+		book    string
+		edition narrate.Edition
+		want    bool
+	}{
+		{older, narrate.Edition{}, true},
+		{older, narrate.Edition{State: "failed", Target: "fr"}, true},
+		{older, narrate.Edition{Revision: "saved", Languages: []string{"en", "fr"}}, false},
+		{newer, narrate.Edition{}, false},
+	} {
+		f.ui.Downloads = editionFixture{f.api, tc.edition}
+		_, page := f.get(t, "/ui/books/"+tc.book, f.cookie)
+		if got := strings.Contains(page, "convert your copy to EPUB 3"); got != tc.want {
+			t.Errorf("conversion notice for %+v: got %t", tc, got)
+		}
+	}
 }

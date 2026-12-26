@@ -32,7 +32,7 @@ type Publication struct {
 	fontObfuscation map[string]string
 }
 
-func OpenPublication(ctx context.Context, source io.ReaderAt, size int64, limits Limits) (*Publication, error) {
+func openPublicationArchive(ctx context.Context, source io.ReaderAt, size int64, limits Limits) (*publicationArchive, error) {
 	if ctx == nil || source == nil || size < 0 || limits.Validate() != nil {
 		return nil, ErrInvalidValidationInput
 	}
@@ -67,13 +67,6 @@ func OpenPublication(ctx context.Context, source io.ReaderAt, size int64, limits
 		total += f.UncompressedSize64
 		a.entries[name] = f
 	}
-	control := func(name string) ([]byte, error) {
-		f := a.entries[name]
-		if f == nil {
-			return nil, validationError(CodeInvalidEPUB, errors.New("missing EPUB control document"))
-		}
-		return readMetadata(ctx, f, limits.MaxMetadataBytes)
-	}
 	mimetype := a.entries["mimetype"]
 	if mimetype == nil {
 		return nil, validationError(CodeInvalidEPUB, errors.New("missing mimetype"))
@@ -81,15 +74,66 @@ func OpenPublication(ctx context.Context, source io.ReaderAt, size int64, limits
 	if err := validateMimetype(ctx, mimetype, limits.MaxMetadataBytes); err != nil {
 		return nil, err
 	}
-	container, err := control("META-INF/container.xml")
+	return a, nil
+}
+
+func (a *publicationArchive) control(ctx context.Context, name string) ([]byte, error) {
+	f := a.entries[name]
+	if f == nil {
+		return nil, validationError(CodeInvalidEPUB, errors.New("missing EPUB control document"))
+	}
+	return readMetadata(ctx, f, a.limits.MaxMetadataBytes)
+}
+
+func (a *publicationArchive) packageDocument(ctx context.Context) (string, []byte, error) {
+	container, err := a.control(ctx, "META-INF/container.xml")
+	if err != nil {
+		return "", nil, err
+	}
+	name, err := parseContainer(container, a.limits.MaxXMLDepth)
+	if err != nil {
+		return "", nil, err
+	}
+	raw, err := a.control(ctx, name)
+	return name, raw, err
+}
+
+// PackageVersion reads the OPF version without opening chapters or building a reading order.
+func PackageVersion(ctx context.Context, source io.ReaderAt, size int64, limits Limits) (string, error) {
+	a, err := openPublicationArchive(ctx, source, size, limits)
+	if err != nil {
+		return "", err
+	}
+	_, raw, err := a.packageDocument(ctx)
+	if err != nil {
+		return "", err
+	}
+	dec := xml.NewDecoder(bytes.NewReader(raw))
+	for {
+		tok, err := dec.Token()
+		if err != nil {
+			return "", validationError(CodeInvalidEPUB, err)
+		}
+		switch root := tok.(type) {
+		case xml.Directive:
+			if err := checkDirective(root); err != nil {
+				return "", err
+			}
+		case xml.StartElement:
+			if root.Name.Local != "package" || root.Name.Space != "http://www.idpf.org/2007/opf" {
+				return "", validationError(CodeInvalidEPUB, errors.New("invalid package document root"))
+			}
+			return unqualifiedAttribute(root.Attr, "version"), nil
+		}
+	}
+}
+
+func OpenPublication(ctx context.Context, source io.ReaderAt, size int64, limits Limits) (*Publication, error) {
+	a, err := openPublicationArchive(ctx, source, size, limits)
 	if err != nil {
 		return nil, err
 	}
-	packagePath, err := parseContainer(container, limits.MaxXMLDepth)
-	if err != nil {
-		return nil, err
-	}
-	packageXML, err := control(packagePath)
+	packagePath, packageXML, err := a.packageDocument(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +143,7 @@ func OpenPublication(ctx context.Context, source io.ReaderAt, size int64, limits
 	}
 	var fontObfuscation map[string]string
 	if _, exists := a.entries["META-INF/encryption.xml"]; exists {
-		data, err := control("META-INF/encryption.xml")
+		data, err := a.control(ctx, "META-INF/encryption.xml")
 		if err != nil {
 			return nil, err
 		}

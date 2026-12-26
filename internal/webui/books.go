@@ -166,7 +166,7 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	}
 	v.CanRead = bookReadable(book)
 	if v.Present && book.MediaType == "application/epub+zip" {
-		v.Edition = s.languages(r, u, book.ID)
+		v.Edition = s.languages(r, u, book)
 	}
 	if link, err := s.St.UserBookWork(r.Context(), readerID(u), book.ID); err == nil {
 		readings, err := s.St.WorkReadings(r.Context(), readerID(u), []string{link.WorkID})
