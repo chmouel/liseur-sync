@@ -228,6 +228,7 @@ var registeredRouteGates = map[string]routeGate{
 	"GET /v1/books/{id}/translations":                                         gateLibraryRead,
 	"GET /v1/books/{id}/translations/download":                                gateLibraryRead,
 	"HEAD /v1/books/{id}/translations/download":                               gateLibraryRead,
+	"PUT /v1/books/{id}/reading-language":                                     gateResolveBoth,
 	"POST /v1/books/{id}/translations":                                        gateBookTranslation,
 	"DELETE /v1/books/{id}/translations/jobs/{job}":                           gateBookTranslation,
 	"GET /v1/books/{id}/download":                                             gateLibraryRead,

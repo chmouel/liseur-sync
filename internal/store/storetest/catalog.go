@@ -760,3 +760,38 @@ func testCatalogResolutionFillsMissingWorkMetadata(t *testing.T, open OpenFunc) 
 		t.Fatalf("resolved work metadata: %+v %v", got, err)
 	}
 }
+
+func testReadingLanguage(t *testing.T, open OpenFunc) {
+	s := open(t)
+	ctx := t.Context()
+	f := MkFolder(t, s, "languages", store.FolderPlain)
+	a, b := MkUser(t, s, "alice"), MkUser(t, s, "bob")
+	now := time.Now().UTC()
+	doReconcile(t, s, f.ID, []store.ObservedBook{{RelativePath: "a.epub", SizeBytes: 10, MTime: now, ContentSHA256: "lang", Title: "Book"}}, true, now)
+	id := knownByPath(t, s, f.ID)["a.epub"].ID
+	for _, u := range []store.User{a, b} {
+		if err := s.AssignUserFolder(ctx, u.ID, f.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, lang := range []string{"fr", "de"} {
+		if err := s.SetReadingLanguage(ctx, a.ID, id, lang); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := s.ReadingLanguage(ctx, a.ID, id); err != nil || got != lang {
+			t.Fatalf("saved language %q: %v", got, err)
+		}
+	}
+	if got, err := s.ReadingLanguage(ctx, b.ID, id); err != nil || got != "" {
+		t.Fatalf("other reader got %q: %v", got, err)
+	}
+	if err := s.UnassignUserFolder(ctx, a.ID, f.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReadingLanguage(ctx, a.ID, id); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("read after revoke: %v", err)
+	}
+	if err := s.SetReadingLanguage(ctx, a.ID, id, "it"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("update after revoke: %v", err)
+	}
+}

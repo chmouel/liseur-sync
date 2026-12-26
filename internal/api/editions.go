@@ -112,6 +112,25 @@ func (s *Server) StartTranslations(ctx context.Context, dir string) {
 	}
 }
 
+func (s *Server) handleReadingLanguage(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Language string `json:"language"`
+	}
+	if !decodeSingleJSONBody(w, r, 1024, &input) {
+		return
+	}
+	if input.Language == "" {
+		writeError(w, 400, "choose a reading language")
+		return
+	}
+	_, code, err := s.ChangeEdition(r.Context(), readerID(r), r.PathValue("id"), narrate.EditionChange{Action: "read", Languages: []string{input.Language}})
+	if err != nil {
+		writeError(w, code, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) handleTranslations(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user, id := readerID(r), r.PathValue("id")

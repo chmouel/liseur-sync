@@ -2,11 +2,14 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 
@@ -35,17 +38,30 @@ func (s *Server) HandlePublication(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusGone, "no readable file for this book")
 		return
 	}
-	if digest := r.PathValue("digest"); digest != "" && digest != book.ContentSHA256 {
-		writeError(w, http.StatusConflict, "publication changed; reload the book")
-		return
-	}
 	file, size, err := s.Files.OpenBook(r.Context(), book)
 	if err != nil {
 		writeDownloadError(w, err)
 		return
 	}
 	defer file.Close()
-	idx, err := s.publicationIndex(r.Context(), book.ContentSHA256, file, size)
+	versionID := book.ContentSHA256
+	lang := r.URL.Query().Get("language")
+	digest := r.PathValue("digest")
+	if lang != "" || (digest != "" && digest != versionID) {
+		var translated *os.File
+		translated, size, versionID, lang, err = s.openRendition(book, lang, digest)
+		if err != nil {
+			if digest == "" {
+				writeError(w, http.StatusNotFound, "reading language unavailable")
+			} else {
+				writeError(w, http.StatusConflict, "publication changed; reload the book")
+			}
+			return
+		}
+		defer translated.Close()
+		file = translated
+	}
+	idx, err := s.renditionIndex(r.Context(), versionID, file, size, lang)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid or unsupported EPUB")
 		return
@@ -61,7 +77,7 @@ func (s *Server) HandlePublication(w http.ResponseWriter, r *http.Request) {
 		data, size, err := epub.OpenIndexedResource(file, size, idx, resource)
 		if errors.Is(err, epub.ErrPublicationChanged) {
 			if s.PublicationIndexes != nil {
-				s.PublicationIndexes.Evict(book.ContentSHA256)
+				s.PublicationIndexes.Evict(versionID)
 			}
 			writeError(w, http.StatusConflict, "publication changed; reload the book")
 			return
@@ -81,7 +97,11 @@ func (s *Server) HandlePublication(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base := "/v1/books/" + url.PathEscape(book.ID) + "/publication/"
-	version := base + book.ContentSHA256 + "/"
+	version := base + versionID + "/"
+	self := base + "manifest.json"
+	if lang != "" {
+		self += "?language=" + url.QueryEscape(lang)
+	}
 	var value any
 	mediaType := "application/webpub+json"
 	if strings.HasSuffix(r.URL.Path, "/positions.json") {
@@ -105,7 +125,7 @@ func (s *Server) HandlePublication(w http.ResponseWriter, r *http.Request) {
 	publicationURLs(body, version+"resources/", idx)
 	if mediaType == "application/webpub+json" {
 		body["links"] = []map[string]any{
-			{"rel": "self", "href": base + "manifest.json", "type": mediaType},
+			{"rel": "self", "href": self, "type": mediaType},
 			{"rel": "http://readium.org/position-list", "href": version + "positions.json", "type": "application/vnd.readium.position-list+json"},
 			{"rel": "package", "href": version + "resources/" + (&url.URL{Path: idx.PackagePath}).String(), "type": "application/oebps-package+xml"},
 		}
@@ -122,18 +142,57 @@ func (s *Server) HandlePublication(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// A language and the shared EPUB revision together identify one reading
+// order. Resolve versioned requests against the current edition only, even
+// when its old index is still cached.
+func (s *Server) openRendition(book store.CatalogBook, lang, digest string) (*os.File, int64, string, string, error) {
+	t := s.translations
+	if t == nil {
+		return nil, 0, "", "", store.ErrNotFound
+	}
+	e := newEdition(book)
+	defer t.lock(e)()
+	if t.load(&e) != nil || e.Revision == "" {
+		return nil, 0, "", "", store.ErrNotFound
+	}
+	for i, code := range e.Languages {
+		if i == 0 || (lang != "" && code != lang) {
+			continue
+		}
+		version := fmt.Sprintf("%x", sha256.Sum256([]byte(e.Revision+"\x00"+code)))
+		if digest != "" && version != digest {
+			continue
+		}
+		f, err := os.Open(t.file(e))
+		if err != nil {
+			return nil, 0, "", "", err
+		}
+		stat, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return nil, 0, "", "", err
+		}
+		return f, stat.Size(), version, code, nil
+	}
+	return nil, 0, "", "", store.ErrNotFound
+}
+
 // publicationIndex returns the cached epub.Index for digest, or opens and
 // parses the archive and caches the result. This is the one place a
 // publication resource request pays for preflightZIP, control document
 // validation and the toolkit parser; every other request for the same
 // digest reuses the result.
 func (s *Server) publicationIndex(ctx context.Context, digest string, file io.ReaderAt, size int64) (*epub.Index, error) {
+	return s.renditionIndex(ctx, digest, file, size, "")
+}
+
+func (s *Server) renditionIndex(ctx context.Context, digest string, file io.ReaderAt, size int64, lang string) (*epub.Index, error) {
 	if s.PublicationIndexes != nil {
 		if idx, ok := s.PublicationIndexes.Get(digest); ok {
 			return idx, nil
 		}
 	}
-	p, err := epub.OpenPublication(ctx, file, size, epub.DefaultLimits())
+	p, err := epub.OpenRendition(ctx, file, size, epub.DefaultLimits(), lang)
 	if err != nil {
 		return nil, err
 	}

@@ -595,6 +595,10 @@ func readMetadata(
 }
 
 func parseContainer(value []byte, maxDepth int) (string, error) {
+	return parseContainerLanguage(value, maxDepth, "")
+}
+
+func parseContainerLanguage(value []byte, maxDepth int, lang string) (string, error) {
 	const containerNamespace = "urn:oasis:names:tc:opendocument:xmlns:container"
 	decoder := xml.NewDecoder(bytes.NewReader(value))
 	depth := 0
@@ -652,7 +656,14 @@ func parseContainer(value []byte, maxDepth int) (string, error) {
 					if err != nil {
 						return "", validationError(CodeUnsafeArchive, err)
 					}
-					if packagePath == "" {
+					if lang != "" {
+						const rendition = "http://www.idpf.org/2013/rendition"
+						for _, attr := range typed.Attr {
+							if attr.Name.Space == rendition && attr.Name.Local == "language" && attr.Value == lang {
+								packagePath = clean
+							}
+						}
+					} else if packagePath == "" {
 						packagePath = clean
 					}
 				}

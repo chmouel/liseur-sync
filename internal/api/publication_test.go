@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chmouel/liseur-sync/internal/narrate"
+	export "github.com/chmouel/liseur-sync/internal/narrate/epub"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
@@ -205,5 +207,103 @@ func TestPublicationRoutesRecheckGrantsAndVersion(t *testing.T) {
 	resp, _ := f.get(t, base+digest+"/resources/OPS/one.xhtml", read)
 	if resp.StatusCode != 409 {
 		t.Fatalf("changed file: %d", resp.StatusCode)
+	}
+}
+
+func TestSharedReadingLanguages(t *testing.T) {
+	f := newFolderFixture(t)
+	id, digest := f.publish(t, "bilingual", publicationEPUB(t))
+	f.srv.PublicationIndexes = NewPublicationIndexCache(4)
+	f.srv.StartTranslations(t.Context(), t.TempDir())
+	e := edition{Book: id, Edition: narrate.Edition{Source: digest, Revision: "version1", Languages: []string{"en", "fr"}}}
+	a, err := export.OpenArchive(filepath.Join(f.root, "bilingual.epub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	book, err := a.PrepareTranslation("fr", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, p := range book.Paragraphs {
+		lines = append(lines, "Bonjour "+p.Text)
+	}
+	var data bytes.Buffer
+	if err := book.Write(a, &data, lines); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.srv.translations.file(e), data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.srv.translations.save(e); err != nil {
+		t.Fatal(err)
+	}
+	base := "/v1/books/" + id
+	choose := func(lang string, want int) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPut, f.ts.URL+base+"/reading-language", strings.NewReader(`{"language":"`+lang+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+f.token)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("choose %s: %d", lang, res.StatusCode)
+		}
+	}
+	choose("fr", 204)
+	choose("it", 400)
+	other := f.mintToken(t, f.other.ID, store.ScopeLibraryRead)
+	for token, lang := range map[string]string{f.token: "fr", other: "en"} {
+		if code, status := getJSON(t, f.ts.URL+base+"/translations", token); code != 200 || status["reading_language"] != lang {
+			t.Fatalf("preference: %d %v", code, status)
+		}
+	}
+	manifest := base + "/publication/manifest.json"
+	code, status := getJSON(t, f.ts.URL+manifest+"?language=fr", f.token)
+	if code != 200 {
+		t.Fatalf("translated manifest: %d %v", code, status)
+	}
+	path := status["readingOrder"].([]any)[0].(map[string]any)["href"].(string)
+	if !strings.HasSuffix(path, "/OPS/liseur-fr-one.xhtml") {
+		t.Fatalf("wrong spine: %s", path)
+	}
+	if res, raw := f.get(t, path, f.token); res.StatusCode != 200 || !bytes.Contains(raw, []byte("Bonjour")) {
+		t.Fatalf("translated resource %d", res.StatusCode)
+	}
+	for _, l := range status["links"].([]any) {
+		link := l.(map[string]any)
+		if res, _ := f.get(t, link["href"].(string), f.token); res.StatusCode != 200 {
+			t.Fatalf("broken link %v", link)
+		}
+	}
+	if res, _ := f.get(t, strings.Replace(path, "liseur-fr-one", "one", 1), f.token); res.StatusCode != 404 {
+		t.Fatalf("access outside rendition: %d", res.StatusCode)
+	}
+	if res, raw := f.get(t, manifest, f.token); res.StatusCode != 200 || bytes.Contains(raw, []byte("liseur-fr")) {
+		t.Fatal("original manifest changed")
+	}
+	if res, _ := f.get(t, manifest+"?language=it", f.token); res.StatusCode != 404 {
+		t.Fatal("unavailable language served")
+	}
+	choose("en", 204)
+	if err := f.st.UnassignUserFolder(t.Context(), f.user.ID, f.folder.ID); err != nil {
+		t.Fatal(err)
+	}
+	choose("fr", 404)
+	if res, _ := f.get(t, path, f.token); res.StatusCode != 404 {
+		t.Fatal("revoked reader could read cached language")
+	}
+	e.Revision = "version2"
+	if err := f.srv.translations.save(e); err != nil {
+		t.Fatal(err)
+	}
+	if res, _ := f.get(t, path, other); res.StatusCode != 409 {
+		t.Fatalf("stale translation: %d", res.StatusCode)
 	}
 }

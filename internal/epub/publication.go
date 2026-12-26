@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"html"
 	"io"
 	"math"
 	"net/url"
@@ -85,12 +86,12 @@ func (a *publicationArchive) control(ctx context.Context, name string) ([]byte, 
 	return readMetadata(ctx, f, a.limits.MaxMetadataBytes)
 }
 
-func (a *publicationArchive) packageDocument(ctx context.Context) (string, []byte, error) {
+func (a *publicationArchive) packageDocument(ctx context.Context, lang string) (string, []byte, error) {
 	container, err := a.control(ctx, "META-INF/container.xml")
 	if err != nil {
 		return "", nil, err
 	}
-	name, err := parseContainer(container, a.limits.MaxXMLDepth)
+	name, err := parseContainerLanguage(container, a.limits.MaxXMLDepth, lang)
 	if err != nil {
 		return "", nil, err
 	}
@@ -104,7 +105,7 @@ func PackageVersion(ctx context.Context, source io.ReaderAt, size int64, limits 
 	if err != nil {
 		return "", err
 	}
-	_, raw, err := a.packageDocument(ctx)
+	_, raw, err := a.packageDocument(ctx, "")
 	if err != nil {
 		return "", err
 	}
@@ -129,11 +130,17 @@ func PackageVersion(ctx context.Context, source io.ReaderAt, size int64, limits 
 }
 
 func OpenPublication(ctx context.Context, source io.ReaderAt, size int64, limits Limits) (*Publication, error) {
+	return OpenRendition(ctx, source, size, limits, "")
+}
+
+// OpenRendition selects one language from a multilingual EPUB. An empty
+// language opens the default package, like a single-language EPUB.
+func OpenRendition(ctx context.Context, source io.ReaderAt, size int64, limits Limits, lang string) (*Publication, error) {
 	a, err := openPublicationArchive(ctx, source, size, limits)
 	if err != nil {
 		return nil, err
 	}
-	packagePath, packageXML, err := a.packageDocument(ctx)
+	packagePath, packageXML, err := a.packageDocument(ctx, lang)
 	if err != nil {
 		return nil, err
 	}
@@ -157,6 +164,11 @@ func OpenPublication(ctx context.Context, source io.ReaderAt, size int64, limits
 		if a.entries[name] != nil {
 			return nil, validationError(CodeUnsupportedDRM, errors.New("protected publication"))
 		}
+	}
+	if lang != "" {
+		// Readium opens the first rootfile. Give it only the selected package
+		// while keeping archive offsets and resource bytes intact.
+		a.container = []byte(`<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="` + html.EscapeString(packagePath) + `" media-type="application/oebps-package+xml"/></rootfiles></container>`)
 	}
 	builder, err := readium.NewParser(readium.ArchiveEntryLength{PageLength: 1024}).Parse(ctx, publicationAsset{}, a)
 	if err != nil {
@@ -589,6 +601,7 @@ func (publicationAsset) CreateFetcher(context.Context, asset.Dependencies, strin
 }
 
 type publicationArchive struct {
+	container    []byte
 	entries      map[string]*zip.File
 	limits       Limits
 	metadataOnly bool
@@ -605,7 +618,11 @@ func (a *publicationArchive) Get(_ context.Context, link manifest.Link) fetcher.
 	if err != nil || f == nil || !f.Mode().IsRegular() {
 		return fetcher.NewFailureResource(link, fetcher.NotFound(nil))
 	}
-	return &publicationResource{a: a, file: f, link: link}
+	resource := &publicationResource{a: a, file: f, link: link}
+	if name == "META-INF/container.xml" && a.container != nil {
+		return fetcher.NewTransformingResource(resource, true, func([]byte) []byte { return a.container })
+	}
+	return resource
 }
 
 type publicationResource struct {

@@ -1837,6 +1837,7 @@ var migrations = []string{
 	catalogAudioChanges,
 	store.NarratePairingSchema,
 	store.RecordingRevisionSchema,
+	store.ReadingLanguageSchema,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1876,6 +1877,7 @@ func migrationsThrough(name string) ([]string, bool) {
 		"translationPullIndex":     translationPullIndex,
 		"catalogChanges":           catalogChanges,
 		"recordingRevision":        store.RecordingRevisionSchema,
+		"readingLanguage":          store.ReadingLanguageSchema,
 		"catalogAudioChanges":      catalogAudioChanges,
 		"workEvaluations":          workEvaluations,
 		"spotifyAudiobooks":        spotifyAudiobooks,

@@ -384,6 +384,7 @@ func Run(t *testing.T, open OpenFunc) {
 		testConcurrentAnnotationPush(t, open)
 	})
 	t.Run("Vocabulary", func(t *testing.T) { testVocabulary(t, open) })
+	t.Run("ReadingLanguage", func(t *testing.T) { testReadingLanguage(t, open) })
 	t.Run("Spotify", func(t *testing.T) { testSpotify(t, open) })
 	t.Run("NarratePairing", func(t *testing.T) { testNarratePairing(t, open) })
 	t.Run("SpotifyStateWorkHead", func(t *testing.T) { testSpotifyStateWorkHead(t, open) })

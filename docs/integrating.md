@@ -241,6 +241,15 @@ After obtaining the browser token, request:
 GET /v1/books/{id}/publication/manifest.json
 ```
 
+For a multilingual book, `GET /v1/books/{id}/translations` lists the
+original language first in `languages` and returns the account’s
+`reading_language`. To remember a choice across devices, send
+`{"language":"fr"}` to `PUT /v1/books/{id}/reading-language` with
+`library-read` and `sync`. This selects an existing language without
+starting a translation. Request `manifest.json?language=fr` to read
+the French translation. Omit the query to read the original. Use the
+links as returned, since each translation has its own version.
+
 The manifest contains a Readium position-list link and a package link.
 Fetch both with the same bearer token. The package and reading-order
 links point below `/v1/books/{id}/publication/{sha256}/resources/` and

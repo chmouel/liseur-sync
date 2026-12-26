@@ -2856,6 +2856,11 @@ type Store interface {
 	RollupsInRange(ctx context.Context, userID, fromDay, toDay string) ([]SessionRollup, error)
 	RollupsForWork(ctx context.Context, userID, workID string) ([]SessionRollup, error)
 
+	// ReadingLanguage returns the reader's preferred rendition, or an empty
+	// string when none was chosen. Both operations require a folder grant.
+	ReadingLanguage(ctx context.Context, userID, bookID string) (string, error)
+	SetReadingLanguage(ctx context.Context, userID, bookID, language string) error
+
 	// NarrateToken returns the token a liseur-narrate server gave
 	// this instance when it paired, keyed by the server's base URL, or
 	// ErrNotFound. PutNarrateToken replaces it.

@@ -3473,6 +3473,31 @@ paths:
         "403": { $ref: "#/components/responses/Error", description: "The token lacks library-read or sync" }
         "413": { $ref: "#/components/responses/Error", description: "Request body too large" }
 
+  /v1/books/{id}/reading-language:
+    put:
+      tags: [library]
+      summary: Remember the reader’s language for this book
+      description: Requires library-read and sync. Select a language listed by the shared edition, including the original. This never starts a translation.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [language]
+              properties:
+                language: { type: string }
+      responses:
+        "204": { description: Language saved for this reader }
+        "400": { $ref: "#/components/responses/Error", description: "Invalid or unavailable language" }
+        "413": { $ref: "#/components/responses/Error", description: "Request exceeds 1024 bytes" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /v1/books/{id}/translations:
     get:
       tags: [library]
@@ -3492,7 +3517,8 @@ paths:
                   available: { type: boolean }
                   source: { type: string }
                   revision: { type: string }
-                  languages: { type: array, items: { type: string } }
+                  languages: { type: array, items: { type: string }, description: Original language first }
+                  reading_language: { type: string, description: Current account’s choice or the original when a multilingual edition is available }
                   job: { type: string }
                   target: { type: string }
                   quality: { type: string }
@@ -3613,14 +3639,15 @@ paths:
       summary: Fetch a book's Readium publication manifest
       security: [{ deviceToken: [] }]
       description: |
-        Returns a Readium Web Publication manifest for the catalogued EPUB.
-        Its reading-order and resource links are versioned by the book's
-        content digest. Fetch the position-list and package links with the
+        Returns the catalogued EPUB by default. A translated language selects
+        its package from the shared EPUB. Links identify the original digest
+        or a digest of the shared revision and selected language. Fetch the position-list and package links with the
         same bearer token; a digest change means the client must reopen the
         publication. `HEAD` is also supported and returns the same headers
         without a body.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: language, in: query, schema: { type: string }, description: A translated language code from the shared edition. Omit for the original. }
       responses:
         "200":
           description: Readium Web Publication manifest
@@ -3630,7 +3657,7 @@ paths:
             application/webpub+json:
               schema: { type: object, additionalProperties: true }
         "401": { $ref: "#/components/responses/Error" }
-        "404": { $ref: "#/components/responses/Error", description: "Unknown book, or no access" }
+        "404": { $ref: "#/components/responses/Error", description: "Unknown book, no access or unavailable language" }
         "410": { $ref: "#/components/responses/Error", description: "The book has no readable file" }
         "422": { $ref: "#/components/responses/Error", description: "The EPUB is invalid or unsupported" }
 
@@ -3642,7 +3669,7 @@ paths:
       description: Returns the positions generated for the versioned EPUB publication. `HEAD` is also supported.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
-        - { name: digest, in: path, required: true, description: Content SHA-256 from the manifest links, schema: { type: string, pattern: "^[0-9a-f]{64}$" } }
+        - { name: digest, in: path, required: true, description: Publication version from the manifest links, schema: { type: string, pattern: "^[0-9a-f]{64}$" } }
       responses:
         "200":
           description: Readium position list

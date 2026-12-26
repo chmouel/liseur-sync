@@ -38,6 +38,16 @@ func (s *Server) BookEdition(ctx context.Context, user, id string, checkAvailabi
 	if err := s.translations.load(&e); err != nil {
 		return narrate.Edition{}, false, err
 	}
+	if len(e.Languages) > 1 && e.Revision != "" {
+		lang, err := s.St.ReadingLanguage(ctx, user, id)
+		if err != nil {
+			return narrate.Edition{}, false, err
+		}
+		e.ReadingLanguage = e.Languages[0]
+		if slices.Contains(e.Languages, lang) {
+			e.ReadingLanguage = lang
+		}
+	}
 	available := checkAvailability && s.Narration.Backend != nil && s.Narration.CanGenerate()
 	for _, q := range e.Pending {
 		e.Queue = append(e.Queue, q.Translation)
@@ -86,6 +96,21 @@ func (s *Server) ChangeEdition(ctx context.Context, user, id string, c narrate.E
 		return "", 404, errors.New("book unavailable")
 	}
 	e := newEdition(b)
+	if c.Action == "read" {
+		if err := s.translations.load(&e); err != nil {
+			return "", 500, errors.New("cannot load languages")
+		}
+		if len(c.Languages) != 1 || e.Revision == "" || !slices.Contains(e.Languages, c.Languages[0]) {
+			return "", 400, errors.New("reading language unavailable")
+		}
+		if err := s.St.SetReadingLanguage(ctx, user, id, c.Languages[0]); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return "", 404, errors.New("book unavailable")
+			}
+			return "", 500, errors.New("cannot save reading language")
+		}
+		return "", 204, nil
+	}
 	if code, err := s.editQueue(ctx, user, &e, c); err != nil {
 		return "", code, err
 	}
