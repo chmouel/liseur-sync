@@ -1078,9 +1078,10 @@ one second but cannot verify the remote audio hash.
 
 Narration is on by default. You can turn it off in **Settings →
 Administration → Narration** or set `enabled = false` under `[narrate]`
-in [liseur-sync.toml](../liseur-sync.example.toml). Restart Sync after
-saving changes. This switch also controls translation and audiobook
-generation. **Translation** and **Audiobooks** share one OpenAI key
+in [liseur-sync.toml](../liseur-sync.example.toml). The switch also
+controls translation and audiobook generation. Web settings apply to new
+jobs immediately. Running local jobs keep their settings until they finish.
+Restart Sync after editing the file or environment directly. **Translation** and **Audiobooks** share one OpenAI key
 and text model per server. Saving either page updates both.
 Use **Narration** to match existing recordings to ebooks.
 Environment overrides are read-only in the form. Keep the configuration
@@ -1107,15 +1108,16 @@ a recording. You can also build a narrated EPUB from an existing recording.
 #### Choose Sync servers for audiobook generation
 
 1. On each worker, enable incoming jobs under **Administration →
-   Audiobooks → Advanced**. Set its OpenAI key and models, save and
-   restart. Create a token for an administrator
+   Audiobooks → Advanced**. Set its OpenAI key and models, then save.
+   Create a token for an administrator
    with only the `narrate-generate` scope.
 2. On the library server, add each worker's HTTPS base URL and its own
    token under **Administration → Audiobooks → Audiobook workers**.
    Save to add another row.
    Lower priority numbers go first. **Test worker selection** checks
    which server would receive the next book without sending any text.
-   Restart the library server to apply the saved list.
+   Removing a worker or changing its token stops lease renewals for
+   jobs assigned to that token.
 
 For each new audiobook or preview, Sync checks workers in order. Each
 has 1.5 seconds to respond. Sync skips unreachable servers and those

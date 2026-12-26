@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,7 +18,6 @@ type narrateAdminView struct {
 	Config           config.NarrateConfig
 	View             string
 	Status, ReadOnly string
-	Restart          bool
 }
 
 func narrateTitle(view string) string {
@@ -34,19 +32,26 @@ func narrateTitle(view string) string {
 	return ""
 }
 
-func (s *Server) narrateView(view string) narrateAdminView {
-	v := narrateAdminView{View: view, Config: s.Cfg.Narrate, Status: "Disabled"}
+func (s *Server) narrateConfig() config.NarrateConfig {
 	if e, ok := s.Narration.Backend.(*narrate.Engine); ok {
+		return e.Settings()
+	}
+	return s.Cfg.Narrate
+}
+
+func (s *Server) narrateView(view string) narrateAdminView {
+	v := narrateAdminView{View: view, Config: s.narrateConfig(), Status: "Disabled"}
+	if e, ok := s.Narration.Backend.(*narrate.Engine); ok && v.Config.Enabled {
 		_, busy, queued := e.Health()
 		state := "Idle"
 		if busy {
 			state = "Processing"
 		}
 		v.Status = fmt.Sprintf("%s · %d queued", state, queued)
-		if view == settingsAdminNarrate && !e.Alignment {
+		if view == settingsAdminNarrate && !e.CanAlign() {
 			v.Status += " · Alignment requires ONNX Runtime, FFmpeg and ffprobe"
 		}
-		if view == settingsAdminAudiobooks && len(s.Cfg.Narrate.Workers) == 0 && e.CanGenerate() && !e.Speech {
+		if view == settingsAdminAudiobooks && len(v.Config.Workers) == 0 && e.CanGenerate() && !e.CanSpeak() {
 			v.Status += " · Speech requires FFmpeg and ffprobe"
 		}
 	}
@@ -56,7 +61,6 @@ func (s *Server) narrateView(view string) narrateAdminView {
 		v.ReadOnly = "Cannot read configuration."
 	} else {
 		v.Config = saved.Effective()
-		v.Restart = !reflect.DeepEqual(v.Config, s.Cfg.Narrate)
 	}
 	return v
 }
@@ -176,7 +180,10 @@ func (s *Server) saveNarrate(r *http.Request, view string) (string, error) {
 	if err = config.SaveNarrate(s.ConfigPath, c); err != nil {
 		return "", err
 	}
-	return narrateTitle(view) + " settings saved. Restart liseur-sync to apply them.", nil
+	if e, ok := s.Narration.Backend.(*narrate.Engine); ok {
+		e.Configure(effective)
+	}
+	return narrateTitle(view) + " settings saved.", nil
 }
 
 func workerSettings(r *http.Request, old []config.NarrateWorker) ([]config.NarrateWorker, error) {

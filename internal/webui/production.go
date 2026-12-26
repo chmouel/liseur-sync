@@ -162,7 +162,11 @@ func (s *Server) submitProduction(ctx context.Context, v production, in narrate.
 		if err = in.BeforeQueue(); err != nil {
 			return err
 		}
-		return v.Worker.Submit(ctx, s.Cfg.Narrate, v.ID, copyFile, *in.Speech)
+		n := p.engine.Settings()
+		if !n.Enabled {
+			return errors.New("narration disabled")
+		}
+		return v.Worker.Submit(ctx, n, v.ID, copyFile, *in.Speech)
 	}
 	if v.Provider != "" {
 		in.Tracks, err = s.recording(ctx, t, "auto", "")
@@ -261,7 +265,7 @@ func (s *Server) pollProduction(ctx context.Context, v *production) bool {
 		}
 	}
 	if v.State == "interrupted" {
-		return v.Action == "cancel" || time.Since(v.Created) > s.Cfg.Narrate.Retention.Duration()
+		return v.Action == "cancel" || time.Since(v.Created) > p.engine.Settings().Retention.Duration()
 	}
 	var snap jobs.Snapshot
 	var err error
@@ -322,7 +326,7 @@ func (s *Server) pollProduction(ctx context.Context, v *production) bool {
 	v.State = snap.State
 	v.Message = jobSummary(snap)
 	if v.State == jobs.StateDone && v.Expires.IsZero() {
-		v.Expires = time.Now().Add(s.Cfg.Narrate.Retention.Duration())
+		v.Expires = time.Now().Add(p.engine.Settings().Retention.Duration())
 	}
 	return false
 }
@@ -330,7 +334,10 @@ func (s *Server) pollProduction(ctx context.Context, v *production) bool {
 func (s *Server) pollWorker(ctx context.Context, v *production) (jobs.Snapshot, error) {
 	var zero jobs.Snapshot
 	p := s.productions
-	c := s.Cfg.Narrate
+	c := s.narrateConfig()
+	if !c.Enabled && !v.Cleanup && v.Action != "cancel" {
+		return zero, narrate.ErrWorkerUnavailable
+	}
 	w := v.Worker
 	if v.RemoteID != "" && (v.Cleanup || v.Action == "cancel") {
 		err := w.Control(ctx, c, v.RemoteID, "delete")
@@ -401,6 +408,10 @@ func jobSummary(j jobs.Snapshot) string {
 
 func (s *Server) newProduction(r *http.Request, u *store.User, b store.CatalogBook) error {
 	p := s.productions
+	n := p.engine.Settings()
+	if !n.Enabled {
+		return errors.New("narration disabled")
+	}
 	v := production{ID: jobs.NewHexID(), User: u.ID, Book: b.ID, Source: b.ContentSHA256, State: "submitting", Created: time.Now().UTC(), Kind: r.PostFormValue("kind"), Preview: r.PostFormValue("preview") == "1"}
 	if preview := r.PostFormValue("preview"); preview != "" && preview != "1" && preview != "0" {
 		return errors.New("invalid preview option")
@@ -420,13 +431,13 @@ func (s *Server) newProduction(r *http.Request, u *store.User, b store.CatalogBo
 		if err := in.Speech.Validate(); err != nil {
 			return err
 		}
-		if len(s.Cfg.Narrate.Workers) > 0 {
-			worker, err := narrate.FirstReady(r.Context(), s.Cfg.Narrate)
+		if len(n.Workers) > 0 {
+			worker, err := narrate.FirstReady(r.Context(), n)
 			if err != nil {
 				return errors.New("no audiobook worker is available. Try again later")
 			}
 			v.Worker = worker
-		} else if !p.engine.Speech {
+		} else if !p.engine.CanSpeak() {
 			return errors.New("speech unavailable")
 		}
 	case jobs.KindTranslate:
@@ -438,7 +449,7 @@ func (s *Server) newProduction(r *http.Request, u *store.User, b store.CatalogBo
 			return err
 		}
 	case jobs.KindAlign:
-		if !p.engine.Alignment {
+		if !p.engine.CanAlign() {
 			return errors.New("alignment unavailable")
 		}
 		v.Provider = r.PostFormValue("provider")

@@ -134,9 +134,6 @@ templ adminNarrate(prefix, csrf string, v narrateAdminView, flash Flash) {
 		} else if v.View == settingsAdminAudiobooks {
 			<p class="muted">{ v.Status }</p>
 		}
-		if v.Restart && flash.Notice=="" {
-			<p>Restart liseur-sync to apply the saved settings.</p>
-		}
 		if v.ReadOnly!="" {
 			<p>{ v.ReadOnly }</p>
 		} else {

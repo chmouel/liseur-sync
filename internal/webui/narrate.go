@@ -26,11 +26,11 @@ import (
 )
 
 type narrateJobs struct {
-	ctx       context.Context
-	dir       string
-	mu        sync.Mutex
-	available bool
-	views     map[string]generationView
+	ctx context.Context
+	dir string
+	mu  sync.Mutex
+
+	views map[string]generationView
 }
 
 type generationView struct {
@@ -73,7 +73,7 @@ func (s *Server) StartNarrate(ctx context.Context, cache string) error {
 			return err
 		}
 	}
-	jobs := &narrateJobs{available: s.Narration.Alignment, ctx: ctx, dir: filepath.Join(cache, "narrate"), views: make(map[string]generationView)}
+	jobs := &narrateJobs{ctx: ctx, dir: filepath.Join(cache, "narrate"), views: make(map[string]generationView)}
 	if err := os.MkdirAll(jobs.dir, 0700); err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func (s *Server) generation(user, book, provider string) generationView {
 		}
 		v.job = pendingTranscript{}
 	}
-	v.Enabled = s.jobs.available || v.Running
+	v.Enabled = v.Running || s.Narration.Backend != nil && s.Narration.CanAlign()
 	return v
 }
 
@@ -209,12 +209,13 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request, a store.
 	}
 	source, path := r.FormValue("source"), r.FormValue("path")
 	if mapping := r.FormValue("mapping"); p.Provider == "audiobookshelf" && source == "file" && mapping != "" {
+		paths := s.narrateConfig().Paths
 		i, err := strconv.Atoi(mapping)
-		if err != nil || i < 0 || i >= len(s.Cfg.Narrate.Paths) || (path != "." && !content.SafeRelativePath(path)) {
+		if err != nil || i < 0 || i >= len(paths) || (path != "." && !content.SafeRelativePath(path)) {
 			http.Error(w, "Invalid recording path", http.StatusBadRequest)
 			return
 		}
-		path = filepath.Join(s.Cfg.Narrate.Paths[i].To, path)
+		path = filepath.Join(paths[i].To, path)
 	} else {
 		path = strings.TrimSpace(path)
 	}
@@ -296,6 +297,7 @@ func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path
 	}
 	manual := source == "file"
 	var folder, subdir string
+	n := s.narrateConfig()
 	if manual {
 		path = filepath.Clean(path)
 		if !filepath.IsAbs(path) {
@@ -308,7 +310,7 @@ func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path
 			paths = []string{filepath.Base(path)}
 			path = filepath.Dir(path)
 		}
-		folder, subdir = s.Cfg.Narrate.ResolveAudio(path, true)
+		folder, subdir = n.ResolveAudio(path, true)
 		if folder == "" && t.admin {
 			folder = path
 		}
@@ -325,7 +327,7 @@ func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path
 			if manual {
 				root, rel = folder, filepath.Join(subdir, paths[i])
 			} else {
-				root, rel = s.Cfg.Narrate.ResolveAudio(name, false)
+				root, rel = n.ResolveAudio(name, false)
 			}
 			local, ok := localTrack(root, rel, file.Metadata.Size)
 			if ok {
@@ -369,7 +371,7 @@ func (s *Server) submitTranscript(p pendingTranscript, t transcriptTarget, sourc
 		ctx, cancel := context.WithTimeout(jobs.ctx, 6*time.Hour)
 		defer cancel()
 		server := s.Narration
-		if !server.Alignment {
+		if server.Backend == nil || !server.CanAlign() {
 			return "", "", errors.New("alignment unavailable")
 		}
 		epub, _, err := content.NewFiles(s.St).OpenBook(ctx, t.book)

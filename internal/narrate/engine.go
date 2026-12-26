@@ -14,12 +14,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"syscall"
 )
 
 type Engine struct {
 	*jobs.Manager
-	Alignment, Speech bool
+	Media             bool
+	mu                sync.RWMutex
+	settings          config.NarrateConfig
+	provider          jobs.EngineProvider
+	dir               string
+	transport         http.RoundTripper
 	limits            epub.Limits
 	MaxBook, MaxAudio int64
 	closeModels       func()
@@ -27,33 +33,86 @@ type Engine struct {
 }
 
 func Start(ctx context.Context, c config.Config, dir string, transport http.RoundTripper) (*Engine, error) {
-	n := c.Narrate
-	if !n.Enabled {
-		return nil, nil
-	}
-	provider, closeModels := acoustic(n, dir)
 	_, ff := exec.LookPath("ffmpeg")
 	_, probe := exec.LookPath("ffprobe")
-	media := ff == nil && probe == nil
-	m := jobs.NewManager(jobs.Config{Verbose: n.Verbose, DataDir: filepath.Join(dir, "jobs"), Language: &n.Language, ChunkSeconds: n.ChunkSeconds, CPULimit: n.CPULimit, Retention: n.Retention.Duration(), Provider: provider, OpenAI: generate.Client{Transport: transport, APIKey: n.OpenAIKey, TextModel: n.TextModel, AudioModel: n.AudioModel, Instruction: n.Instruction}})
-	if err := m.Start(ctx); err != nil {
-		closeModels()
+	e := &Engine{Media: ff == nil && probe == nil, dir: dir, transport: transport, settings: c.Narrate,
+		limits: c.EPUBLimits(), MaxBook: c.Content.MaxUploadBytes, MaxAudio: c.Content.MaxAudiobookUploadBytes, slots: make(chan struct{}, 2)}
+	if e.settings.Enabled && e.Media {
+		e.provider, e.closeModels = acoustic(e.settings, dir)
+	}
+	e.Manager = jobs.NewManager(e.jobConfig())
+	if err := e.Start(ctx); err != nil {
+		if e.closeModels != nil {
+			e.closeModels()
+		}
 		return nil, err
 	}
-	return &Engine{Manager: m, Alignment: media && provider != nil, Speech: media && m.CanGenerate(), limits: c.EPUBLimits(), MaxBook: c.Content.MaxUploadBytes, MaxAudio: c.Content.MaxAudiobookUploadBytes, closeModels: closeModels, slots: make(chan struct{}, 2)}, nil
+	return e, nil
 }
+
+func (e *Engine) jobConfig() jobs.Config {
+	n := e.settings
+	return jobs.Config{
+		Disabled: !n.Enabled, Verbose: n.Verbose, DataDir: filepath.Join(e.dir, "jobs"),
+		Language: &n.Language, ChunkSeconds: n.ChunkSeconds, CPULimit: n.CPULimit, Retention: n.Retention.Duration(),
+		Provider: e.provider, OpenAI: generate.Client{Transport: e.transport, APIKey: n.OpenAIKey, TextModel: n.TextModel, AudioModel: n.AudioModel, Instruction: n.Instruction},
+	}
+}
+
+func (e *Engine) Configure(n config.NarrateConfig) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	old := e.settings
+	var release func()
+	if e.Media && (old.Enabled != n.Enabled || old.Threads != n.Threads || old.AllowDownload != n.AllowDownload || old.ModelDir != n.ModelDir) {
+		release = e.closeModels
+		e.provider, e.closeModels = nil, nil
+		if n.Enabled {
+			e.provider, e.closeModels = acoustic(n, e.dir)
+		}
+	}
+	e.settings = n
+	e.Reconfigure(e.jobConfig(), release)
+}
+
+func (e *Engine) Settings() config.NarrateConfig {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.settings
+}
+
+func (e *Engine) CanGenerate() bool {
+	n := e.Settings()
+	return n.Enabled && n.OpenAIKey != ""
+}
+
+func (e *Engine) CanSpeak() bool { return e.Media && e.CanGenerate() }
+
+func (e *Engine) CanAlign() bool {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	return e.provider != nil
+}
+
 func (e *Engine) Close() {
 	if e != nil {
 		e.Stop()
-		e.closeModels()
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if e.closeModels != nil {
+			e.closeModels()
+			e.provider, e.closeModels = nil, nil
+		}
 	}
 }
+
 func (e *Engine) Server() Server {
 	if e == nil {
 		return Server{}
 	}
-	return Server{Backend: e, URL: "embedded", Multilingual: e.CanGenerate(), Alignment: e.Alignment}
+	return Server{Backend: e, URL: "embedded"}
 }
+
 func (e *Engine) HasSpace(need int64) bool {
 	var stat syscall.Statfs_t
 	return syscall.Statfs(e.DataDir(), &stat) == nil && int64(stat.Bavail)*int64(stat.Bsize)-(1<<30) >= need //nolint:unconvert // Bsize varies by platform.
@@ -152,7 +211,7 @@ func (e *Engine) Stage(ctx context.Context, input Input) (jobs.Snapshot, error) 
 		return e.EnqueueTranslation(id, dir, digest, "", *tr)
 	}
 	if opts := input.Speech; opts != nil {
-		if !e.Speech {
+		if !e.CanSpeak() {
 			return zero, errors.New("speech unavailable")
 		}
 		if err := opts.Validate(); err != nil {
@@ -165,7 +224,7 @@ func (e *Engine) Stage(ctx context.Context, input Input) (jobs.Snapshot, error) 
 		}
 		return e.EnqueueGeneration(id, dir, digest, "", *opts)
 	}
-	if !e.Alignment || len(input.Tracks) == 0 || len(input.Tracks) > MaxTracks {
+	if !e.CanAlign() || len(input.Tracks) == 0 || len(input.Tracks) > MaxTracks {
 		return zero, errors.New("alignment unavailable or invalid track count")
 	}
 	remaining := e.MaxAudio

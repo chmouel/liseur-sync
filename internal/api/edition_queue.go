@@ -38,7 +38,7 @@ func (s *Server) BookEdition(ctx context.Context, user, id string, checkAvailabi
 	if err := s.translations.load(&e); err != nil {
 		return narrate.Edition{}, false, err
 	}
-	available := checkAvailability && s.Narration.Multilingual
+	available := checkAvailability && s.Narration.Backend != nil && s.Narration.CanGenerate()
 	for _, q := range e.Pending {
 		e.Queue = append(e.Queue, q.Translation)
 	}
@@ -227,7 +227,7 @@ func (s *Server) submitEdition(e edition) (string, int, error) {
 		return fail(409, "source or access changed")
 	}
 	server := s.Narration
-	if !server.Multilingual {
+	if server.Backend == nil || !server.CanGenerate() {
 		return fail(503, "translation unavailable")
 	}
 	f, err := s.translationSource(ctx, b, e)

@@ -39,7 +39,7 @@ type workerAPI struct {
 
 func (s *Server) StartWorker(ctx context.Context) error {
 	e, ok := s.Narration.Backend.(*narrate.Engine)
-	if !ok || !s.Cfg.Narrate.AcceptIncoming {
+	if !ok {
 		return nil
 	}
 	a := &workerAPI{engine: e, dir: filepath.Join(e.DataDir(), "requests"), pending: map[string]bool{}, records: map[string]workerRequest{}, slots: make(chan struct{}, 2)}
@@ -84,6 +84,11 @@ func (s *Server) StartWorker(ctx context.Context) error {
 		}
 	}()
 	return nil
+}
+
+func (a *workerAPI) enabled() bool {
+	n := a.engine.Settings()
+	return n.Enabled && n.AcceptIncoming
 }
 
 func (a *workerAPI) save(rec workerRequest) error {
@@ -132,7 +137,7 @@ func (a *workerAPI) check(ctx context.Context, st store.Store) {
 				_ = a.save(rec)
 				_, _ = a.engine.Pause(rec.ID)
 			}
-		} else if rec.LeasePaused && j.State == jobs.StatePaused {
+		} else if rec.LeasePaused && j.State == jobs.StatePaused && a.enabled() {
 			if _, err := a.engine.Resume(rec.ID); err == nil {
 				rec.LeasePaused = false
 				_ = a.save(rec)
@@ -150,7 +155,7 @@ func (s *Server) workerHandler(action string) http.Handler {
 			return
 		}
 		a := s.worker
-		if a == nil {
+		if a == nil || !a.enabled() {
 			writeError(w, 503, "incoming narration disabled")
 			return
 		}
@@ -158,7 +163,7 @@ func (s *Server) workerHandler(action string) http.Handler {
 		switch action {
 		case "capabilities":
 			_, busy, q := a.engine.Health()
-			writeJSON(w, 200, map[string]any{"generate": a.engine.Speech, "translate": !worker && a.engine.CanGenerate(), "align": !worker && a.engine.Alignment, "busy": busy, "queued": q, "token_id": tok.ID, "worker": worker})
+			writeJSON(w, 200, map[string]any{"generate": a.engine.CanSpeak(), "translate": !worker && a.engine.CanGenerate(), "align": !worker && a.engine.CanAlign(), "busy": busy, "queued": q, "token_id": tok.ID, "worker": worker})
 		case "generate", "align", "translate":
 			a.submit(w, r, tok, action, s.St)
 		default:
@@ -218,7 +223,7 @@ func (a *workerAPI) submit(w http.ResponseWriter, r *http.Request, tok store.Tok
 	fields := 1
 	switch kind {
 	case "generate":
-		if !a.engine.Speech {
+		if !a.engine.CanSpeak() {
 			writeError(w, 503, "speech unavailable")
 			return
 		}
@@ -248,7 +253,7 @@ func (a *workerAPI) submit(w http.ResponseWriter, r *http.Request, tok store.Tok
 		}
 		in.Translation = &o
 	case "align":
-		if !a.engine.Alignment {
+		if !a.engine.CanAlign() {
 			writeError(w, 503, "alignment unavailable")
 			return
 		}

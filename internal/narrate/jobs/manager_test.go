@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/narrate/audio"
 	"github.com/chmouel/liseur-sync/internal/narrate/ctc"
 	"github.com/chmouel/liseur-sync/internal/narrate/epub"
+	"github.com/chmouel/liseur-sync/internal/narrate/generate"
 	"github.com/chmouel/liseur-sync/internal/narrate/jobs"
 )
 
@@ -398,4 +400,77 @@ func TestPipelineReplayWithDifferentEPUB(t *testing.T) {
 	if eng.calls.Load() != calls {
 		t.Fatalf("replayed recording required %d additional model calls", eng.calls.Load()-calls)
 	}
+}
+
+type holdTranslation chan string
+
+func (calls holdTranslation) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer r.Body.Close()
+	select {
+	case calls <- r.Header.Get("Authorization"):
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+	return &http.Response{StatusCode: http.StatusBadRequest, Body: http.NoBody}, nil
+}
+
+func TestReconfigureBetweenJobs(t *testing.T) {
+	calls := make(holdTranslation)
+	cfg := jobs.Config{DataDir: t.TempDir(), Retention: time.Hour, OpenAI: generate.Client{Transport: calls, APIKey: "first"}}
+	m := jobs.NewManager(cfg)
+	if err := m.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer m.Stop()
+	for range 2 {
+		dir := t.TempDir()
+		makeSmallEPUB(t, filepath.Join(dir, "book.epub"), "First sentence.")
+		if _, err := m.EnqueueTranslation(jobs.NewHexID(), dir, "digest", "", generate.TranslationOptions{Language: "fr", Quality: "fast"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait := func(key string) {
+		t.Helper()
+		select {
+		case got := <-calls:
+			if got != "Bearer "+key {
+				t.Fatal("wrong credential")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("no provider request")
+		}
+	}
+	deadline := time.After(5 * time.Second)
+	for {
+		change := m.Changed()
+		if _, running, _ := m.Health(); running {
+			break
+		}
+		select {
+		case <-change:
+		case <-deadline:
+			t.Fatal("worker never started")
+		}
+	}
+	released := make(chan struct{})
+	cfg.Disabled = true
+	cfg.OpenAI.APIKey = "second"
+	m.Reconfigure(cfg, func() { close(released) })
+	select {
+	case <-released:
+		t.Fatal("active provider released")
+	default:
+	}
+	wait("first")
+	select {
+	case <-released:
+	case <-deadline:
+		t.Fatal("provider not released after job")
+	}
+	if _, busy, queued := m.Health(); busy || queued != 1 {
+		t.Fatal("disabled worker did not leave the second job queued")
+	}
+	cfg.Disabled = false
+	m.Reconfigure(cfg, nil)
+	wait("second")
 }

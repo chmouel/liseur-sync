@@ -9,6 +9,8 @@ import (
 )
 
 type Backend interface {
+	CanGenerate() bool
+	CanAlign() bool
 	Submit(context.Context, *os.File, io.Reader) (Job, error)
 	SubmitTracks(context.Context, *os.File, []Track) (Job, error)
 	Translate(context.Context, io.Reader, string, string) (Job, error)
@@ -19,8 +21,7 @@ type Backend interface {
 }
 type Server struct {
 	Backend
-	URL                     string
-	Multilingual, Alignment bool
+	URL string
 }
 
 var ErrGone = jobs.ErrNotFound

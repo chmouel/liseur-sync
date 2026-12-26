@@ -114,6 +114,7 @@ type Snapshot struct {
 
 // Config configures the persistent job manager.
 type Config struct {
+	Disabled     bool
 	Verbose      bool
 	DataDir      string
 	Language     *string
@@ -128,6 +129,8 @@ type Config struct {
 // Manager owns the FIFO queue, single worker, persistent job metadata, and change notifications.
 type Manager struct {
 	cfg      Config
+	dataDir  string
+	retire   func()
 	instance string
 
 	mu       sync.Mutex
@@ -165,6 +168,7 @@ func NewManager(cfg Config) *Manager {
 	}
 	return &Manager{
 		cfg:       cfg,
+		dataDir:   cfg.DataDir,
 		instance:  NewHexID(),
 		jobs:      make(map[string]*Job),
 		exports:   make(map[string]*exportRun),
@@ -186,22 +190,26 @@ func (m *Manager) InstanceID() string {
 
 // RetentionSeconds returns the configured job retention in whole seconds.
 func (m *Manager) RetentionSeconds() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return int(m.cfg.Retention.Seconds())
 }
 
 // DefaultLanguage returns the server default language hint (may be nil).
 func (m *Manager) DefaultLanguage() *string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	return m.cfg.Language
 }
 
 // DataDir returns the job storage directory.
 func (m *Manager) DataDir() string {
-	return m.cfg.DataDir
+	return m.dataDir
 }
 
 // JobDir returns the directory for a given job ID.
 func (m *Manager) JobDir(id string) string {
-	return filepath.Join(m.cfg.DataDir, "job-"+id)
+	return filepath.Join(m.dataDir, "job-"+id)
 }
 
 func resultType(kind string) string {
@@ -221,22 +229,36 @@ func (m *Manager) ResultPath(id, kind string) string {
 	return filepath.Join(m.JobDir(id), "book."+resultType(kind))
 }
 
-func (m *Manager) CanGenerate() bool { return m.cfg.OpenAI.APIKey != "" }
+// Reconfigure leaves the running job on its original settings. Only the
+// worker can hold an old model open, and it runs one job at a time.
+func (m *Manager) Reconfigure(cfg Config, releaseOld func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cfg = cfg
+	if releaseOld != nil {
+		if m.activeJobID != "" && m.retire == nil {
+			m.retire = releaseOld
+		} else {
+			releaseOld()
+		}
+	}
+	m.notifyLocked()
+}
 
 // Start locks the data directory, restores persisted jobs, cleans up expired ones,
 // and starts the background worker and reaper goroutines.
 func (m *Manager) Start(ctx context.Context) error {
-	if err := os.MkdirAll(m.cfg.DataDir, 0o700); err != nil {
+	if err := os.MkdirAll(m.dataDir, 0o700); err != nil {
 		return err
 	}
-	lockPath := filepath.Join(m.cfg.DataDir, ".lock")
+	lockPath := filepath.Join(m.dataDir, ".lock")
 	lf, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
 	}
 	if err := syscall.Flock(int(lf.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = lf.Close()
-		return fmt.Errorf("data dir %s is already locked by another server: %w", m.cfg.DataDir, err)
+		return fmt.Errorf("data dir %s is already locked by another server: %w", m.dataDir, err)
 	}
 	m.lockFile = lf
 
@@ -540,14 +562,14 @@ func (m *Manager) ExpireNow(id string) {
 }
 
 func (m *Manager) restore() error {
-	entries, err := os.ReadDir(m.cfg.DataDir)
+	entries, err := os.ReadDir(m.dataDir)
 	if err != nil {
 		return err
 	}
 	var restored []*Job
 	for _, entry := range entries {
 		name := entry.Name()
-		full := filepath.Join(m.cfg.DataDir, name)
+		full := filepath.Join(m.dataDir, name)
 		info, err := os.Lstat(full)
 		if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 			continue
@@ -785,7 +807,7 @@ func (m *Manager) workerLoop() {
 	defer m.wg.Done()
 	for {
 		m.mu.Lock()
-		for !m.stopping && len(m.queue) == 0 {
+		for !m.stopping && (m.cfg.Disabled || len(m.queue) == 0) {
 			ch := m.changedCh
 			m.mu.Unlock()
 			select {
@@ -814,12 +836,17 @@ func (m *Manager) workerLoop() {
 		m.activeReason = ""
 		m.activeCancel = cancel
 		_ = m.saveLocked(job, StateRunning)
+		cfg := m.cfg
 		m.mu.Unlock()
 
-		m.runJob(jobCtx, job)
+		m.runJob(jobCtx, job, cfg)
 		cancel()
 
 		m.mu.Lock()
+		if m.retire != nil {
+			m.retire()
+			m.retire = nil
+		}
 		m.activeJobID = ""
 		m.activeStage = ""
 		m.activeSpeed = nil
@@ -848,11 +875,11 @@ func (m *Manager) jobInputs(job *Job) (string, audio.Source, []FileVersion) {
 	return filepath.Join(dir, "book.epub"), audio.Source{Tracks: tracks}, nil
 }
 
-func (m *Manager) runAlignment(ctx context.Context, job *Job) error {
+func (m *Manager) runAlignment(ctx context.Context, job *Job, cfg Config) error {
 	dir := m.JobDir(job.ID)
 	epubPath, src, versions := m.jobInputs(job)
 
-	gate := NewCPUGate(m.cfg.CPULimit, func(reason string) {
+	gate := NewCPUGate(cfg.CPULimit, func(reason string) {
 		m.mu.Lock()
 		if m.activeJobID == job.ID {
 			m.activeReason = reason
@@ -868,12 +895,12 @@ func (m *Manager) runAlignment(ctx context.Context, job *Job) error {
 		Audio:            src,
 		RecordingVersion: versions,
 		Language:         job.Language,
-		DefaultLanguage:  m.cfg.Language,
-		ChunkSeconds:     m.cfg.ChunkSeconds,
+		DefaultLanguage:  cfg.Language,
+		ChunkSeconds:     cfg.ChunkSeconds,
 		OutputPath:       m.ResultPath(job.ID, job.Kind),
 		EmissionsDir:     filepath.Join(dir, "emissions"),
-		Engine:           m.cfg.Engine,
-		Provider:         m.cfg.Provider,
+		Engine:           cfg.Engine,
+		Provider:         cfg.Provider,
 		Gate:             gate,
 		Progress:         prog,
 	})
@@ -881,16 +908,16 @@ func (m *Manager) runAlignment(ctx context.Context, job *Job) error {
 	return err
 }
 
-func (m *Manager) runGeneration(ctx context.Context, job *Job) error {
+func (m *Manager) runGeneration(ctx context.Context, job *Job, cfg Config) error {
 	var fallback string
-	if m.cfg.Language != nil {
-		fallback = *m.cfg.Language
+	if cfg.Language != nil {
+		fallback = *cfg.Language
 	}
 	dir := m.JobDir(job.ID)
-	return m.cfg.OpenAI.Run(ctx, dir, *job.Options, fallback, job.Generation.Usage, func(stage, lang string, p generate.Progress) error {
+	return cfg.OpenAI.Run(ctx, dir, *job.Options, fallback, job.Generation.Usage, func(stage, lang string, p generate.Progress) error {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		m.activeStage = stage
+		m.stageLocked(stage)
 		job.Language = &lang
 		job.Generation = &p
 		now := float64(time.Now().UnixNano()) / 1e9
@@ -900,18 +927,16 @@ func (m *Manager) runGeneration(ctx context.Context, job *Job) error {
 	})
 }
 
-func (m *Manager) runJob(ctx context.Context, job *Job) {
-	if m.cfg.Verbose {
-		slog.Info("job started", "job", job.ID, "kind", job.Kind)
-	}
+func (m *Manager) runJob(ctx context.Context, job *Job, cfg Config) {
+	slog.Info("job started", "job", job.ID, "kind", job.Kind)
 	var err error
 	switch job.Kind {
 	case KindTranslate:
 		dir := m.JobDir(job.ID)
-		err = m.cfg.OpenAI.Translate(ctx, dir, m.ResultPath(job.ID, job.Kind), *job.TranslationOptions, job.Translation.Usage, func(stage string, p generate.TranslationProgress) error {
+		err = cfg.OpenAI.Translate(ctx, dir, m.ResultPath(job.ID, job.Kind), *job.TranslationOptions, job.Translation.Usage, func(stage string, p generate.TranslationProgress) error {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			m.activeStage = stage
+			m.stageLocked(stage)
 			job.Translation = &p
 			now := float64(time.Now().UnixNano()) / 1e9
 			job.UpdatedAt = &now
@@ -919,15 +944,17 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 			return writeJobFile(dir, job)
 		})
 	case KindGenerate:
-		err = m.runGeneration(ctx, job)
+		err = m.runGeneration(ctx, job, cfg)
 	default:
-		err = m.runAlignment(ctx, job)
+		err = m.runAlignment(ctx, job, cfg)
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err == nil {
-		_ = m.saveLocked(job, StateDone)
+		if err := m.saveLocked(job, StateDone); err == nil {
+			slog.Info("job finished", "job", job.ID, "kind", job.Kind)
+		}
 		return
 	}
 	if errors.Is(err, alignment.ErrMismatch) {
@@ -956,6 +983,13 @@ func (m *Manager) runJob(ctx context.Context, job *Job) {
 	_ = m.saveLocked(job, StateFailed)
 }
 
+func (m *Manager) stageLocked(stage string) {
+	if m.cfg.Verbose && m.activeStage != stage {
+		slog.Info("job stage", "job", m.activeJobID, "stage", stage)
+	}
+	m.activeStage = stage
+}
+
 type jobProgress struct {
 	mgr *Manager
 	job *Job
@@ -967,7 +1001,7 @@ func (p *jobProgress) OnStage(stage string, durationMS int64) {
 	if p.mgr.activeJobID != p.job.ID {
 		return
 	}
-	p.mgr.activeStage = stage
+	p.mgr.stageLocked(stage)
 	if durationMS > 0 {
 		p.job.DurationMS = durationMS
 	}
@@ -982,7 +1016,7 @@ func (p *jobProgress) OnProgress(savedMS, durationMS int64, speedX *float64) {
 	if p.mgr.activeJobID != p.job.ID {
 		return
 	}
-	p.mgr.activeStage = "transcribing"
+	p.mgr.stageLocked("transcribing")
 	p.mgr.activeSpeed = speedX
 	p.job.SavedMS = savedMS
 	if durationMS > 0 {

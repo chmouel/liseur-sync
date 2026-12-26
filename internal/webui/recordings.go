@@ -84,7 +84,8 @@ func (s *Server) handleRecordingBrowser(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var roots []string
-	for _, mapping := range s.Cfg.Narrate.Paths {
+	paths := s.narrateConfig().Paths
+	for _, mapping := range paths {
 		roots = append(roots, filepath.Clean(mapping.To))
 	}
 	if admin {
@@ -110,7 +111,7 @@ func (s *Server) handleRecordingBrowser(w http.ResponseWriter, r *http.Request, 
 		if admin {
 			return roots[i]
 		}
-		return fmt.Sprintf("Audiobookshelf %d · %s", i+1, filepath.Base(s.Cfg.Narrate.Paths[i].From))
+		return fmt.Sprintf("Audiobookshelf %d · %s", i+1, filepath.Base(paths[i].From))
 	}
 	v := recordingListing{Location: "Server folders"}
 	if q.Get("root") == "" {

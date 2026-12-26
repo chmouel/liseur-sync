@@ -17,8 +17,11 @@ import (
 
 type fixture string
 
+func (fixture) CanGenerate() bool { return true }
+func (fixture) CanAlign() bool    { return true }
+
 func Server(base string) narrate.Server {
-	return narrate.Server{Backend: fixture(base), URL: base, Multilingual: true, Alignment: true}
+	return narrate.Server{Backend: fixture(base), URL: base}
 }
 func (f fixture) request(ctx context.Context, method, path string, body io.Reader, typ string) (io.ReadCloser, error) {
 	r, err := http.NewRequestWithContext(ctx, method, string(f)+"/jobs"+path, body)

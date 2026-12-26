@@ -3,7 +3,10 @@
 package webui_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -168,4 +171,132 @@ func TestProductionRemoteAudiobook(t *testing.T) {
 	if resp.StatusCode != 303 || err != nil || string(data) != recording {
 		t.Fatalf("attach: %s %s %v", resp.Status, resp.Header.Get("Location"), err)
 	}
+}
+
+type translationRequests struct {
+	sent    chan string
+	release chan struct{}
+}
+
+func (requests translationRequests) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer r.Body.Close()
+	var body struct{ Model string }
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		return nil, err
+	}
+	select {
+	case requests.sent <- r.Header.Get("Authorization") + " " + body.Model:
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+	select {
+	case <-requests.release:
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	}
+	return &http.Response{StatusCode: 400, Body: http.NoBody}, nil
+}
+
+func translationEPUB(t *testing.T) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	w := zip.NewWriter(&b)
+	for _, file := range [][2]string{
+		{"mimetype", "application/epub+zip"},
+		{"META-INF/container.xml", `<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`},
+		{"package.opf", `<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:language>en</dc:language></metadata><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>`},
+		{"c.xhtml", `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>First paragraph.</p><p>Second paragraph.</p></body></html>`},
+	} {
+		part, err := w.CreateHeader(&zip.FileHeader{Name: file[0], Method: zip.Store})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = io.WriteString(part, file[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+func TestProductionLiveSettings(t *testing.T) {
+	f := newBooksFixture(t)
+	ctx := t.Context()
+	if err := f.st.SetUserAdmin(ctx, "u1", true); err != nil {
+		t.Fatal(err)
+	}
+	id := f.addBook(t, "sample", translationEPUB(t))
+	f.ui.ConfigPath = filepath.Join(t.TempDir(), "sync.toml")
+	requests := translationRequests{make(chan string), make(chan struct{})}
+	engine, err := narrate.Start(ctx, f.ui.Cfg, t.TempDir(), requests)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(engine.Close)
+	f.api.Narration = engine.Server()
+	f.ui.Narration = engine.Server()
+	f.api.StartTranslations(ctx, t.TempDir())
+	if err := f.ui.StartNarrate(ctx, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	path := "/ui/books/" + id
+	_, html := f.get(t, path, f.cookie)
+	csrf := csrfFrom(t, html)
+	save := func(view string, fields url.Values) {
+		t.Helper()
+		fields.Set("csrf", csrf)
+		fields.Set("view", view)
+		if code := f.postForm(t, "/ui/admin/narrate", f.cookie, fields).StatusCode; code != 303 && code != 200 {
+			t.Fatalf("admin save returned %d", code)
+		}
+	}
+	check := func(translation, speech bool) {
+		t.Helper()
+		_, html := f.get(t, path, f.cookie)
+		if strings.Contains(html, "Translate preview") != translation || strings.Contains(html, "Record preview") != speech || strings.Contains(html, "Add languages") != translation {
+			t.Fatalf("book controls did not reflect live settings, expected translation=%v speech=%v", translation, speech)
+		}
+	}
+	check(false, false)
+	for _, view := range []string{"translation", "audiobooks"} {
+		save(view, url.Values{"openai_key": {"test-" + view}, "text_model": {"model-" + view}})
+		check(true, engine.Media)
+		if view == "translation" {
+			e, _, err := f.api.BookEdition(ctx, "u1", id, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, err = f.api.ChangeEdition(ctx, "u1", id, narrate.EditionChange{Action: "add", Languages: []string{"fr"}, Quality: "fast", Source: e.Source})
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := engine.Translate(ctx, bytes.NewReader(translationEPUB(t)), "fr", "fast"); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case got := <-requests.sent:
+			if got != "Bearer test-"+view+" model-"+view {
+				t.Fatal("provider received stale credentials or model")
+			}
+			if view == "translation" {
+				_, html := f.get(t, path, f.cookie)
+				if !strings.Contains(html, "0/2 paragraphs") {
+					t.Fatal("missing initial paragraph count")
+				}
+			}
+			requests.release <- struct{}{}
+		case <-time.After(5 * time.Second):
+			t.Fatal("translation did not reach provider")
+		}
+	}
+	save("translation", url.Values{"clear_openai_key": {"on"}})
+	check(false, false)
+	save("audiobooks", url.Values{"worker_url": {"https://worker.example"}, "worker_token": {"fixture"}, "worker_priority": {"1"}})
+	check(false, true)
+	save("narrate", url.Values{})
+	check(false, false)
+	save("narrate", url.Values{"enabled": {"on"}})
+	check(false, true)
 }

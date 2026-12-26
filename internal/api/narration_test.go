@@ -30,18 +30,24 @@ func TestNarrationWorkerAccess(t *testing.T) {
 	if code, _ := getJSON(t, base+"/capabilities", script); code != 503 {
 		t.Fatalf("disabled got %d", code)
 	}
-	f.srv.Cfg.Narrate.AcceptIncoming = true
-	e, err := narrate.Start(t.Context(), f.srv.Cfg, t.TempDir(), nil)
+	f.srv.Cfg.Narrate.OpenAIKey = "fixture"
+	e, err := narrate.Start(t.Context(), f.srv.Cfg, t.TempDir(), http.NewFileTransport(http.Dir(t.TempDir())))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer e.Close()
 	// Exercise submission without configuring a paid provider.
-	e.Speech = true
+	e.Media = true
 	f.srv.Narration = e.Server()
 	if err = f.srv.StartWorker(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	if code, _ := getJSON(t, base+"/capabilities", script); code != 503 {
+		t.Fatalf("disabled incoming jobs got %d", code)
+	}
+	n := e.Settings()
+	n.AcceptIncoming = true
+	e.Configure(n)
 	if code, _ := post(t, base+"/jobs/translate", token, map[string]any{}); code != 403 {
 		t.Fatalf("worker translation got %d", code)
 	}
@@ -99,6 +105,9 @@ func TestWorkerLeaseRecovery(t *testing.T) {
 	}
 	dir := t.TempDir()
 	engine := &narrate.Engine{Manager: jobs.NewManager(jobs.Config{DataDir: dir})}
+	n := engine.Settings()
+	n.Enabled, n.AcceptIncoming = true, true
+	engine.Configure(n)
 	id := jobs.NewHexID()
 	if _, err = engine.EnqueueGeneration(id, t.TempDir(), "digest", "", generate.Options{}); err != nil {
 		t.Fatal(err)

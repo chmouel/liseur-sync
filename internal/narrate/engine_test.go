@@ -11,8 +11,21 @@ import (
 func TestEngineDisabled(t *testing.T) {
 	c := config.Default()
 	c.Narrate.Enabled = false
-	if e, err := Start(t.Context(), c, t.TempDir(), nil); e != nil || err != nil {
-		t.Fatal("disabled engine started", err)
+	e, err := Start(t.Context(), c, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	n := c.Narrate
+	n.OpenAIKey = "test"
+	e.Configure(n)
+	if e.CanGenerate() || e.CanAlign() {
+		t.Fatal("disabled engine offered jobs")
+	}
+	n.Enabled = true
+	e.Configure(n)
+	if !e.CanGenerate() {
+		t.Fatal("enable did not activate saved key")
 	}
 }
 
