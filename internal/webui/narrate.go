@@ -444,7 +444,7 @@ func describeJob(j narrate.Job) generationView {
 		v.Message = "Preparing narration…"
 	}
 	if j.Progress != nil && (j.Stage == "transcribing" || *j.Progress > 0) {
-		v.Percent = fmt.Sprint(*j.Progress)
+		v.Percent = jobPercent(*j.Progress)
 	}
 	return v
 }

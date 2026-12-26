@@ -25,7 +25,22 @@ type editionService interface {
 type editionView struct {
 	narrate.Edition
 	ID                       string
+	Completed, Paragraphs    int
 	Available, Open, Upgrade bool
+}
+
+func (s *Server) editionView(id string, e narrate.Edition) editionView {
+	v := editionView{Edition: e, ID: id}
+	if e.Job != "" && s.productions != nil {
+		if j, err := s.productions.engine.Get(e.Job); err == nil && j.Translation != nil {
+			v.Completed, v.Paragraphs = j.Translation.Completed, j.Translation.Paragraphs
+			v.Progress = j.ProgressPercent
+			if e.State == "queued" && j.State == "running" {
+				v.State = j.State
+			}
+		}
+	}
+	return v
 }
 
 func (v editionView) active() bool { return v.Job != "" || v.State == "submitting" }
@@ -36,7 +51,14 @@ func (v editionView) progress() string {
 	if v.Progress == nil {
 		return ""
 	}
-	return fmt.Sprintf("%.0f", *v.Progress)
+	return jobPercent(*v.Progress)
+}
+
+func jobPercent(percent float64) string {
+	if percent > 0 && percent < 1 {
+		return fmt.Sprint(percent)
+	}
+	return fmt.Sprintf("%.0f", percent)
 }
 
 func (v editionView) status() string {
@@ -132,7 +154,8 @@ func (s *Server) languages(r *http.Request, u *store.User, book store.CatalogBoo
 	if err != nil {
 		return nil
 	}
-	v := &editionView{Edition: e, ID: id, Available: available}
+	v := s.editionView(id, e)
+	v.Available = available
 	if v.Revision == "" && !available && !v.active() && !v.paused() {
 		return nil
 	}
@@ -149,7 +172,7 @@ func (s *Server) languages(r *http.Request, u *store.User, book store.CatalogBoo
 		}
 	}
 	v.Open = v.active() || v.paused() || r.URL.Query().Get("tab") == "languages"
-	return v
+	return &v
 }
 
 func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User) {
@@ -213,7 +236,7 @@ func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request, a store
 		http.NotFound(w, r)
 		return
 	}
-	v := editionView{Edition: e, ID: id}
+	v := s.editionView(id, e)
 	if v.active() && v.Version == r.URL.Query().Get("version") {
 		_ = editionProgress(prefix, v).Render(r.Context(), w)
 	} else {

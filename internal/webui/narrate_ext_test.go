@@ -258,7 +258,7 @@ func TestGenerateTranscript(t *testing.T) {
 				for {
 					_, body := f.get(t, endpoint+"?provider=audiobookshelf", f.cookie)
 					if strings.Contains(body, ">Retry</button>") {
-						if !strings.Contains(body, "67.5%") || !strings.Contains(body, "Saved progress expires") || strings.Contains(body, jobID) {
+						if !strings.Contains(body, "68%") || !strings.Contains(body, "Saved progress expires") || strings.Contains(body, jobID) {
 							t.Fatal("expected saved progress and expiry without the server job ID")
 						}
 						_, tail, _ := strings.Cut(body, `name="job" value="`)

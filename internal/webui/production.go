@@ -385,14 +385,16 @@ func jobSummary(j jobs.Snapshot) string {
 		usage = g.Usage
 	}
 	if t := j.Translation; t != nil {
-		text = fmt.Sprintf("%d of %d paragraphs", t.Completed, t.Paragraphs)
+		if t.Paragraphs > 0 {
+			text = fmt.Sprintf("%d/%d paragraphs", t.Completed, t.Paragraphs)
+		}
 		usage = t.Usage
 	}
 	if usage.Input+usage.Output > 0 {
 		text += fmt.Sprintf(" · %d input and %d output tokens", usage.Input, usage.Output)
 	}
 	if j.ProgressPercent != nil {
-		text += fmt.Sprintf(" · %.0f%%", *j.ProgressPercent)
+		text += " · " + jobPercent(*j.ProgressPercent) + "%"
 	}
 	return text
 }

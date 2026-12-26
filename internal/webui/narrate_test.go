@@ -196,6 +196,15 @@ func TestNarrateRestart(t *testing.T) {
 	}
 }
 
+func TestGenerationPercent(t *testing.T) {
+	for percent, want := range map[float64]string{0: "0", 0.01: "0.01", 0.47: "0.47", 0.9: "0.9", 1: "1", 1.24: "1", 12.81: "13", 100: "100"} {
+		v := editionView{Edition: narrate.Edition{Progress: &percent}}
+		if got := v.progress(); got != want {
+			t.Errorf("%v: got %s, want %s", percent, got, want)
+		}
+	}
+}
+
 func TestGenerationProgress(t *testing.T) {
 	percent, eta := 42.75, 3900
 	for _, tc := range []struct {
@@ -203,8 +212,8 @@ func TestGenerationProgress(t *testing.T) {
 		message, value string
 	}{
 		{narrate.Job{State: "queued", Position: 2}, "Narration queued · position 2", ""},
-		{narrate.Job{State: "running", Stage: "transcribing", Progress: &percent, ETA: &eta}, "Transcribing audio · 1 h 5 min remaining", "42.75"},
-		{narrate.Job{State: "running", Stage: "transcribing", Progress: &percent, WaitReason: "GPU busy"}, "Narration waiting · GPU busy", "42.75"},
+		{narrate.Job{State: "running", Stage: "transcribing", Progress: &percent, ETA: &eta}, "Transcribing audio · 1 h 5 min remaining", "43"},
+		{narrate.Job{State: "running", Stage: "transcribing", Progress: &percent, WaitReason: "GPU busy"}, "Narration waiting · GPU busy", "43"},
 		{narrate.Job{State: "running", Stage: "aligning", Progress: &percent}, "Aligning passages", ""},
 	} {
 		var out strings.Builder

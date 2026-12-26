@@ -52,6 +52,9 @@ templ editionProgress(prefix string, v editionView) {
 			if v.Quality!="" {
 				{ " · "+qualityName(v.Quality) }
 			}
+			if v.Paragraphs > 0 {
+				{ " · " + i2s(v.Completed) + "/" + i2s(v.Paragraphs) + " paragraphs" }
+			}
 		</span>
 		if v.progress()!="" {
 			<strong>{ v.progress() }%</strong>
