@@ -30,15 +30,24 @@ type translationStore struct {
 	dir   string
 	locks [64]sync.Mutex
 }
+
+// Keep the requester with each paid job so a later addition by a different
+// reader cannot change whose access is checked when the job starts.
+type queuedTranslation struct {
+	narrate.Translation
+	User string `json:"user"`
+}
+
 type edition struct {
-	User   string `json:"user,omitempty"`
-	Book   string `json:"book,omitempty"`
-	Server string `json:"server,omitempty"`
+	Pending []queuedTranslation `json:"pending,omitempty"`
+	User    string              `json:"user,omitempty"`
+	Book    string              `json:"book,omitempty"`
+	Server  string              `json:"server,omitempty"`
 	narrate.Edition
 }
 
 func (e edition) key() string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(e.User+"\x00"+e.Book+"\x00"+e.Source)))
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(e.Book+"\x00"+e.Source)))
 }
 func (t *translationStore) lock(e edition) func() {
 	key := sha256.Sum256([]byte(e.key()))
@@ -73,7 +82,7 @@ func (t *translationStore) load(e *edition) error {
 	if err := json.Unmarshal(data, &saved); err != nil {
 		return err
 	}
-	if saved.User != e.User || saved.Book != e.Book || saved.Source != e.Source {
+	if saved.Book != e.Book || saved.Source != e.Source {
 		return errors.New("invalid translation identity")
 	}
 	*e = saved
@@ -212,10 +221,10 @@ func (s *Server) pollTranslation(start edition) bool {
 			return false
 		}
 		// Appending or removing queued languages must survive an in-flight poll.
-		e.Queue, e.Version = latest.Queue, latest.Version
+		e.Pending, e.Version = latest.Pending, latest.Version
 		if e.Job == "" {
 			e.Version = uuid.NewString()
-			if e.State == "done" && len(e.Queue) > 0 {
+			if e.State == "done" && len(e.Pending) > 0 {
 				e.promote()
 			}
 		}

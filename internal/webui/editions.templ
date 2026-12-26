@@ -82,7 +82,7 @@ templ editionPicker(path, csrf string, v editionView) {
 				<h2 id="edition-heading">{ "Retry "+languageName(v.Target)+" translation" }</h2>
 			} else {
 				@editionFields(csrf, "add", v)
-				<h2 id="edition-heading">Add languages to your edition</h2>
+				<h2 id="edition-heading">Add languages to the shared EPUB</h2>
 				<label class="edition-search" hidden>
 					Find a language
 					<input type="search" autocomplete="off" placeholder="Search languages"/>
@@ -98,7 +98,7 @@ templ editionPicker(path, csrf string, v editionView) {
 				<output class="edition-selected"></output>
 			}
 			if v.Upgrade {
-				<p>Narrate will convert your copy to EPUB 3 for translation. The original EPUB 2 file stays unchanged.</p>
+				<p>Narrate will convert a copy to EPUB 3. The original EPUB 2 file stays unchanged.</p>
 			}
 			<fieldset class="edition-quality">
 				<legend>Translation quality</legend>
@@ -166,7 +166,7 @@ templ languagesCard(prefix, csrf string, v editionView) {
 				}
 			</div>
 		</div>
-		<p class="muted">Translations are private to your account. The web reader opens the original.</p>
+		<p class="muted">Everyone with access to this book shares its translations and queue. The web reader opens the original.</p>
 		if !v.Available {
 			<p class="muted">Narrate is unavailable.</p>
 		}
@@ -181,7 +181,7 @@ templ languagesCard(prefix, csrf string, v editionView) {
 							<form method="post" action={ path }>
 								@editionFields(csrf, "cancel", v)
 								<input type="hidden" name="job" value={ v.Job }/>
-								<p>Discard the { languageName(v.Target) } translation in progress? Completed languages stay available. Charges may already apply.</p>
+								<p>Discard the { languageName(v.Target) } translation for everyone? Completed languages stay available. Charges may already apply.</p>
 								if len(v.Queue)>0 {
 									<p>The remaining queue will pause.</p>
 								}
@@ -194,7 +194,7 @@ templ languagesCard(prefix, csrf string, v editionView) {
 		} else if v.paused() {
 			<div class="edition-job" role="status">
 				<p>
-					{ languageName(v.Target) } translation { v.State }. Your saved book is unchanged.
+					{ languageName(v.Target) } translation { v.State }. The shared EPUB is unchanged.
 					if len(v.Queue)>0 {
 						The queue is paused.
 					}
@@ -219,7 +219,7 @@ templ languagesCard(prefix, csrf string, v editionView) {
 				</div>
 			</div>
 		} else if v.State=="done"&&v.Open {
-			<p role="status">{ languageName(v.Target) } added to your multilingual EPUB.</p>
+			<p role="status">{ languageName(v.Target) } added to the shared EPUB.</p>
 		}
 		if len(v.Queue)>0 {
 			<div class="edition-job">

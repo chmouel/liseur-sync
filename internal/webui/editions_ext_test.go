@@ -51,7 +51,7 @@ func TestBookLanguages(t *testing.T) {
 	base := "/ui/books/" + id
 	path := base + "/languages"
 	_, page := f.get(t, base, f.cookie)
-	if !strings.Contains(page, "Add languages") || !strings.Contains(page, "OpenAI") {
+	if !strings.Contains(page, "Add languages") || !strings.Contains(page, "OpenAI") || !strings.Contains(page, "shares its translations and queue") {
 		t.Fatal("missing translation controls")
 	}
 	first, rest, ok := strings.Cut(page, `name="language" value="af"`)
@@ -103,27 +103,32 @@ func TestBookLanguages(t *testing.T) {
 	}
 	bob := f.readerCookie(t)
 	_, page = f.get(t, base, bob)
-	if !strings.Contains(page, "Add languages") || strings.Contains(page, "Queued next") || strings.Contains(page, "Cancel translation") {
-		t.Fatal("a second reader should see their own empty queue")
+	if !strings.Contains(page, "Queued French") || !strings.Contains(page, "Spanish · Fast") || !strings.Contains(page, "Cancel translation") {
+		t.Fatal("second reader cannot see shared progress or queue")
 	}
 	if resp := f.postForm(t, path, bob, form); resp.StatusCode != 403 {
 		t.Fatalf("another reader's CSRF token: %d", resp.StatusCode)
 	}
 	form.Set("csrf", csrfFrom(t, page))
-	if resp := f.postForm(t, path, bob, form); resp.StatusCode != 303 || requests.Load() != 2 {
-		t.Fatalf("second reader could not request their own translation: %d", resp.StatusCode)
+	form.Set("version", e.Version)
+	if resp := f.postForm(t, path, bob, form); !strings.Contains(resp.Header.Get("Location"), "problem=") || requests.Load() != 1 {
+		t.Fatal("duplicate language should not start a second paid job")
+	}
+	form.Set("language", "de")
+	if resp := f.postForm(t, path, bob, form); resp.StatusCode != 303 || requests.Load() != 1 {
+		t.Fatal("second reader could not queue a language")
+	}
+	_, page = f.get(t, base, f.cookie)
+	if !strings.Contains(page, "German · Fast") {
+		t.Fatal("first reader cannot see second reader's addition")
 	}
 	cancel.Set("job", e.Job)
 	if resp := f.postForm(t, path, f.cookie, cancel); resp.StatusCode != 303 {
 		t.Fatalf("reader cancellation: %d", resp.StatusCode)
 	}
-	_, page = f.get(t, base, f.cookie)
-	if !strings.Contains(page, "Cancelling French") {
-		t.Fatal("reader could not cancel their own job")
-	}
 	_, page = f.get(t, base, bob)
-	if !strings.Contains(page, "Cancel translation") {
-		t.Fatal("cancelling one job affected the other reader")
+	if !strings.Contains(page, "Cancelling French") {
+		t.Fatal("second reader cannot see cancellation")
 	}
 	form.Set("csrf", cancel.Get("csrf"))
 	if err := f.st.UnassignUserFolder(ctx, "u1", f.folder); err != nil {
@@ -162,7 +167,7 @@ func TestEditionConversionNotice(t *testing.T) {
 	} {
 		f.ui.Downloads = editionFixture{f.api, tc.edition}
 		_, page := f.get(t, "/ui/books/"+tc.book, f.cookie)
-		if got := strings.Contains(page, "convert your copy to EPUB 3"); got != tc.want {
+		if got := strings.Contains(page, "convert a copy to EPUB 3"); got != tc.want {
 			t.Errorf("conversion notice for %+v: got %t", tc, got)
 		}
 	}

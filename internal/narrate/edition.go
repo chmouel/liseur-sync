@@ -1,6 +1,6 @@
 package narrate
 
-// Edition describes one reader's copy of a particular source EPUB.
+// Edition describes the languages and shared queue for a particular source EPUB.
 type Edition struct {
 	Source    string        `json:"source"`
 	Revision  string        `json:"revision,omitempty"`

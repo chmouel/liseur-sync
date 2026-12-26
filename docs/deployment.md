@@ -82,7 +82,7 @@ compose/systemd units that only want to inject an environment
 variable.
 
 `[content].cache_dir` defaults to `./cache`. Keep it outside watched
-folders. Alongside rendered covers, it stores private multilingual
+folders. Alongside rendered covers, it stores shared multilingual
 EPUBs and their translation queues in `translations/`. Deleting that
 directory loses the translations. The original books stay in their
 registered folders.
@@ -1079,8 +1079,13 @@ one second but cannot verify the remote audio hash.
 
 When Narrate has an OpenAI API key, every signed-in reader can request
 translations of EPUBs in their folders. Narrate sends the book text to
-OpenAI and charges the server account for each language. Each reader
-gets a private copy. The shared EPUB stays unchanged.
+OpenAI and charges the server account for each language. Everyone who can
+open the book shares one multilingual EPUB and can manage its queue.
+The original file stays unchanged.
+
+Before upgrading from private editions, finish any running jobs and
+download the copies you want to keep. Sync leaves those files in the
+cache and starts a fresh shared queue for each book.
 
 Compose starts [liseur-narrate](https://github.com/chmouel/liseur-narrate)
 by default. It downloads each language's QuartzNet model (~76 MB) on first
@@ -1367,7 +1372,7 @@ database without restoring the same mounted folders leaves books
 `missing` until the paths return.
 
 If you use Narrate for translations, back up `cache_dir/translations/`
-with the database. Keep each private EPUB and its job record together.
+with the database. Keep each shared EPUB and its job record together.
 Sync resumes active jobs on startup, so let paid queues finish before
 taking a backup you intend to restore. You can skip rendered covers.
 

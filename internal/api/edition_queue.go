@@ -42,11 +42,14 @@ func (s *Server) BookEdition(ctx context.Context, user, id string, checkAvailabi
 	if !ok {
 		return narrate.Edition{}, false, store.ErrNotFound
 	}
-	e := newEdition(user, b)
+	e := newEdition(b)
 	if err := s.translations.load(&e); err != nil {
 		return narrate.Edition{}, false, err
 	}
 	available := checkAvailability && s.editionServer(ctx).Health.Multilingual
+	for _, q := range e.Pending {
+		e.Queue = append(e.Queue, q.Translation)
+	}
 	return e.Edition, available, nil
 }
 
@@ -56,7 +59,7 @@ func (s *Server) ServeEditionDownload(w http.ResponseWriter, r *http.Request, us
 		writeError(w, 404, "book unavailable")
 		return
 	}
-	e := newEdition(user, b)
+	e := newEdition(b)
 	t := s.translations
 	unlock := t.lock(e)
 	if t.load(&e) != nil || e.Revision == "" {
@@ -79,8 +82,8 @@ func (s *Server) ServeEditionDownload(w http.ResponseWriter, r *http.Request, us
 	http.ServeContent(w, r, "book.epub", time.Time{}, f)
 }
 
-func newEdition(user string, b store.CatalogBook) edition {
-	return edition{User: user, Book: b.ID, Edition: narrate.Edition{Source: b.ContentSHA256}}
+func newEdition(b store.CatalogBook) edition {
+	return edition{Book: b.ID, Edition: narrate.Edition{Source: b.ContentSHA256}}
 }
 
 // Version changes on queue edits and job transitions, never on a progress
@@ -90,8 +93,8 @@ func (s *Server) ChangeEdition(ctx context.Context, user, id string, c narrate.E
 	if !ok {
 		return "", 404, errors.New("book unavailable")
 	}
-	e := newEdition(user, b)
-	if code, err := s.editQueue(ctx, &e, c); err != nil {
+	e := newEdition(b)
+	if code, err := s.editQueue(ctx, user, &e, c); err != nil {
 		return "", code, err
 	}
 	if e.State == "submitting" {
@@ -100,7 +103,7 @@ func (s *Server) ChangeEdition(ctx context.Context, user, id string, c narrate.E
 	return e.Job, 202, nil
 }
 
-func (s *Server) editQueue(ctx context.Context, e *edition, c narrate.EditionChange) (int, error) {
+func (s *Server) editQueue(ctx context.Context, user string, e *edition, c narrate.EditionChange) (int, error) {
 	t := s.translations
 	defer t.lock(*e)()
 	if err := t.load(e); err != nil {
@@ -123,24 +126,24 @@ func (s *Server) editQueue(ctx context.Context, e *edition, c narrate.EditionCha
 		if len(c.Languages) != 1 {
 			return 400, errors.New("choose one queued language")
 		}
-		i := slices.IndexFunc(e.Queue, func(q narrate.Translation) bool { return q.Language == c.Languages[0] })
+		i := slices.IndexFunc(e.Pending, func(q queuedTranslation) bool { return q.Language == c.Languages[0] })
 		if i < 0 {
 			return 409, errors.New("language no longer queued")
 		}
-		e.Queue = slices.Delete(e.Queue, i, i+1)
+		e.Pending = slices.Delete(e.Pending, i, i+1)
 	case "clear":
 		if !paused {
 			return 409, errors.New("queue is not paused")
 		}
-		e.Queue = nil
+		e.Pending = nil
 		e.State, e.Target, e.Quality = "", "", ""
 	case "skip":
-		if !paused || len(e.Queue) == 0 {
+		if !paused || len(e.Pending) == 0 {
 			return 409, errors.New("no paused queue")
 		}
 		e.promote()
 	case "start", "add", "retry":
-		if c.Source != e.Source || e.State == "cancelling" || (c.Action == "start" && (e.Job != "" || len(e.Queue) > 0)) || (c.Action == "add" && paused) {
+		if c.Source != e.Source || e.State == "cancelling" || (c.Action == "start" && (e.Job != "" || len(e.Pending) > 0)) || (c.Action == "add" && paused) {
 			return 409, errors.New("source or queue changed")
 		}
 		if c.Action == "retry" && (!paused || len(c.Languages) != 1 || c.Languages[0] != e.Target) {
@@ -151,7 +154,7 @@ func (s *Server) editQueue(ctx context.Context, e *edition, c narrate.EditionCha
 		}
 		langs := e.Languages
 		if len(langs) == 0 {
-			rel, err := s.St.CatalogBookRelationsForBooks(ctx, e.User, []string{e.Book})
+			rel, err := s.St.CatalogBookRelationsForBooks(ctx, user, []string{e.Book})
 			if err != nil {
 				return 503, errors.New("cannot check original language")
 			}
@@ -169,13 +172,13 @@ func (s *Server) editQueue(ctx context.Context, e *edition, c narrate.EditionCha
 		if e.Job != "" {
 			seen[e.Target] = true
 		}
-		for _, q := range e.Queue {
+		for _, q := range e.Pending {
 			seen[q.Language] = true
 		}
 		if len(seen)+len(c.Languages) > 32 {
 			return 400, errors.New("an EPUB can contain up to 32 languages")
 		}
-		var jobs []narrate.Translation
+		var jobs []queuedTranslation
 		for _, l := range c.Languages {
 			tag, err := language.Parse(l)
 			if err != nil || tag == language.Und || len(l) > 63 {
@@ -185,12 +188,12 @@ func (s *Server) editQueue(ctx context.Context, e *edition, c narrate.EditionCha
 				return 409, errors.New("language already included or queued")
 			}
 			seen[tag.String()] = true
-			jobs = append(jobs, narrate.Translation{Language: tag.String(), Quality: c.Quality})
+			jobs = append(jobs, queuedTranslation{Translation: narrate.Translation{Language: tag.String(), Quality: c.Quality}, User: user})
 		}
 		if c.Action == "retry" {
-			e.Queue = append(jobs, e.Queue...)
+			e.Pending = append(jobs, e.Pending...)
 		} else {
-			e.Queue = append(e.Queue, jobs...)
+			e.Pending = append(e.Pending, jobs...)
 		}
 		if e.Job == "" {
 			e.promote()
@@ -206,9 +209,9 @@ func (s *Server) editQueue(ctx context.Context, e *edition, c narrate.EditionCha
 }
 
 func (e *edition) promote() {
-	q := e.Queue[0]
-	e.Queue = e.Queue[1:]
-	e.Target, e.Quality = q.Language, q.Quality
+	q := e.Pending[0]
+	e.Pending = e.Pending[1:]
+	e.User, e.Target, e.Quality = q.User, q.Language, q.Quality
 	e.State = "submitting"
 	e.Job, e.Server, e.Progress = "", "", nil
 }

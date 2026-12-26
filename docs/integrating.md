@@ -965,19 +965,21 @@ nothing else.
 
 ## Multilingual EPUBs
 
-`GET /v1/books/{id}/translations` returns the reader’s private edition
-for this source digest. While a language is being added, `target` and
+`GET /v1/books/{id}/translations` returns the shared edition for this book
+and source digest. Everyone with access to the book sees the same languages
+and queue. While a language is being added, `target` and
 `quality` describe the current job, `progress` is a percentage when known,
 and `queue` lists pending languages in order. A failure or cancellation
-pauses the queue until the reader retries, skips or clears it in Sync.
+pauses the queue until a reader retries, skips or clears it in Sync.
 `GET /v1/books/{id}/translations/download` serves the last completed
 edition even while the next translation runs.
 
 When `available` is true, any reader with access to the book and a
 token with library-read and library-manage can submit one language with
 `POST /v1/books/{id}/translations` using `source`, `language` and `quality`.
-Confirm the OpenAI charge before submitting. Cancel the current job
-with `DELETE /v1/books/{id}/translations/jobs/{job}`.
+Confirm the OpenAI charge before submitting. A duplicate language returns
+`409`. Cancelling the current job affects everyone. Use
+`DELETE /v1/books/{id}/translations/jobs/{job}`.
 
 ## Sentence translations
 

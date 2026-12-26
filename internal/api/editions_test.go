@@ -20,7 +20,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
-func TestPrivateEditionJob(t *testing.T) {
+func TestSharedEditionJob(t *testing.T) {
 	f := newFolderFixture(t)
 	id, digest := f.publishAs(t, "sample", "Birds", nil)
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,14 +70,17 @@ func TestPrivateEditionJob(t *testing.T) {
 	if code, _ := post(t, url, f.token, input); code != 409 {
 		t.Fatalf("duplicate %d", code)
 	}
-	if _, status := getJSON(t, url, adminToken); status["job"] != nil {
-		t.Fatal("shared job")
+	if _, status := getJSON(t, url, adminToken); status["job"] != job["job"] || status["target"] != "fr" {
+		t.Fatal("second reader cannot see the running job")
 	}
-	if code, _ := requestJSON(t, "DELETE", url+"/jobs/"+job["job"].(string), adminToken, nil); code != 404 {
-		t.Fatalf("another account could cancel the job: %d", code)
+	if code, _ := post(t, url, adminToken, input); code != 409 {
+		t.Fatalf("second reader started duplicate job: %d", code)
 	}
-	if code, _ := requestJSON(t, "DELETE", url+"/jobs/"+job["job"].(string), f.token, nil); code != 202 {
-		t.Fatalf("cancel %d", code)
+	if code, _ := requestJSON(t, "DELETE", url+"/jobs/"+job["job"].(string), adminToken, nil); code != 202 {
+		t.Fatalf("shared cancellation: %d", code)
+	}
+	if _, status := getJSON(t, url, f.token); status["state"] != "cancelling" {
+		t.Fatal("cancellation was not shared")
 	}
 }
 
@@ -134,9 +137,13 @@ func TestEditionRecoveryAndDownload(t *testing.T) {
 	f.srv.Cfg.Narrate = config.NarrateConfig{Enabled: true, URL: peer.URL}
 	dir := t.TempDir()
 	e := edition{User: f.user.ID, Book: id, Edition: narrate.Edition{Source: digest, Target: "fr", Job: "0123456789abcdef0123456789abcdef"}, Server: peer.URL}
-	e.Queue = []narrate.Translation{{Language: "es", Quality: "fast"}}
-	if err := (&translationStore{dir: dir}).save(e); err != nil {
+	f.srv.translations = &translationStore{dir: dir}
+	if err := f.srv.translations.save(e); err != nil {
 		t.Fatal(err)
+	}
+	queueSpanish := narrate.EditionChange{Action: "add", Source: digest, Languages: []string{"es"}, Quality: "fast"}
+	if _, code, err := f.srv.ChangeEdition(t.Context(), f.other.ID, id, queueSpanish); code != 202 || err != nil {
+		t.Fatalf("add to shared queue: %d %v", code, err)
 	}
 	f.srv.StartTranslations(t.Context(), dir)
 	path := "/v1/books/" + id + "/translations/download"
@@ -146,7 +153,7 @@ func TestEditionRecoveryAndDownload(t *testing.T) {
 		if err := f.srv.translations.load(&e); err != nil {
 			t.Fatal(err)
 		}
-		if resp.StatusCode == 200 && e.Job != "" && e.Target == "es" && len(e.Queue) == 0 {
+		if resp.StatusCode == 200 && e.Job != "" && e.Target == "es" && len(e.Pending) == 0 {
 			if !bytes.Equal(body, result.Bytes()) || resp.Header.Get("ETag") != fmt.Sprintf(`"%x"`, sha256.Sum256(body)) {
 				t.Fatal("wrong edition")
 			}
@@ -157,14 +164,23 @@ func TestEditionRecoveryAndDownload(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
+	if e.User != f.other.ID {
+		t.Fatal("queued language lost its requester")
+	}
 	other := f.mintToken(t, f.other.ID, store.ScopeLibraryRead)
+	if resp, body := f.get(t, path, other); resp.StatusCode != 200 || !bytes.Equal(body, result.Bytes()) {
+		t.Fatal("second reader did not receive the completed edition")
+	}
+	if err := f.st.UnassignUserFolder(t.Context(), f.other.ID, f.folder.ID); err != nil {
+		t.Fatal(err)
+	}
 	if resp, _ := f.get(t, path, other); resp.StatusCode != 404 {
-		t.Fatal("shared private edition")
+		t.Fatal("reader retained access after folder was revoked")
 	}
 	if err := f.srv.translations.load(&e); err != nil {
 		t.Fatal(err)
 	}
-	b, err := f.st.CatalogBookByID(t.Context(), e.User, id)
+	b, err := f.st.CatalogBookByID(t.Context(), f.user.ID, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,11 +231,11 @@ func TestEditionQueueRecovery(t *testing.T) {
 	e := edition{User: user, Book: id, Edition: narrate.Edition{Source: digest}}
 	f.srv.translations = &translationStore{dir: dir}
 	change := narrate.EditionChange{Action: "add", Source: digest, Quality: "fast", Languages: []string{"fr", "FR"}}
-	if code, _ := f.srv.editQueue(t.Context(), &e, change); code != 409 {
+	if code, _ := f.srv.editQueue(t.Context(), user, &e, change); code != 409 {
 		t.Fatalf("duplicate language: %d", code)
 	}
 	change.Languages = []string{"fr", "de", "it"}
-	if _, err := f.srv.editQueue(t.Context(), &e, change); err != nil {
+	if _, err := f.srv.editQueue(t.Context(), user, &e, change); err != nil {
 		t.Fatal(err)
 	}
 	// An interrupted submission needs a decision, even with no known job id.
@@ -231,7 +247,7 @@ func TestEditionQueueRecovery(t *testing.T) {
 		}
 	}
 	load()
-	if e.State != "failed" || e.Target != "fr" || len(e.Queue) != 2 || len(submitted) != 0 {
+	if e.State != "failed" || e.Target != "fr" || len(e.Pending) != 2 || len(submitted) != 0 {
 		t.Fatalf("unexpected recovery: %+v", e)
 	}
 	apply := func(action string, langs ...string) {
@@ -244,11 +260,11 @@ func TestEditionQueueRecovery(t *testing.T) {
 	}
 	apply("remove", "de")
 	apply("skip")
-	if len(submitted) != 1 || <-submitted != "it/fast" || len(e.Queue) > 0 {
+	if len(submitted) != 1 || <-submitted != "it/fast" || len(e.Pending) > 0 {
 		t.Fatalf("wrong next job %+v", e)
 	}
 	apply("add", "es", "pt")
-	if len(submitted) != 0 || len(e.Queue) != 2 {
+	if len(submitted) != 0 || len(e.Pending) != 2 {
 		t.Fatal("concurrent job started")
 	}
 	if _, code, _ := f.srv.ChangeEdition(t.Context(), user, id, change); code != 409 {
@@ -256,7 +272,7 @@ func TestEditionQueueRecovery(t *testing.T) {
 	}
 	f.srv.pollTranslation(e)
 	load()
-	if e.Progress == nil || *e.Progress != 42 || len(e.Queue) != 2 {
+	if e.Progress == nil || *e.Progress != 42 || len(e.Pending) != 2 {
 		t.Fatalf("lost queue on progress: %+v", e)
 	}
 
@@ -264,7 +280,7 @@ func TestEditionQueueRecovery(t *testing.T) {
 	stopped.Store(true)
 	f.srv.pollTranslation(e)
 	load()
-	if e.State != "cancelled" || len(e.Queue) != 2 || len(submitted) > 0 {
+	if e.State != "cancelled" || len(e.Pending) != 2 || len(submitted) > 0 {
 		t.Fatal("cancellation advanced the queue")
 	}
 	apply("retry", "it")
@@ -273,17 +289,17 @@ func TestEditionQueueRecovery(t *testing.T) {
 	}
 	f.srv.pollTranslation(e)
 	load()
-	if e.State != "failed" || len(e.Queue) != 2 {
+	if e.State != "failed" || len(e.Pending) != 2 {
 		t.Fatal("failure lost queued jobs")
 	}
 	apply("clear")
-	if e.State != "" || len(e.Queue) != 0 || len(submitted) != 0 {
+	if e.State != "" || len(e.Pending) != 0 || len(submitted) != 0 {
 		t.Fatal("clear resumed work")
 	}
 
 	// A reader disabled between reservation and submission cannot incur a charge.
 	change.Version = e.Version
-	if _, err := f.srv.editQueue(t.Context(), &e, change); err != nil {
+	if _, err := f.srv.editQueue(t.Context(), user, &e, change); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.st.SetUserDisabled(t.Context(), user, true, time.Now()); err != nil {

@@ -3315,13 +3315,13 @@ paths:
   /v1/books/{id}/translations:
     get:
       tags: [library]
-      summary: Check private multilingual edition and translation status
+      summary: Check the shared multilingual edition and translation status
       security: [{ deviceToken: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         "200":
-          description: The reader's current edition and optional job. Availability requires library-read and library-manage, access to the book and a configured Narrate key.
+          description: The book's shared edition and optional job. Availability requires library-read and library-manage, access to the book and a configured Narrate key.
           content:
             application/json:
               schema:
@@ -3383,7 +3383,7 @@ paths:
   /v1/books/{id}/translations/jobs/{job}:
     delete:
       tags: [library]
-      summary: Cancel a translation job
+      summary: Cancel the current translation for all readers
       security: [{ deviceToken: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -3402,12 +3402,12 @@ paths:
   /v1/books/{id}/translations/download:
     get:
       tags: [library]
-      summary: Download the private multilingual EPUB
+      summary: Download the shared multilingual EPUB
       security: [{ deviceToken: [] }]
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
-        "200": { description: Private EPUB }
+        "200": { description: Shared multilingual EPUB }
         "404": { $ref: "#/components/responses/Error" }
   /v1/books/{id}/download:
     get:
