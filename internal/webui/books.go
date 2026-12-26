@@ -169,7 +169,7 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 		v.Edition = s.languages(r, u, book)
 		if p := s.productions; p != nil {
 			v.ProductionOpen = r.URL.Query().Get("tab") == "production"
-			v.RemoteSpeech = s.Cfg.Narrate.RemoteURL != ""
+			v.RemoteSpeech = len(s.Cfg.Narrate.Workers) > 0
 			v.Speech = p.engine.Speech || v.RemoteSpeech
 			v.Translate = p.engine.CanGenerate()
 			v.Align = p.engine.Alignment

@@ -16,31 +16,35 @@ import (
 )
 
 type NarrateConfig struct {
-	Enabled        bool        `toml:"enabled"`
-	AcceptIncoming bool        `toml:"accept_incoming"`
-	AllowDownload  bool        `toml:"allow_download"`
-	Verbose        bool        `toml:"verbose"`
-	Language       string      `toml:"language"`
-	Threads        int         `toml:"threads"`
-	ChunkSeconds   int         `toml:"chunk_seconds"`
-	CPULimit       int         `toml:"cpu_limit"`
-	Retention      Duration    `toml:"retention"`
-	OpenAIKey      string      `toml:"openai_key" json:"-"`
-	TextModel      string      `toml:"text_model"`
-	AudioModel     string      `toml:"audio_model"`
-	Instruction    string      `toml:"instruction"`
-	RemoteURL      string      `toml:"remote_url"`
-	RemoteToken    string      `toml:"remote_token" json:"-"`
-	TokenURL       string      `toml:"token_url"`
-	ModelDir       string      `toml:"model_dir"`
-	ORTLib         string      `toml:"ort_lib"`
-	AudioRoots     []string    `toml:"audio_roots"`
-	Paths          []AudioPath `toml:"audiobookshelf_paths"`
+	Enabled        bool            `toml:"enabled"`
+	AcceptIncoming bool            `toml:"accept_incoming"`
+	AllowDownload  bool            `toml:"allow_download"`
+	Verbose        bool            `toml:"verbose"`
+	Language       string          `toml:"language"`
+	Threads        int             `toml:"threads"`
+	ChunkSeconds   int             `toml:"chunk_seconds"`
+	CPULimit       int             `toml:"cpu_limit"`
+	Retention      Duration        `toml:"retention"`
+	OpenAIKey      string          `toml:"openai_key" json:"-"`
+	TextModel      string          `toml:"text_model"`
+	AudioModel     string          `toml:"audio_model"`
+	Instruction    string          `toml:"instruction"`
+	Workers        []NarrateWorker `toml:"workers"`
+	ModelDir       string          `toml:"model_dir"`
+	ORTLib         string          `toml:"ort_lib"`
+	AudioRoots     []string        `toml:"audio_roots"`
+	Paths          []AudioPath     `toml:"audiobookshelf_paths"`
 }
 
 func defaultNarrate() NarrateConfig {
 	return NarrateConfig{Enabled: true, AllowDownload: true, Threads: max(1, runtime.NumCPU()/2), ChunkSeconds: 30, CPULimit: 90, Retention: Duration(24 * time.Hour), TextModel: "gpt-6-luna", AudioModel: "gpt-audio-1.5"}
 }
+
+type NarrateWorker struct {
+	URL   string `toml:"url"`
+	Token string `toml:"token" json:"-"`
+}
+
 type AudioPath struct {
 	From string `toml:"from"`
 	To   string `toml:"to"`
@@ -53,14 +57,20 @@ func (c NarrateConfig) Validate(insecure bool) error {
 	if c.TextModel == "" || c.AudioModel == "" {
 		return errors.New("text and audio model names are required")
 	}
-	if c.RemoteURL != "" || c.RemoteToken != "" {
-		u, e := url.Parse(c.RemoteURL)
-		if e != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(c.RemoteURL, "?#") || (u.Scheme != "https" && (!insecure || u.Scheme != "http")) {
+	seen := make(map[string]bool)
+	for _, worker := range c.Workers {
+		base := strings.TrimRight(worker.URL, "/")
+		u, err := url.Parse(base)
+		if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(base, "?#") || (u.Scheme != "https" && (!insecure || u.Scheme != "http")) {
 			return errors.New("use a secure Sync base URL without credentials, query or fragment")
 		}
-		if c.RemoteToken == "" || c.TokenURL != c.RemoteURL {
+		if worker.Token == "" || strings.ContainsAny(worker.Token, " \t\n\r") {
 			return errors.New("enter a new worker token for this URL")
 		}
+		if seen[base] {
+			return errors.New("each worker URL must be unique")
+		}
+		seen[base] = true
 	}
 	for _, root := range c.AudioRoots {
 		if !filepath.IsAbs(root) {
@@ -99,8 +109,8 @@ func (c NarrateConfig) RestrictMappings(old NarrateConfig) error {
 }
 
 func NarrateLocked(key string) bool {
-	if key == "remote_url" && NarrateLocked("remote_token") {
-		return true
+	if key == "workers" {
+		return NarrateLocked("remote_url") || NarrateLocked("remote_token")
 	}
 	name := "LISEUR_NARRATE_" + strings.ToUpper(key)
 	if key == "openai_key" {
@@ -122,10 +132,10 @@ func (c NarrateConfig) Effective() NarrateConfig {
 	setStr(&c.Instruction, "LISEUR_NARRATE_INSTRUCTION")
 	setStr(&c.ModelDir, "LISEUR_MODEL_DIR")
 	setStr(&c.ORTLib, "LISEUR_ORT_LIB")
-	setStr(&c.RemoteURL, "LISEUR_NARRATE_REMOTE_URL")
-	if tok, ok := os.LookupEnv("LISEUR_NARRATE_REMOTE_TOKEN"); ok {
-		c.RemoteToken = tok
-		c.TokenURL = os.Getenv("LISEUR_NARRATE_REMOTE_URL")
+	if NarrateLocked("workers") {
+		// Treat environment credentials as a pair. Never send a saved token
+		// to a destination supplied separately by the environment.
+		c.Workers = []NarrateWorker{{URL: os.Getenv("LISEUR_NARRATE_REMOTE_URL"), Token: os.Getenv("LISEUR_NARRATE_REMOTE_TOKEN")}}
 	}
 	if paths, ok := os.LookupEnv("LISEUR_NARRATE_AUDIOBOOKSHELF_PATHS"); ok {
 		c.SetMappings(paths)
@@ -143,8 +153,6 @@ func (c NarrateConfig) Effective() NarrateConfig {
 		d, _ := time.ParseDuration(v)
 		c.Retention = Duration(d)
 	}
-	c.RemoteURL = strings.TrimRight(c.RemoteURL, "/")
-	c.TokenURL = strings.TrimRight(c.TokenURL, "/")
 	return c
 }
 
@@ -173,6 +181,7 @@ func SaveNarrate(path string, want NarrateConfig) error {
 		return err
 	}
 	body := rewriteTable(string(raw), "narrate.audiobookshelf_paths", true, nil)
+	body = rewriteTable(body, "narrate.workers", true, nil)
 	if err := want.RestrictMappings(before.Narrate); err != nil {
 		return err
 	}

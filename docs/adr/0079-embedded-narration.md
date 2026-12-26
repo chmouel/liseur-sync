@@ -13,6 +13,11 @@ before releasing the result. A reader can attach a full recording only
 through the existing [audiobook upload rules](0058-uploading-an-audiobook-onto-a-book.md).
 The shared multilingual queue keeps its existing book-level ownership.
 
+For each new audiobook, Sync probes workers in priority order with
+their respective tokens. It selects the first server that accepts the
+generation-only token and supports speech. With a configured list,
+failure to find a worker leaves the book on the library server.
+
 Before submitting paid work, Sync records a request ID, input digest,
 worker URL and credential fingerprint. After an uncertain response it
 looks up the request on that worker. Replaying a request with different

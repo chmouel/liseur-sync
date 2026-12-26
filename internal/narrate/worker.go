@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/config"
@@ -35,19 +36,44 @@ var ErrWorkerChanged = errors.New("worker or credential changed")
 var ErrWorkerUnavailable = errors.New("worker unavailable")
 var ErrWorkerConflict = errors.New("worker refused the request")
 
-func WorkerFor(c config.NarrateConfig) Worker {
-	return Worker{Base: c.RemoteURL, Credential: fmt.Sprintf("%x", sha256.Sum256([]byte(c.RemoteToken)))}
+func workerIdentity(w config.NarrateWorker) Worker {
+	return Worker{Base: strings.TrimRight(w.URL, "/"), Credential: fmt.Sprintf("%x", sha256.Sum256([]byte(w.Token)))}
+}
+
+// FirstReady probes in priority order before the job is recorded. After that
+// the recorded worker owns the request, even if its POST response was lost.
+func FirstReady(ctx context.Context, c config.NarrateConfig) (Worker, error) {
+	for _, candidate := range c.Workers {
+		if err := ctx.Err(); err != nil {
+			return Worker{}, err
+		}
+		w := workerIdentity(candidate)
+		probe, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
+		err := w.Ready(probe, c)
+		cancel()
+		if err == nil {
+			return w, nil
+		}
+	}
+	return Worker{}, ErrWorkerUnavailable
 }
 
 func (w Worker) call(ctx context.Context, c config.NarrateConfig, method, path string, body io.Reader, typ, key string) (*http.Response, error) {
-	if w.Base == "" || w != WorkerFor(c) || w.Base != c.TokenURL {
+	var token string
+	for _, candidate := range c.Workers {
+		if workerIdentity(candidate) == w {
+			token = candidate.Token
+			break
+		}
+	}
+	if w.Base == "" || token == "" {
 		return nil, ErrWorkerChanged
 	}
 	r, err := http.NewRequestWithContext(ctx, method, w.Base+"/v1/narrate/"+path, body)
 	if err != nil {
 		return nil, ErrWorkerChanged
 	}
-	r.Header.Set("Authorization", "Bearer "+c.RemoteToken)
+	r.Header.Set("Authorization", "Bearer "+token)
 	if typ != "" {
 		r.Header.Set("Content-Type", typ)
 	}

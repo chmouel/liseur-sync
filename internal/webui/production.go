@@ -159,9 +159,6 @@ func (s *Server) submitProduction(ctx context.Context, v production, in narrate.
 		if _, err = copyFile.Seek(0, 0); err != nil {
 			return err
 		}
-		if err = v.Worker.Ready(ctx, s.Cfg.Narrate); err != nil {
-			return err
-		}
 		if err = in.BeforeQueue(); err != nil {
 			return err
 		}
@@ -417,14 +414,18 @@ func (s *Server) newProduction(r *http.Request, u *store.User, b store.CatalogBo
 	}
 	switch v.Kind {
 	case jobs.KindGenerate:
-		if s.Cfg.Narrate.RemoteURL != "" {
-			v.Worker = narrate.WorkerFor(s.Cfg.Narrate)
-		} else if !p.engine.Speech {
-			return errors.New("speech unavailable")
-		}
 		in.Speech = &generate.Options{Preview: v.Preview, Language: lang, SingleVoice: r.PostFormValue("single_voice") == "on", Narrator: r.PostFormValue("narrator"), Voices: overrides}
 		if err := in.Speech.Validate(); err != nil {
 			return err
+		}
+		if len(s.Cfg.Narrate.Workers) > 0 {
+			worker, err := narrate.FirstReady(r.Context(), s.Cfg.Narrate)
+			if err != nil {
+				return errors.New("no audiobook worker is available. Try again later")
+			}
+			v.Worker = worker
+		} else if !p.engine.Speech {
+			return errors.New("speech unavailable")
 		}
 	case jobs.KindTranslate:
 		if !p.engine.CanGenerate() {

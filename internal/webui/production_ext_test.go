@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/narrate"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
@@ -93,7 +94,16 @@ func TestProductionRemoteAudiobook(t *testing.T) {
 		t.Fatal(err)
 	}
 	n = &f.ui.Cfg.Narrate
-	n.RemoteURL, n.TokenURL, n.RemoteToken = server.URL, server.URL, secret
+	var probes atomic.Int32
+	first := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/v1/narrate/capabilities" || r.Header.Get("Authorization") != "Bearer first" {
+			t.Error("wrong credential or work sent to unavailable worker")
+		}
+		probes.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(first.Close)
+	n.Workers = []config.NarrateWorker{{URL: first.URL, Token: "first"}, {URL: server.URL, Token: secret}}
 	primary, err := narrate.Start(ctx, f.ui.Cfg, t.TempDir(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -134,8 +144,8 @@ func TestProductionRemoteAudiobook(t *testing.T) {
 	if match == nil || !strings.Contains(html, "Attach to book") {
 		t.Fatal(html)
 	}
-	if submissions.Load() != 1 {
-		t.Fatal("duplicate submission")
+	if submissions.Load() != 1 || probes.Load() != 1 {
+		t.Fatalf("unexpected worker selection: %d probes, %d submissions", probes.Load(), submissions.Load())
 	}
 	result := endpoint + "/" + match[1]
 	if got, body := f.get(t, result, bob); got.StatusCode != 404 {

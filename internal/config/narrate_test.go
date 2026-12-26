@@ -56,18 +56,45 @@ func TestANarrateSaveAcceptsAnyRetiredSpeechToTextKey(t *testing.T) {
 func TestNarrateUpgrade(t *testing.T) {
 	path := writeMirrorConfig(t, "[narrate]\nenabled=true\nurl='http://old'\nsocket='/tmp/s'\n")
 	c, err := Load(path)
-	if err != nil || !c.Narrate.Enabled || c.Narrate.RemoteURL != "" {
+	if err != nil || !c.Narrate.Enabled || len(c.Narrate.Workers) != 0 {
 		t.Fatal("old endpoints changed narration settings", err)
 	}
 	n := c.Narrate
-	n.RemoteURL = "https://worker"
-	n.RemoteToken = "test"
-	n.TokenURL = n.RemoteURL
+	n.Workers = []NarrateWorker{{URL: "https://worker", Token: "test"}}
 	if err := SaveNarrate(path, n); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("LISEUR_NARRATE_REMOTE_URL", "https://other")
 	if _, err := Load(path); err == nil {
 		t.Fatal("redirected stored token")
+	}
+}
+
+func TestNarrateWorkers(t *testing.T) {
+	path := writeMirrorConfig(t, "[narrate]\n[[narrate.audiobookshelf_paths]]\nfrom='/remote'\nto='/mnt'\n")
+	c, err := ReadNarrate(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Workers = []NarrateWorker{{URL: "https://one", Token: "first"}, {URL: "https://two/path", Token: "second"}}
+	for range 2 {
+		if err := SaveNarrate(path, c); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(path)
+		if err != nil || !reflect.DeepEqual(got.Narrate, c) {
+			t.Fatal("worker list or mappings lost", err)
+		}
+		c.Workers[0], c.Workers[1] = c.Workers[1], c.Workers[0]
+	}
+	c.Workers[1].URL = c.Workers[0].URL + "/"
+	if err := SaveNarrate(path, c); err == nil {
+		t.Fatal("accepted duplicate worker URL")
+	}
+	t.Setenv("LISEUR_NARRATE_REMOTE_URL", "https://override")
+	t.Setenv("LISEUR_NARRATE_REMOTE_TOKEN", "override")
+	got, err := Load(path)
+	if err != nil || len(got.Narrate.Workers) != 1 || got.Narrate.Workers[0].Token != "override" || !NarrateLocked("workers") {
+		t.Fatal("worker environment override failed", err)
 	}
 }

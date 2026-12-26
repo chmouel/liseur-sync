@@ -194,9 +194,16 @@ retention = "24h"
 # text_model = "gpt-6-luna"
 # audio_model = "gpt-audio-1.5"
 # instruction = ""
-# remote_url = "https://worker.example.org"
-# token_url = "https://worker.example.org"
-# remote_token = ""
+
+# Sync tries these servers in order for each new audiobook.
+# Leave the list empty to generate locally.
+# [[narrate.workers]]
+# url = "https://worker.example.org"
+# token = "first-worker-token"
+
+# [[narrate.workers]]
+# url = "https://backup.example.org"
+# token = "second-worker-token"
 
 # [[narrate.audiobookshelf_paths]]
 # from = "/media/audiobooks"  # path on Audiobookshelf

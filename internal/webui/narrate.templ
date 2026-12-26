@@ -156,19 +156,35 @@ templ adminNarrate(prefix, csrf string, v narrateAdminView, flash Flash) {
 				<label>Audio model<input type="text" name="audio_model" value={ v.Config.AudioModel } disabled?={ config.NarrateLocked("audio_model") }/></label>
 				<label>Narration instructions<input type="text" name="instruction" value={ v.Config.Instruction } disabled?={ config.NarrateLocked("instruction") }/></label>
 				<h3>Audiobook generation</h3>
-				<p>Leave both fields empty to generate locally. A worker receives the book and uses its own OpenAI account. Changing the URL requires a new token.</p>
-				<label>Worker Sync URL<input type="text" name="remote_url" value={ v.Config.RemoteURL } disabled?={ config.NarrateLocked("remote_url") }/></label>
-				<label>Worker token<input type="password" name="remote_token" autocomplete="new-password" disabled?={ config.NarrateLocked("remote_token") }/></label>
-				if v.Config.RemoteToken!="" {
-					<label class="check"><input type="checkbox" name="clear_remote_token" disabled?={ config.NarrateLocked("remote_token") }/>Clear saved Worker token</label>
+				<p>With no workers, Sync records books here. Otherwise it sends each book to the first available worker, starting with the lowest priority number. Each worker uses its own OpenAI account.</p>
+				{{ locked := config.NarrateLocked("workers") }}
+				for i, worker := range v.Config.Workers {
+					@workerRow(i, worker.URL, locked)
+				}
+				if !locked {
+					@workerRow(len(v.Config.Workers), "", false)
+					<p class="muted">Leave a token blank to keep it for the same URL. Clear the URL to remove a worker. Finish its jobs before removing it or replacing its token.</p>
 				}
 				<label>Audiobookshelf folder mappings<textarea name="paths" disabled?={ config.NarrateLocked("audiobookshelf_paths") } placeholder="/remote => /local">{ v.Config.MappingText() }</textarea></label>
 				<p class="muted">Use one mapping per line. Local mounts must be listed in narrate.audio_roots. Leave blank to stream recordings.</p>
 				<div class="form-actions">
-					<button type="submit" name="action" value="test">Test connection</button>
+					<button type="submit" name="action" value="test">Test worker selection</button>
 					<button type="submit" class="primary">Save</button>
 				</div>
 			</form>
 		}
 	</section>
+}
+
+templ workerRow(index int, base string, locked bool) {
+	<fieldset disabled?={ locked }>
+		if base == "" {
+			<legend>Add a worker (optional)</legend>
+		} else {
+			<legend>Worker { strconv.Itoa(index+1) }</legend>
+		}
+		<label>Priority<input type="number" min="1" name="worker_priority" value={ strconv.Itoa((index+1)*10) }/></label>
+		<label>Worker Sync URL<input type="url" name="worker_url" value={ base } placeholder="https://worker.example.org"/></label>
+		<label>Worker token<input type="password" name="worker_token" autocomplete="new-password"/></label>
+	</fieldset>
 }

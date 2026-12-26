@@ -54,21 +54,51 @@ func TestNarrateAdminEnableSwitch(t *testing.T) {
 func TestNarrateAdminSettings(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "env-private")
 	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
-	form := narrateForm(csrf, map[string]string{"enabled": "on", "threads": "3", "openai_key": "ignored", "remote_url": "https://worker", "remote_token": "worker-private"})
+	form := narrateForm(csrf, map[string]string{"enabled": "on", "threads": "3", "openai_key": "ignored", "worker_url": "https://worker", "worker_token": "worker-private", "worker_priority": "10"})
 	code, body := postForm(t, ts, cookie, "/ui/admin/narrate", form)
 	if code != 200 || !strings.Contains(body, "Narration settings saved") || strings.Contains(body, "worker-private") || strings.Contains(body, "env-private") {
 		t.Fatal("save or masking failed")
 	}
 	c, err := config.ReadNarrate(path)
-	if err != nil || !c.Enabled || c.Threads != 3 || c.OpenAIKey != "" || c.RemoteToken != "worker-private" {
+	if err != nil || !c.Enabled || c.Threads != 3 || c.OpenAIKey != "" || len(c.Workers) != 1 || c.Workers[0].Token != "worker-private" {
 		t.Fatal("incorrect disk settings", err)
 	}
-	form["remote_url"] = []string{"https://other"}
-	delete(form, "remote_token")
+	form["worker_url"] = []string{"https://other"}
+	form["worker_token"] = []string{""}
 	form["action"] = []string{"test"}
 	_, body = postForm(t, ts, cookie, "/ui/admin/narrate", form)
 	if !strings.Contains(body, "new worker token") {
 		t.Fatal("changed URL did not require a new token")
+	}
+}
+
+func TestNarrateAdminWorkerOrder(t *testing.T) {
+	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
+	form := narrateForm(csrf, map[string]string{"enabled": "on"})
+	save := func(urls, tokens, priorities []string) []config.NarrateWorker {
+		t.Helper()
+		form["worker_url"], form["worker_token"], form["worker_priority"] = urls, tokens, priorities
+		code, body := postForm(t, ts, cookie, "/ui/admin/narrate", form)
+		if code != 200 || !strings.Contains(body, "Narration settings saved") || strings.Contains(body, "secret-") {
+			t.Fatal("worker save or masking failed")
+		}
+		c, err := config.ReadNarrate(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Workers
+	}
+	urls := []string{"https://one/", "https://two"}
+	first := save(urls, []string{"secret-1", "secret-2"}, []string{"10", "20"})
+	if len(first) != 2 || first[0].URL != "https://one" || first[1].Token != "secret-2" {
+		t.Fatal("workers not saved")
+	}
+	reordered := save(urls, []string{"", ""}, []string{"30", "10"})
+	if len(reordered) != 2 || reordered[0] != first[1] || reordered[1] != first[0] {
+		t.Fatal("wrong credentials after reordering")
+	}
+	if got := save([]string{"", ""}, []string{"", ""}, []string{"10", "20"}); len(got) != 0 {
+		t.Fatal("could not restore local generation")
 	}
 }
 

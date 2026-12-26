@@ -1101,20 +1101,30 @@ reader. **Attach to book** adds a full M4B under the usual upload rules.
 It requires a writable folder that accepts uploads and cannot replace
 a recording. You can also build a narrated EPUB from an existing recording.
 
-#### Use a second Sync server for audiobook generation
+#### Choose Sync servers for audiobook generation
 
-1. On the worker, enable narration and incoming jobs. Set its OpenAI
-   key, models and resource limits, save and restart. Create a token
-   for an administrator with only the `narrate-generate` scope.
-2. On the library server, enable narration and enter the worker's HTTPS
-   base URL and token. Test the connection, save and restart. Keep
-   incoming jobs off here unless scripts or another server need them.
+1. On each worker, enable incoming jobs. Set its OpenAI key, models and
+   resource limits, save and restart. Create a token for an administrator
+   with only the `narrate-generate` scope.
+2. On the library server, add each worker's HTTPS base URL and its own
+   token under **Administration → Narration**. Save to add another row.
+   Lower priority numbers go first. **Test worker selection** checks
+   which server would receive the next book without sending any text.
+   Restart the library server to apply the saved list.
 
-Sync sends the EPUB and voice choices to the worker. Translation and
-alignment stay on the library server. It needs its own OpenAI key for
-translations. If the worker goes offline, Sync waits for it. Finish
-pending jobs before changing the URL or rotating the token. A new token
-cannot retrieve another token's jobs. For direct uploads from the
+For each new audiobook or preview, Sync checks workers in order. Each
+has 1.5 seconds to respond. Sync skips unreachable servers and those
+that reject the token or lack speech support. Only the first ready
+worker gets the EPUB and voice choices. If none are available, try
+again later. An empty list means Sync generates locally.
+
+Once submitted, the job stays on that worker even if the connection
+drops or you reorder the list. This prevents a second charge for the
+same recording. Finish pending jobs before removing a worker or rotating
+its token. Translation and alignment stay on the library server, which
+needs its own OpenAI key for translations.
+
+For direct uploads from the
 [command-line scripts](integrating.md#narration-jobs), use a separate
 `narrate` token on the server that will process the files.
 
@@ -1123,15 +1133,15 @@ cannot retrieve another token's jobs. For direct uploads from the
 | `enabled` | `LISEUR_NARRATE_ENABLED` | true |
 | `accept_incoming` | `LISEUR_NARRATE_ACCEPT_INCOMING` | false |
 | `openai_key` | `OPENAI_API_KEY` | None |
-| `remote_url`, `remote_token` | `LISEUR_NARRATE_REMOTE_URL`, `LISEUR_NARRATE_REMOTE_TOKEN` | Local generation |
+| `[[narrate.workers]]` with `url` and `token` | `LISEUR_NARRATE_REMOTE_URL`, `LISEUR_NARRATE_REMOTE_TOKEN` | Local generation |
 | `threads`, `cpu_limit`, `chunk_seconds` | `LISEUR_NARRATE_THREADS`, `LISEUR_NARRATE_CPU_LIMIT`, `LISEUR_NARRATE_CHUNK_SECONDS` | Half the CPUs, 90%, 30 seconds |
 | `retention`, `allow_download` | `LISEUR_NARRATE_RETENTION`, `LISEUR_NARRATE_ALLOW_DOWNLOAD` | 24h, true |
 | `audiobookshelf_paths` | `LISEUR_NARRATE_AUDIOBOOKSHELF_PATHS` | No mappings |
 
-When editing TOML directly, set `token_url` to the same URL as
-`remote_url`. For environment configuration supply both worker variables
-together. Set `audio_roots` in TOML to the local mounts an administrator
-may select in the web form.
+In TOML, repeat `[[narrate.workers]]` in the order you want Sync to
+try them. Setting both worker environment variables replaces the list
+with one worker and makes it read-only in the form. Set `audio_roots`
+in TOML to the local mounts an administrator may select in the web form.
 
 #### Upgrading from a separate Narrate service
 

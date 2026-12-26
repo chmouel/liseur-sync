@@ -1,11 +1,11 @@
 package webui
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -83,7 +83,7 @@ func (s *Server) saveNarrate(r *http.Request) (string, error) {
 			*dst = r.PostFormValue(key) == "on"
 		}
 	}
-	for key, dst := range map[string]*string{"language": &c.Language, "text_model": &c.TextModel, "audio_model": &c.AudioModel, "instruction": &c.Instruction, "remote_url": &c.RemoteURL} {
+	for key, dst := range map[string]*string{"language": &c.Language, "text_model": &c.TextModel, "audio_model": &c.AudioModel, "instruction": &c.Instruction} {
 		if !locked(key) && r.PostForm.Has(key) {
 			*dst = strings.TrimSpace(r.PostFormValue(key))
 		}
@@ -109,40 +109,68 @@ func (s *Server) saveNarrate(r *http.Request) (string, error) {
 	if err = c.RestrictMappings(old); err != nil {
 		return "", err
 	}
-	c.RemoteURL = strings.TrimRight(c.RemoteURL, "/")
-	for key, dst := range map[string]*string{"openai_key": &c.OpenAIKey, "remote_token": &c.RemoteToken} {
-		if locked(key) {
-			continue
-		}
-		if r.PostFormValue("clear_"+key) == "on" {
-			*dst = ""
-		} else if secret := strings.TrimSpace(r.PostFormValue(key)); secret != "" {
-			*dst = secret
-			if key == "remote_token" {
-				c.TokenURL = c.Effective().RemoteURL
-			}
+	if !locked("openai_key") {
+		if r.PostFormValue("clear_openai_key") == "on" {
+			c.OpenAIKey = ""
+		} else if secret := strings.TrimSpace(r.PostFormValue("openai_key")); secret != "" {
+			c.OpenAIKey = secret
 		}
 	}
-	if !locked("remote_token") && c.RemoteToken == "" {
-		c.TokenURL = ""
+	if !locked("workers") && r.PostForm.Has("worker_url") {
+		c.Workers, err = workerSettings(r, old.Workers)
+		if err != nil {
+			return "", err
+		}
 	}
 	effective := c.Effective()
 	if err := effective.Validate(s.Cfg.InsecureHTTP); err != nil {
 		return "", err
 	}
 	if r.PostFormValue("action") == "test" {
-		if effective.RemoteURL == "" {
+		if len(effective.Workers) == 0 {
 			return "", errors.New("enter a worker URL and token")
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-		if err := narrate.WorkerFor(effective).Ready(ctx, effective); err != nil {
-			return "", errors.New("worker unavailable. Check the URL, generation-only token and speech support")
+		worker, err := narrate.FirstReady(r.Context(), effective)
+		if err != nil {
+			return "", errors.New("no audiobook worker is available. Check the URLs, generation-only tokens and speech support")
 		}
-		return "Worker ready for audiobook generation.", nil
+		return "First available audiobook worker is " + worker.Base + ".", nil
 	}
 	if err = config.SaveNarrate(s.ConfigPath, c); err != nil {
 		return "", err
 	}
 	return "Narration settings saved. Restart liseur-sync to apply them.", nil
+}
+
+func workerSettings(r *http.Request, old []config.NarrateWorker) ([]config.NarrateWorker, error) {
+	urls, tokens, priorities := r.PostForm["worker_url"], r.PostForm["worker_token"], r.PostForm["worker_priority"]
+	if len(urls) != len(tokens) || len(urls) != len(priorities) {
+		return nil, errors.New("incomplete worker settings")
+	}
+	saved := make(map[string]string)
+	for _, w := range old {
+		saved[strings.TrimRight(w.URL, "/")] = w.Token
+	}
+	var workers []config.NarrateWorker
+	order := make(map[string]int)
+	for i, raw := range urls {
+		base := strings.TrimRight(strings.TrimSpace(raw), "/")
+		token := strings.TrimSpace(tokens[i])
+		if base == "" && token == "" {
+			continue
+		}
+		priority, err := strconv.Atoi(priorities[i])
+		if err != nil || priority < 1 {
+			return nil, errors.New("worker priorities must be positive whole numbers")
+		}
+		// A blank password keeps the secret for this exact destination,
+		// regardless of which row the administrator put it in.
+		if token == "" {
+			token = saved[base]
+		}
+		order[base] = priority
+		workers = append(workers, config.NarrateWorker{URL: base, Token: token})
+	}
+	sort.SliceStable(workers, func(i, j int) bool { return order[workers[i].URL] < order[workers[j].URL] })
+	return workers, nil
 }
