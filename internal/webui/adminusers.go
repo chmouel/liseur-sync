@@ -55,9 +55,9 @@ type adminUserView struct {
 	Subject      string
 	NoConfigPath bool
 	User         store.User
-	Tokens   []store.Token
-	Kosync   []store.KosyncDevice
-	Koplugin []store.KopluginDevice
+	Tokens       []store.Token
+	Kosync       []store.KosyncDevice
+	Koplugin     []store.KopluginDevice
 	// Extra counts what the caps hid, so the page can say "and 40 more"
 	// rather than quietly showing a prefix.
 	MoreTokens   int
