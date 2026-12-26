@@ -23,6 +23,7 @@ import (
 
 // Server bundles dependencies for the native API.
 type Server struct {
+	translations   *translationStore
 	Audiobookshelf *audiobookshelf.Service
 	shelfPlayback  atomic.Pointer[cachedShelfRecording]
 	Spotify        func() *spotify.Service

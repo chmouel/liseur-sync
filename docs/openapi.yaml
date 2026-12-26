@@ -3312,6 +3312,93 @@ paths:
         "403": { $ref: "#/components/responses/Error", description: "The token lacks library-read or sync" }
         "413": { $ref: "#/components/responses/Error", description: "Request body too large" }
 
+  /v1/books/{id}/translations:
+    get:
+      tags: [library]
+      summary: Check private multilingual edition and translation status
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The reader's current edition and optional job. Available requires an administrator with library-read and library-manage and a configured Narrate key.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [available, source]
+                properties:
+                  available: { type: boolean }
+                  source: { type: string }
+                  revision: { type: string }
+                  languages: { type: array, items: { type: string } }
+                  job: { type: string }
+                  target: { type: string }
+                  state: { type: string }
+                  progress: { type: number }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      description: Requires library-read and library-manage and an administrator account. Sends book text to OpenAI at the server’s expense.
+      tags: [library]
+      summary: Translate one language using the Narrate account (administrator only)
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [language, source]
+              properties:
+                language: { type: string }
+                source: { type: string, description: Original EPUB SHA-256 }
+                quality: { type: string, enum: [fast, standard, literary] }
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/books/{id}/translations/jobs/{job}:
+    delete:
+      tags: [library]
+      summary: Cancel a translation job
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - { name: job, in: path, required: true, schema: { type: string } }
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state: { type: string }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /v1/books/{id}/translations/download:
+    get:
+      tags: [library]
+      summary: Download the private multilingual EPUB
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Private EPUB }
+        "404": { $ref: "#/components/responses/Error" }
   /v1/books/{id}/download:
     get:
       tags: [library]

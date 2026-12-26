@@ -11,6 +11,7 @@ import (
 	"mime/multipart"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -23,14 +24,15 @@ import (
 )
 
 type Health struct {
-	Service   string
-	Status    string
-	Version   int    `json:"api_version"`
-	Instance  string `json:"instance_id"`
-	Transfers []string
-	Busy      bool
-	Queued    int
-	Paired    bool
+	Multilingual bool
+	Service      string
+	Status       string
+	Version      int    `json:"api_version"`
+	Instance     string `json:"instance_id"`
+	Transfers    []string
+	Busy         bool
+	Queued       int
+	Paired       bool
 }
 
 type Server struct {
@@ -430,4 +432,25 @@ func writeTracks(ctx context.Context, mw *multipart.Writer, book io.Reader, trac
 		}
 	}
 	return mw.Close()
+}
+
+func (s Server) Translate(ctx context.Context, book io.Reader, language, quality string) (Job, error) {
+	body, writer := io.Pipe()
+	done := make(chan struct{})
+	defer func() { body.Close(); <-done }()
+	form := multipart.NewWriter(writer)
+	go func() {
+		defer close(done)
+		part, err := form.CreateFormFile("epub", "book.epub")
+		if err == nil {
+			_, err = io.Copy(part, book)
+		}
+		if err == nil {
+			err = form.Close()
+		}
+		writer.CloseWithError(err)
+	}()
+	q := url.Values{"language": {language}, "quality": {quality}, "output": {"multilingual"}}
+	job, _, err := s.submit(ctx, "", s.URL+"/jobs/translate?"+q.Encode(), body, form.FormDataContentType())
+	return job, err
 }

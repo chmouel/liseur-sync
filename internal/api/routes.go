@@ -490,6 +490,9 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.Handle("GET /v1/entities/{kind}", readH(s.HandleEntities))
 	mux.Handle("GET /v1/entities/{kind}/{entity}/books",
 		readH(s.HandleEntityBooks))
+	mux.Handle("GET /v1/books/{id}/translations", readH(s.handleTranslations))
+	mux.Handle("GET /v1/books/{id}/translations/download", readH(s.handleTranslations))
+	mux.Handle("HEAD /v1/books/{id}/translations/download", readH(s.handleTranslations))
 	// Download serves HEAD too: ServeContent handles it, and catalog
 	// clients probe with HEAD before fetching.
 	mux.Handle("GET /v1/books/{id}/download", readH(s.HandleBookDownload))
@@ -532,6 +535,8 @@ func (s *Server) Routes() *http.ServeMux {
 		return auth.RequireSecureTransport(s.Cfg,
 			auth.RequireScope(s.Auth, store.ScopeLibraryManage, h))
 	}
+	mux.Handle("POST /v1/books/{id}/translations", manageH(s.handleTranslations))
+	mux.Handle("DELETE /v1/books/{id}/translations/jobs/{job}", manageH(s.handleTranslations))
 	mux.Handle("PUT /v1/books/{id}/series", manageH(s.HandleSetBookSeries))
 	mux.Handle("DELETE /v1/books/{id}/series", manageH(s.HandleClearBookSeries))
 	mux.Handle("PUT /v1/entities/{kind}/{entity}/order",
