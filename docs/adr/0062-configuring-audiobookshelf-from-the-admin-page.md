@@ -16,8 +16,7 @@ work as not having a form.
 
 The mirror already has the opposite arrangement (ADR-0061): an admin
 page that reads the file on every request, rewrites one section
-surgically, proves the result before replacing anything, and tells the
-navigator a restart is needed. Its credential rule is the one that
+and verifies the result before replacing anything. Its credential rule is the one that
 matters here: an environment variable may own a secret, is used to test
 a connection, and is never copied into the file.
 
@@ -82,7 +81,9 @@ the same rules as the mirror's, and startup keeps reading the file.**
 ## Consequences
 
 - An administrator can turn the integration on, point it at a server and
-  rotate its key from the browser, with a restart and nothing else.
+  rotate its key from the browser. A successful save updates the client
+  immediately. A playback request keeps the client that verified its
+  recording. The polling loop cancels the old pass before the next one.
 - The page needs a writable configuration file, and is a page rather
   than the only way in: the file and the environment still work, and a
   deployment that started without a writable file is told so cleanly.
@@ -107,4 +108,4 @@ the same rules as the mirror's, and startup keeps reading the file.**
 - The page shows the credential's source and the running status beside
   the saved setting, and says a restart is required when the effective
   saved configuration — the file with the environment overlaid — differs
-  from the one the process started with.
+  from the current running configuration after a manual edit.

@@ -38,7 +38,7 @@ func TestMCPLinkAudiobook(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	f.srv.Audiobookshelf = audiobookshelf.NewService(f.st, config.AudiobookshelfConfig{Enabled: true, BaseURL: server.URL, Account: f.user.Name})
+	f.srv.Audiobookshelf = &audiobookshelf.Runner{Service: audiobookshelf.NewService(f.st, config.AudiobookshelfConfig{Enabled: true, BaseURL: server.URL, Account: f.user.Name})}
 	f.enableMCP(t, nil)
 	id, _ := f.writeBook(t, "book.epub", chapterEPUB(t))
 	token := f.assistantToken(t, f.user.ID, oauth.ScopeLibrary, oauth.ScopeAudio)

@@ -104,7 +104,7 @@ func (s *Server) bookAudiobookshelfView(ctx context.Context, u *store.User, book
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	item, err := s.Audiobookshelf.BookView(lookupCtx, u.ID, book.ID)
+	item, err := s.shelf().BookView(lookupCtx, u.ID, book.ID)
 	if err != nil {
 		if !errors.Is(err, store.ErrNotFound) {
 			v.Unavailable = true
@@ -154,7 +154,7 @@ func (s *Server) handleBookAudiobookshelfSearch(
 		v.Searched = true
 		searchCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		defer cancel()
-		items, err := s.Audiobookshelf.SearchItems(searchCtx, u.ID, bookID, query)
+		items, err := s.shelf().SearchItems(searchCtx, u.ID, bookID, query)
 		if err != nil {
 			v.ErrMsg = "Audiobookshelf is unavailable. Try again."
 		} else {
@@ -198,9 +198,9 @@ func (s *Server) handleBookAudiobookshelfLink(
 	replaceItem := strings.TrimSpace(r.FormValue("replace_item_id"))
 	replaceGen := strings.TrimSpace(r.FormValue("replace_generation"))
 	if replaceItem != "" && replaceItem != itemID {
-		err = s.Audiobookshelf.ReplaceLink(ctx, u.ID, replaceItem, replaceGen, itemID, bookID)
+		err = s.shelf().ReplaceLink(ctx, u.ID, replaceItem, replaceGen, itemID, bookID)
 	} else {
-		err = s.Audiobookshelf.Link(ctx, u.ID, itemID, bookID)
+		err = s.shelf().Link(ctx, u.ID, itemID, bookID)
 	}
 	v := s.bookAudiobookshelfView(r.Context(), u, book)
 	if v == nil {
@@ -245,7 +245,7 @@ func (s *Server) handleBookAudiobookshelfAction(
 	defer cancel()
 
 	action := strings.TrimSpace(r.FormValue("action"))
-	err = s.Audiobookshelf.Mutate(ctx, u.ID, r.FormValue("item_id"), r.FormValue("generation"), action)
+	err = s.shelf().Mutate(ctx, u.ID, r.FormValue("item_id"), r.FormValue("generation"), action)
 	v := s.bookAudiobookshelfView(r.Context(), u, book)
 	if v == nil {
 		http.NotFound(w, r)

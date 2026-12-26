@@ -6,10 +6,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
@@ -119,5 +122,43 @@ func TestRunnerKeepsPollingAfterBookError(t *testing.T) {
 	status := runner.Status()
 	if status.Errors < 2 || status.Consecutive != 0 || status.LastReport.FirstFailedItem != "item" || status.LastError == "" || status.LastSuccess == nil {
 		t.Fatalf("book error affected the whole pass: %+v", status)
+	}
+}
+
+func TestRunnerReplacesLiveCredentials(t *testing.T) {
+	requests := make(chan string, 2)
+	peer := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		requests <- r.Header.Get("Authorization")
+		<-r.Context().Done()
+	}))
+	defer peer.Close()
+	cfg := config.AudiobookshelfConfig{BaseURL: peer.URL}
+	runner := &Runner{Service: NewService(nil, cfg)}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- runner.Run(ctx) }()
+	defer func() {
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
+	cfg.Enabled = true
+	for _, key := range []string{"first", "second"} {
+		cfg.APIKey = key
+		runner.Configure(cfg)
+		select {
+		case header := <-requests:
+			if header != "Bearer "+key {
+				t.Fatal("poll used stale key")
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("save did not wake the poller")
+		}
+	}
+	cfg.Enabled = false
+	runner.Configure(cfg)
+	if runner.Current().Cfg.Enabled || runner.Status().Enabled {
+		t.Fatal("poller still enabled")
 	}
 }

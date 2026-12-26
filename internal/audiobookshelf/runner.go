@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/chmouel/liseur-sync/internal/config"
 )
 
 type Status struct {
@@ -24,32 +26,81 @@ type Runner struct {
 	Log     *slog.Logger
 	mu      sync.Mutex
 	status  Status
+	cancel  context.CancelFunc
 }
 
 func (r *Runner) Status() Status { r.mu.Lock(); defer r.mu.Unlock(); return r.status }
 
-func (r *Runner) Run(ctx context.Context) error {
-	if r.Service == nil || !r.Service.Cfg.Enabled {
+func (r *Runner) Current() *Service {
+	if r == nil {
 		return nil
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.Service
+}
+
+// Configure publishes a complete client and account together. The same
+// polling loop finishes its cancelled pass before it starts another.
+func (r *Runner) Configure(cfg config.AudiobookshelfConfig) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Service.Cfg == cfg {
+		return
+	}
+	next := NewService(r.Service.Store, cfg)
+	next.gate = r.Service.gate
+	r.Service = next
+	r.status = Status{Enabled: cfg.Enabled}
+	if r.cancel != nil {
+		r.cancel()
+	}
+}
+
+func (r *Runner) Run(ctx context.Context) error {
+	for ctx.Err() == nil {
+		r.mu.Lock()
+		service := r.Service
+		passCtx, cancel := context.WithCancel(ctx)
+		r.cancel = cancel
+		r.mu.Unlock()
+		if service != nil && service.Cfg.Enabled {
+			r.poll(passCtx, service)
+		} else {
+			<-passCtx.Done()
+		}
+		cancel()
+	}
+	return nil
+}
+
+func (r *Runner) poll(ctx context.Context, service *Service) {
 	log := r.Log
 	if log == nil {
 		log = slog.Default()
 	}
-	cfg := r.Service.Cfg
+	cfg := service.Cfg
 	poll := cfg.PollInterval.Duration()
 	if poll <= 0 {
 		poll = 30 * time.Second
 	}
 	r.mu.Lock()
+	if ctx.Err() != nil {
+		r.mu.Unlock()
+		return
+	}
 	r.status.Enabled = true
 	r.mu.Unlock()
-	if version, err := r.Service.Client.Version(ctx); err == nil {
+	if version, err := service.Client.Version(ctx); err == nil {
 		version = strings.ReplaceAll(version, cfg.APIKey, "[redacted]")
 		if len(version) > 100 {
 			version = version[:100]
 		}
 		r.mu.Lock()
+		if ctx.Err() != nil {
+			r.mu.Unlock()
+			return
+		}
 		r.status.Version = version
 		r.mu.Unlock()
 		log.Info("audiobookshelf server", "version", version)
@@ -62,26 +113,27 @@ func (r *Runner) Run(ctx context.Context) error {
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return nil
+				return
 			case <-timer.C:
 			}
 		}
-		if ctx.Err() != nil {
-			return nil
-		}
 		at := time.Now().UTC()
 		r.mu.Lock()
+		if ctx.Err() != nil {
+			r.mu.Unlock()
+			return
+		}
 		r.status.LastAttempt = &at
 		r.mu.Unlock()
 		passCtx, cancel := context.WithTimeout(ctx, max(time.Minute, 12*cfg.Timeout.Duration()))
-		report, err := r.Service.Pass(passCtx)
+		report, err := service.Pass(passCtx)
 		cancel()
 		if ctx.Err() != nil {
-			return nil
+			return
 		}
 		bad := report.firstMalformed
 		if report.Malformed > 0 && (report.Malformed != previous.Malformed || bad != previous.firstMalformed) {
-			scrub := r.Service.Client.scrub
+			scrub := service.Client.scrub
 			log.Warn("audiobookshelf skipped malformed records", "count", report.Malformed,
 				"record", bad.kind, "item_id", scrub(bad.itemID), "session_id", scrub(bad.sessionID),
 				"reason", scrub(bad.reason))
@@ -91,6 +143,10 @@ func (r *Runner) Run(ctx context.Context) error {
 			previous = report
 		}
 		r.mu.Lock()
+		if ctx.Err() != nil {
+			r.mu.Unlock()
+			return
+		}
 		r.status.LastReport = report
 		// Only a failure of the pass itself should slow unrelated books.
 		if err != nil {

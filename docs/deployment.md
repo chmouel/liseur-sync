@@ -1019,8 +1019,8 @@ key, and the page never renders one.
 never copied into the file. The non-secret `LISEUR_ABS_ENABLED`,
 `LISEUR_ABS_BASE_URL` and `LISEUR_ABS_ACCOUNT` variables make the page
 read-only, because the next start would override what it saved: change
-those in the environment and restart. Nothing is reloaded while the
-server runs, so a saved change takes effect at the next start. The form
+those in the environment and restart. Web changes apply as soon as the
+save succeeds. The form
 writes the server URL as typed and startup normalises it — one trailing
 slash removed — so re-saving a section nobody changed keeps the links,
 rejections and imported listening history keyed as they already were.

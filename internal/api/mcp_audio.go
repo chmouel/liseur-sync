@@ -35,7 +35,7 @@ func (m *mcpService) searchAudiobooks(ctx context.Context, raw json.RawMessage) 
 	if len(in.Query) > 200 || len(store.SearchTerms(in.Query)) == 0 {
 		return nil, mcp.Errorf("supply a title or credits")
 	}
-	items, err := m.s.Audiobookshelf.SearchItems(ctx, mcpUser(ctx), "", in.Query)
+	items, err := m.s.Audiobookshelf.Current().SearchItems(ctx, mcpUser(ctx), "", in.Query)
 	if err != nil {
 		return nil, mcp.Errorf("Audiobookshelf unavailable for this account")
 	}
@@ -85,7 +85,7 @@ func (m *mcpService) linkAudiobook(ctx context.Context, raw json.RawMessage) (an
 		return nil, err
 	}
 	var preview map[string]any
-	err = m.s.Audiobookshelf.LinkIf(ctx, uid, in.ItemID, in.BookID, func(peer string, book store.CatalogBook, item audiobookshelf.Item) (bool, error) {
+	err = m.s.Audiobookshelf.Current().LinkIf(ctx, uid, in.ItemID, in.BookID, func(peer string, book store.CatalogBook, item audiobookshelf.Item) (bool, error) {
 		if book.Status != store.BookActive || book.MediaType != "application/epub+zip" || book.ContentSHA256 != edition.ContentSHA256 {
 			return false, mcp.Errorf("select an available EPUB")
 		}

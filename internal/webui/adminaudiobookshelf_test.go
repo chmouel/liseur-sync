@@ -73,6 +73,7 @@ func audiobookshelfAdminWithFile(
 		if tune != nil {
 			tune(s)
 		}
+		s.AudiobookRunner = &audiobookshelf.Runner{Service: audiobookshelf.NewService(s.St, s.Cfg.Audiobookshelf)}
 	})
 	if err := st.SetUserAdmin(t.Context(), "u1", true); err != nil {
 		t.Fatal(err)
@@ -124,8 +125,8 @@ func TestSavingEnabledAudiobookshelfTestsAndWrites(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("the save answered %d", code)
 	}
-	if !strings.Contains(body, "connection tested") || !strings.Contains(body, "Restart liseur-sync") {
-		t.Fatalf("the save was not reported with its restart:\n%s", body)
+	if !strings.Contains(body, "connection tested") || strings.Contains(body, "Restart liseur-sync") {
+		t.Fatalf("the server did not apply the save immediately:\n%s", body)
 	}
 	loaded, err := config.Load(path)
 	if err != nil {

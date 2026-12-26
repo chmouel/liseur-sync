@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
+	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
@@ -76,8 +77,23 @@ func (v audiobookPageView) url(item, query string) string {
 	return path
 }
 
+func (s *Server) shelf() Audiobookshelf {
+	if current := s.AudiobookRunner.Current(); current != nil {
+		return current
+	}
+	return s.Audiobookshelf
+}
+
+func (s *Server) shelfConfig() config.AudiobookshelfConfig {
+	if current := s.AudiobookRunner.Current(); current != nil {
+		return current.Cfg
+	}
+	return s.Cfg.Audiobookshelf
+}
+
 func (s *Server) audiobookAccess(u *store.User) bool {
-	return s.Audiobookshelf != nil && s.Cfg.Audiobookshelf.Enabled && u.Name == s.Cfg.Audiobookshelf.Account
+	cfg := s.shelfConfig()
+	return s.shelf() != nil && cfg.Enabled && u.Name == cfg.Account
 }
 
 func (s *Server) handleAudiobookshelf(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User) {
@@ -109,7 +125,7 @@ func (s *Server) renderAudiobookSearch(w http.ResponseWriter, r *http.Request, a
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	var row audiobookRow
-	rows, err := s.Audiobookshelf.MatchView(ctx, u.ID, v.ItemID, v.Query == "")
+	rows, err := s.shelf().MatchView(ctx, u.ID, v.ItemID, v.Query == "")
 	switch {
 	case errors.Is(err, audiobookshelf.ErrNotFound), errors.Is(err, store.ErrNotFound), err == nil && len(rows) == 0:
 		v.Problem = "This recording is no longer available."
@@ -133,7 +149,7 @@ func (s *Server) renderAudiobookMatches(w http.ResponseWriter, r *http.Request, 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	if status != http.StatusServiceUnavailable {
-		rows, err := s.Audiobookshelf.View(ctx, u.ID)
+		rows, err := s.shelf().View(ctx, u.ID)
 		if err != nil {
 			status, v.Problem = http.StatusServiceUnavailable, "Audiobookshelf is unavailable. Try again later."
 		} else {
@@ -316,9 +332,9 @@ func (s *Server) handleAudiobookMutation(w http.ResponseWriter, r *http.Request,
 	defer cancel()
 	var err error
 	if r.FormValue("action") == "link" {
-		err = s.Audiobookshelf.Link(ctx, u.ID, r.FormValue("item_id"), r.FormValue("book_id"))
+		err = s.shelf().Link(ctx, u.ID, r.FormValue("item_id"), r.FormValue("book_id"))
 	} else {
-		err = s.Audiobookshelf.Mutate(ctx, u.ID, r.FormValue("item_id"), r.FormValue("generation"), r.FormValue("action"))
+		err = s.shelf().Mutate(ctx, u.ID, r.FormValue("item_id"), r.FormValue("generation"), r.FormValue("action"))
 	}
 	v := audiobookPageView{
 		Filter: normalizeAudiobookFilter(r.FormValue("state")), Search: r.FormValue("audio"),

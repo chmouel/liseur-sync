@@ -59,10 +59,13 @@ func (s *Server) newMCPService() *mcpService {
 // limit, then the protocol handler.
 func (s *Server) mcpHandler() http.Handler {
 	svc := s.newMCPService()
-	server := mcp.New(buildinfo.Get().Short(), s.Cfg.MCP.PublicURL, func(ctx context.Context) []string {
+	scopes := func(ctx context.Context) []string {
 		a, _ := oauth.AccessFrom(ctx)
 		return a.Scopes
-	}, svc.tools())
+	}
+	tools := svc.tools()
+	server := mcp.New(buildinfo.Get().Short(), s.Cfg.MCP.PublicURL, scopes, tools)
+	audio := mcp.New(buildinfo.Get().Short(), s.Cfg.MCP.PublicURL, scopes, append(tools, svc.audioTools()...))
 	limiter := s.MCPLimiter
 	if limiter == nil {
 		limiter = auth.NewRateLimiter(120, time.Minute)
@@ -72,6 +75,10 @@ func (s *Server) mcpHandler() http.Handler {
 		if !limiter.Allow("mcp:" + a.GrantID) {
 			w.Header().Set("Retry-After", "60")
 			writeError(w, http.StatusTooManyRequests, "too many requests")
+			return
+		}
+		if service := s.Audiobookshelf.Current(); service != nil && service.Cfg.Enabled {
+			audio.ServeHTTP(w, r)
 			return
 		}
 		server.ServeHTTP(w, r)
@@ -246,9 +253,6 @@ func (m *mcpService) tools() []mcp.Tool {
 	tools = append(tools, m.seriesTool(false), m.seriesTool(true), m.metadataTool(), m.vocabularyTool())
 	tools = append(tools, m.coverTools()...)
 	tools = append(tools, m.readingTools()...)
-	if m.s.Audiobookshelf != nil && m.s.Audiobookshelf.Cfg.Enabled {
-		tools = append(tools, m.audioTools()...)
-	}
 	return append(tools, m.textTools()...)
 }
 

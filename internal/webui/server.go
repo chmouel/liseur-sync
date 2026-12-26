@@ -52,9 +52,8 @@ type Server struct {
 	// browser is on HTTPS.
 	Cfg config.Config
 	// ConfigPath is the TOML file the admin forms read and write. A form
-	// reads it on every request rather than remembering what it saved:
-	// Cfg is what this process started with and never changes, and the
-	// running workers keep reading that until a restart.
+	// applies validated changes to the live service after the write.
+	// Cfg remains the immutable startup configuration.
 	ConfigPath string
 	// Downloads delegates the content server's byte-handling to the
 	// API's implementation. It is an interface rather than a concrete
@@ -98,6 +97,7 @@ type Server struct {
 	OAuth *oauth.Server
 	// Three admin forms read and update different parts of [narrate].
 	narrateAdminMu sync.Mutex
+	shelfAdminMu   sync.Mutex
 	// Spotify is the optional Spotify audiobook integration. Nil when
 	// [spotify] is not configured. Guarded by spotifyMu so the admin
 	// settings page can apply changes live without a restart.

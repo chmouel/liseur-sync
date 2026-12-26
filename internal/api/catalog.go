@@ -436,7 +436,7 @@ func bookSeriesJSON(s store.BookSeries) map[string]any {
 func (s *Server) catalogBooksJSON(
 	ctx context.Context, userID string, books []store.CatalogBook,
 ) ([]map[string]any, error) {
-	includeShelf, err := s.Audiobookshelf.EnabledFor(ctx, userID)
+	includeShelf, err := s.Audiobookshelf.Current().EnabledFor(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -616,7 +616,7 @@ func (s *Server) HandleCatalogChanges(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	includeShelf, err := s.Audiobookshelf.EnabledFor(r.Context(), tok.UserID)
+	includeShelf, err := s.Audiobookshelf.Current().EnabledFor(r.Context(), tok.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "catalog changes unavailable")
 		return

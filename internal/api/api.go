@@ -27,7 +27,7 @@ type Server struct {
 	worker         *workerAPI
 	Narration      narrate.Server
 	translations   *translationStore
-	Audiobookshelf *audiobookshelf.Service
+	Audiobookshelf *audiobookshelf.Runner
 	shelfPlayback  atomic.Pointer[cachedShelfRecording]
 	Spotify        func() *spotify.Service
 	St             store.Store

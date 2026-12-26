@@ -687,7 +687,7 @@ func (s *Server) settingsAdmin(
 		if s.AudiobookRunner != nil {
 			v.Audiobookshelf = s.AudiobookRunner.Status()
 		}
-		v.Audiobookshelf.Enabled = s.Cfg.Audiobookshelf.Enabled
+		v.Audiobookshelf.Enabled = s.shelfConfig().Enabled
 		v.Build = buildinfo.Get()
 		v.Config = describeConfig(s.Cfg)
 		v.View = settingsAdminOverview

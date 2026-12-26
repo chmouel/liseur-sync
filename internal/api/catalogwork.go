@@ -134,7 +134,7 @@ func (s *Server) HandleResolveBookWork(w http.ResponseWriter, r *http.Request) {
 	}
 	// Keep resolution independent of Audiobookshelf network access.
 	hasShelf := false
-	if s.Audiobookshelf != nil && s.Audiobookshelf.Cfg.Enabled {
+	if service := s.Audiobookshelf.Current(); service != nil && service.Cfg.Enabled {
 		hasShelf, err = s.St.HasActiveAudiobookLink(r.Context(), tok.UserID, bookID)
 		if err != nil {
 			writeCatalogError(w, err, "audiobook link lookup failed")

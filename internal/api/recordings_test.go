@@ -203,7 +203,7 @@ func TestShelfRecordingRangesAndIsolation(t *testing.T) {
 	defer peer.Close()
 	tracked := &countingPlaybackStore{Store: f.st}
 	service := audiobookshelf.NewService(tracked, config.AudiobookshelfConfig{Enabled: true, BaseURL: peer.URL, APIKey: "fixture", Account: f.user.Name})
-	f.srv.Audiobookshelf = service
+	f.srv.Audiobookshelf = &audiobookshelf.Runner{Service: service}
 	ctx := t.Context()
 	if err := service.Link(ctx, f.user.ID, "audio", id); err != nil {
 		t.Fatal(err)

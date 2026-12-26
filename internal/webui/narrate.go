@@ -315,7 +315,10 @@ func (s *Server) recording(ctx context.Context, t transcriptTarget, source, path
 			folder = path
 		}
 	}
-	client := audiobookshelf.NewClient(s.Cfg.Audiobookshelf)
+	client := t.client
+	if client == nil {
+		client = audiobookshelf.NewClient(s.shelfConfig())
+	}
 	var tracks []narrate.Track
 	for i, file := range files {
 		name := file.Metadata.Path

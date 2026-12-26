@@ -125,6 +125,7 @@ type transcriptTarget struct {
 	audio  store.CatalogAudiobook
 	remote *store.AudiobookLink
 	item   audiobookshelf.Item
+	client *audiobookshelf.Client
 }
 
 var errShelfOffline = errors.New("cannot reach Audiobookshelf")
@@ -156,7 +157,8 @@ func (s *Server) transcriptTarget(ctx context.Context, u *store.User, admin bool
 		if !s.audiobookAccess(u) {
 			return t, store.ErrNotFound
 		}
-		row, e := s.Audiobookshelf.BookView(ctx, u.ID, id)
+		service := s.shelf()
+		row, e := service.BookView(ctx, u.ID, id)
 		if e != nil && !errors.Is(e, store.ErrNotFound) {
 			return t, errShelfOffline
 		}
@@ -168,6 +170,9 @@ func (s *Server) transcriptTarget(ctx context.Context, u *store.User, admin bool
 			return t, errors.New("the Audiobookshelf link changed, reload the page after the next sync")
 		}
 		t.remote, t.item = link, row.Item
+		if peer, ok := service.(*audiobookshelf.Service); ok {
+			t.client = peer.Client
+		}
 	default:
 		return t, store.ErrNotFound
 	}

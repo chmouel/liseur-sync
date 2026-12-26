@@ -250,7 +250,7 @@ func mcpDiscoveryFixture(t *testing.T) *folderFixture {
 	if err := f.st.SetUserAdmin(t.Context(), f.user.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	f.srv.Audiobookshelf = audiobookshelf.NewService(f.st, config.AudiobookshelfConfig{Enabled: true, Account: f.user.Name})
+	f.srv.Audiobookshelf = &audiobookshelf.Runner{Service: audiobookshelf.NewService(f.st, config.AudiobookshelfConfig{Enabled: true, Account: f.user.Name})}
 	f.enableMCP(t, nil)
 	return f
 }
@@ -282,6 +282,25 @@ func (schema mcpInputSchema) checkDescriptions(t *testing.T, path string) {
 	}
 	for _, variant := range schema.AnyOf {
 		variant.checkDescriptions(t, path)
+	}
+}
+
+func TestMCPAudiobookToolsFollowLiveSettings(t *testing.T) {
+	f := mcpDiscoveryFixture(t)
+	runner := f.srv.Audiobookshelf
+	cfg := runner.Current().Cfg
+	for _, enabled := range []bool{false, true} {
+		cfg.Enabled = enabled
+		runner.Configure(cfg)
+		found := false
+		for _, tool := range f.listMCPTools(t, oauth.AllScopes()) {
+			if tool.Name == "search_audiobooks" {
+				found = true
+			}
+		}
+		if found != enabled {
+			t.Fatalf("Audiobookshelf enabled=%t, search listed=%t", enabled, found)
+		}
 	}
 }
 

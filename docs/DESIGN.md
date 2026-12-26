@@ -672,7 +672,8 @@ toward statistics but not reading pace
 ([ADR-0055](adr/0055-following-an-audiobook-on-audiobookshelf.md),
 [ADR-0076](adr/0076-audiobookshelf-transcripts.md)).
 Configure the integration in `[audiobookshelf]` or on the administration
-page. Changes take effect on restart
+page. Web changes apply on save. The poller cancels the previous pass
+before it starts using the new account and credentials
 ([ADR-0062](adr/0062-configuring-audiobookshelf-from-the-admin-page.md)).
 
 ### 7.5 Audiobook transcripts

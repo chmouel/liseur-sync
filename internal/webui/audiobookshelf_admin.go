@@ -15,11 +15,6 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
-// The Audiobookshelf page edits the one [audiobookshelf] section
-// (ADR-0055, ADR-0062). Like the mirror page it reads the file on every
-// request, so a setting saved and left disabled is still there to edit
-// while the running worker keeps what it booted with until a restart.
-
 // audiobookshelfTestTimeout bounds the connection test a save makes. It
 // is a check, not a sync pass: one /api/me round trip.
 const audiobookshelfTestTimeout = 10 * time.Second
@@ -83,19 +78,20 @@ func audiobookshelfEnvManagedList(names []string) string {
 // audiobookshelfView builds the page from the file and the running
 // configuration.
 func (s *Server) audiobookshelfView(users []store.User) audiobookshelfAdminView {
+	current := s.shelfConfig()
 	v := audiobookshelfAdminView{
 		// The runner reports what this process is doing; a server
 		// started without one shows what its configuration says.
-		Status: audiobookshelf.Status{Enabled: s.Cfg.Audiobookshelf.Enabled},
+		Status: audiobookshelf.Status{Enabled: current.Enabled},
 	}
 	if s.AudiobookRunner != nil {
 		v.Status = s.AudiobookRunner.Status()
-		v.Status.Enabled = s.Cfg.Audiobookshelf.Enabled
+		v.Status.Enabled = current.Enabled
 	}
 	saved, err := config.ReadAudiobookshelf(s.ConfigPath)
 	if err != nil {
 		v.FileError = err.Error()
-		saved = s.Cfg.Audiobookshelf
+		saved = current
 	}
 	v.SavedEnabled, v.SavedAccount = saved.Enabled, saved.Account
 	v.SavedURL = audiobookshelfCleanURL(saved.BaseURL)
@@ -104,7 +100,7 @@ func (s *Server) audiobookshelfView(users []store.User) audiobookshelfAdminView 
 	v.CredentialSource = audiobookshelfCredentialSource(saved.APIKey)
 	_, v.CredentialFromEnv = os.LookupEnv("LISEUR_ABS_API_KEY")
 	v.EnvManaged = config.AudiobookshelfEnvironmentManaged()
-	v.RestartRequired = audiobookshelfRestartRequired(saved, s.Cfg.Audiobookshelf)
+	v.RestartRequired = audiobookshelfRestartRequired(saved, current)
 	v.Accounts = make([]string, 0, len(users)+1)
 	for _, u := range users {
 		v.Accounts = append(v.Accounts, u.Name)
@@ -184,7 +180,9 @@ func audiobookshelfFromForm(r *http.Request, previous config.AudiobookshelfConfi
 // for an enabled integration: saving it disabled must work with the peer
 // switched off and no key at all.
 func (s *Server) saveAudiobookshelf(r *http.Request) (string, error) {
-	var tested bool
+	s.shelfAdminMu.Lock()
+	defer s.shelfAdminMu.Unlock()
+	var effective config.AudiobookshelfConfig
 	err := config.UpdateAudiobookshelf(s.ConfigPath, func(a *config.AudiobookshelfConfig) error {
 		next := audiobookshelfFromForm(r, *a)
 		candidate, err := config.AudiobookshelfCandidate(s.ConfigPath, next)
@@ -198,6 +196,7 @@ func (s *Server) saveAudiobookshelf(r *http.Request) (string, error) {
 		// fields the form owns are written; the credential is not among
 		// them, since an environment key is the effective one and copying
 		// it here would put a secret on disk.
+		effective = candidate
 		next.Enabled = candidate.Enabled
 		*a = next
 		if !candidate.Enabled {
@@ -214,16 +213,18 @@ func (s *Server) saveAudiobookshelf(r *http.Request) (string, error) {
 		if _, err := audiobookshelf.NewClient(candidate).Me(ctx); err != nil {
 			return audiobookshelfConnectionError(err, candidate.APIKey)
 		}
-		tested = true
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	if tested {
-		return "Audiobookshelf saved and connection tested. Restart liseur-sync to apply it.", nil
+	if s.AudiobookRunner != nil {
+		s.AudiobookRunner.Configure(effective)
 	}
-	return "Audiobookshelf saved and disabled. Restart liseur-sync to stop or apply it.", nil
+	if effective.Enabled {
+		return "Audiobookshelf saved and connection tested.", nil
+	}
+	return "Audiobookshelf saved and disabled.", nil
 }
 
 // audiobookshelfConnectionError keeps the key out of a refusal. The

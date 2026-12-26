@@ -676,9 +676,9 @@ func TestCatalogAudiobookChanges(t *testing.T) {
 	checkChange(false)
 
 	// Toggling Audiobookshelf access switches cursor prefix and forces full: true.
-	f.srv.Audiobookshelf = audiobookshelf.NewService(f.st, config.AudiobookshelfConfig{
+	f.srv.Audiobookshelf = &audiobookshelf.Runner{Service: audiobookshelf.NewService(f.st, config.AudiobookshelfConfig{
 		Enabled: true, Account: f.user.Name,
-	})
+	})}
 	enabled := changes(cursor)
 	if enabled["full"] != true {
 		t.Fatalf("enabling Audiobookshelf must force full: %v", enabled)

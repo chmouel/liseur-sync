@@ -39,6 +39,7 @@ type recording struct {
 	Normalization int     `json:"normalization"`
 	local         []store.CatalogAudiobook
 	item          *audiobookshelf.Item
+	shelf         *audiobookshelf.Service
 	mapping       audiomap.Mapping
 	remote        []audiobookshelf.AudioFile
 	cues          []recordingCue
@@ -106,10 +107,11 @@ func (s *Server) recording(ctx context.Context, user string, book store.CatalogB
 			raw = link.MappingJSON
 		}
 	case "audiobookshelf":
-		if s.Audiobookshelf == nil || !s.Audiobookshelf.Cfg.Enabled {
+		rec.shelf = s.Audiobookshelf.Current()
+		if rec.shelf == nil || !rec.shelf.Cfg.Enabled {
 			return nil
 		}
-		row, err := s.Audiobookshelf.PlaybackItem(ctx, user, book.ID)
+		row, err := rec.shelf.PlaybackItem(ctx, user, book.ID)
 		if err != nil || row == nil || row.Link == nil || row.AudioMissing {
 			return nil
 		}
@@ -170,10 +172,10 @@ func (s *Server) recording(ctx context.Context, user string, book store.CatalogB
 		key = [sha256.Size]byte(h.Sum(nil))
 		if cached := s.shelfPlayback.Load(); cached != nil && cached.key == key && (track || cached.rec.Normalization == 1) {
 			hit := cached.rec
-			hit.item, hit.remote = rec.item, rec.remote
+			hit.item, hit.remote, hit.shelf = rec.item, rec.remote, rec.shelf
 			return &hit
 		}
-		link, err := s.Audiobookshelf.Store.AudiobookLinkByItem(ctx, user, shelf.PeerIdentity, shelf.ItemID)
+		link, err := rec.shelf.Store.AudiobookLinkByItem(ctx, user, shelf.PeerIdentity, shelf.ItemID)
 		if err != nil || link.Generation != shelf.Generation {
 			return nil
 		}
@@ -208,6 +210,7 @@ func (s *Server) recording(ctx context.Context, user string, book store.CatalogB
 	// for unusually large transcripts while still caching their range checks.
 	if shelf != nil {
 		entry := &cachedShelfRecording{key: key, rec: *rec}
+		entry.rec.shelf = nil
 		if len(raw) > 16<<20 {
 			entry.rec.mapping, entry.rec.cues, entry.rec.Normalization = audiomap.Mapping{}, nil, 0
 		}
@@ -305,7 +308,7 @@ func (s *Server) serveShelfTrack(w http.ResponseWriter, r *http.Request, rec *re
 	if r.Header.Get("If-Range") != "" {
 		byteRange = ""
 	}
-	resp, err := s.Audiobookshelf.Client.OpenAudio(r.Context(), rec.item.ID, f.Ino, byteRange)
+	resp, err := rec.shelf.Client.OpenAudio(r.Context(), rec.item.ID, f.Ino, byteRange)
 	if err != nil {
 		writeError(w, 502, "audio unavailable")
 		return

@@ -35,7 +35,7 @@ templ adminAudiobookshelfBody(prefix string, csrf string, v audiobookshelfAdminV
 		</dl>
 		if v.RestartRequired {
 			<p class="ok">
-				The saved settings differ from what this process started with.
+				The saved settings differ from the running configuration.
 				Restart liseur-sync to apply them.
 			</p>
 		}
@@ -63,7 +63,6 @@ templ adminAudiobookshelfBody(prefix string, csrf string, v audiobookshelfAdminV
 	}
 	<section class="card">
 		<h3>After saving</h3>
-		<p>Restart liseur-sync to apply a saved change. Nothing here is reloaded while the server runs.</p>
 		<p class="muted">
 			A save that enables the integration checks that the local account
 			exists and that the server accepts the key before writing
