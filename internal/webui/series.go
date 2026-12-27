@@ -41,7 +41,9 @@ type SeriesShelfView struct {
 	// NextUp is the volume a reader clicking one button wants: the
 	// earliest started-but-unfinished one, else the earliest unstarted
 	// one. Nil when the series is finished or empty.
-	NextUp *SeriesVolume
+	NextUp   *SeriesVolume
+	Featured BookView
+	Cursor   string
 	// Gaps are the positions the numbering skips, so a shelf can say a
 	// volume is missing rather than quietly renumber around it.
 	Gaps []string
@@ -122,7 +124,6 @@ type SeriesVolume struct {
 	Status      reading.Status
 	WorkID      string
 	CanRead     bool
-	CanGet      bool
 }
 
 // Started and Finished mirror LibraryRow's, so the shelf and the library
@@ -180,6 +181,7 @@ func (s *Server) handleSeriesShelf(
 
 	v := SeriesShelfView{
 		SeriesID:    entity.ID,
+		Cursor:      r.URL.Query().Get("cursor"),
 		Name:        entity.Name,
 		ScannedName: entity.ScannedName,
 		NameSource:  string(entity.NameSource),
@@ -192,7 +194,6 @@ func (s *Server) handleSeriesShelf(
 		vol := SeriesVolume{
 			BookID: b.ID, Title: store.OverrideTitle(edits[b.ID], b.Title),
 			Author:  credit(store.OverrideAuthors(edits[b.ID], authors[b.ID])),
-			CanGet:  b.Status == store.BookActive,
 			CanRead: bookReadable(b),
 		}
 		for _, ser := range rel.Series[b.ID] {
@@ -205,7 +206,7 @@ func (s *Server) handleSeriesShelf(
 		}
 		if p, ok := progress[b.ID]; ok {
 			vol.Progression = p.Progression
-			vol.Status = p.Status
+			vol.Status = p.Reading.Resolve()
 			vol.WorkID = p.WorkID
 		}
 		v.Volumes = append(v.Volumes, vol)
@@ -222,6 +223,19 @@ func (s *Server) handleSeriesShelf(
 		v.MergeTargetName = r.URL.Query().Get("mergename")
 	}
 	v.NextUp = nextUpVolume(v.Volumes)
+	if vol := v.NextUp; vol != nil {
+		for _, book := range books {
+			if book.ID != vol.BookID {
+				continue
+			}
+			_, _ = store.ApplyMetadataOverrides(&book, &rel, edits[book.ID])
+			v.Featured = s.bookHeroView(u, book, rel)
+			if p, ok := progress[book.ID]; ok {
+				s.populateBookReading(r.Context(), u, &v.Featured, p.WorkID, p.Reading)
+			}
+			break
+		}
+	}
 	v.Gaps = seriesGaps(v.Volumes)
 	if next != nil {
 		v.NextURL = uiEntity("series", entity.ID) +
@@ -235,7 +249,7 @@ func (s *Server) handleSeriesShelf(
 type bookProgress struct {
 	WorkID      string
 	Progression *float64
-	Status      reading.Status
+	Reading     store.WorkReading
 }
 
 // readerProgress maps catalog books to the caller's own reading state.
@@ -269,7 +283,7 @@ func (s *Server) readerProgress(
 			if wanted[id] {
 				out[id] = bookProgress{
 					WorkID: ws.Work.ID, Progression: ws.Progression,
-					Status: resolveReading(readings, ws.Work.ID),
+					Reading: readings[ws.Work.ID],
 				}
 				break
 			}
@@ -920,11 +934,14 @@ func (s *Server) assignProblem(
 func (s *Server) handleSeriesSuggest(
 	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
 ) {
-	// htmx sends the field's own name and value, so the typeahead
-	// arrives as `name`; `q` is what a hand-written client would send.
-	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	// htmx sends the field name from the assignment or merge form.
+	query := r.URL.Query()
+	q := strings.TrimSpace(query.Get("q"))
 	if q == "" {
-		q = strings.TrimSpace(r.URL.Query().Get("name"))
+		q = strings.TrimSpace(query.Get("name"))
+	}
+	if q == "" {
+		q = strings.TrimSpace(query.Get("into_name"))
 	}
 	var out []string
 	if q != "" {

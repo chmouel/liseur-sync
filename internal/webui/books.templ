@@ -123,46 +123,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 		<p class="notice" role="status">{ b.Notice }</p>
 	}
 	<p class="book-back"><a href={ prefix + "library?folder=" + b.FolderID }>← Back to the library</a></p>
-	<section class="book-hero">
-		<div class="book-cover">
-			<div class="art">
-				<img
-					src={ prefix + "books/" + b.ID + "/cover?size=full" }
-					alt=""
-					width="333"
-					height="500"
-				/>
-			</div>
-			@bookActions(prefix, csrf, b)
-		</div>
-		<div class="book-main">
-			<header class="book-head">
-				@bookSeries(prefix, b.Series, "")
-				<h1>{ orPlaceholder(b.Title) }</h1>
-				if b.Subtitle != "" {
-					<p class="subtitle">{ b.Subtitle }</p>
-				}
-				if len(b.Authors) > 0 {
-					<p class="byline">@bookCredits(prefix, b.Authors)</p>
-				}
-			</header>
-			<div id="series-assign">
-				if b.SeriesEditor != nil {
-					@seriesAssignForm(prefix, csrf, *b.SeriesEditor, true)
-				}
-			</div>
-			if b.Description != "" {
-				<div class="book-synopsis">
-					<div class="description" id="book-description">
-						@descriptionHTML(b.Description)
-					</div>
-					<button type="button" class="linkish" aria-controls="book-description" aria-expanded="false" hidden>Read more</button>
-				</div>
-			}
-			@bookReading(prefix, csrf, b)
-		</div>
-		@bookInformation(prefix, b)
-	</section>
+	@bookHero(prefix, csrf, b, nil)
 	@bookDiscovery(prefix, b.Related, false)
 	if b.hasAudiobookSection() {
 		@bookAudiobookSection(prefix, csrf, b)
@@ -224,6 +185,72 @@ templ bookBody(prefix, csrf string, b BookView) {
 	}
 }
 
+templ bookCoverImage(prefix, id string) {
+	<img src={ prefix + "books/" + id + "/cover?size=full" } alt="" width="333" height="500"/>
+}
+
+templ bookHero(prefix, csrf string, b BookView, shelf *SeriesShelfView) {
+	<section class="book-hero">
+		<div class="book-cover">
+			if shelf != nil {
+				<a class="art" href={ prefix + "books/" + b.ID } aria-label={ orPlaceholder(b.Title) }>
+					@bookCoverImage(prefix, b.ID)
+				</a>
+			} else {
+				<div class="art">@bookCoverImage(prefix, b.ID)</div>
+			}
+			@bookActions(prefix, csrf, b)
+		</div>
+		<div class="book-main">
+			<header class="book-head">
+				if shelf != nil {
+					<div class="book-series">
+						if shelf.NextUp.Started() {
+							Continue the series
+						} else {
+							Next up
+						}
+						if shelf.NextUp.Position != "" {
+							{ " · Book " + shelf.NextUp.Position }
+						}
+					</div>
+					<h2><a href={ prefix + "books/" + b.ID }>{ orPlaceholder(b.Title) }</a></h2>
+				} else {
+					@bookSeries(prefix, b.Series, "")
+					<h1>{ orPlaceholder(b.Title) }</h1>
+				}
+				if b.Subtitle != "" {
+					<p class="subtitle">{ b.Subtitle }</p>
+				}
+				if len(b.Authors) > 0 {
+					<p class="byline">@bookCredits(prefix, b.Authors)</p>
+				}
+			</header>
+			if shelf == nil {
+				<div id="series-assign">
+					if b.SeriesEditor != nil {
+						@seriesAssignForm(prefix, csrf, *b.SeriesEditor, true)
+					}
+				</div>
+			}
+			if b.Description != "" {
+				<div class="book-synopsis">
+					<div class="description" id="book-description">
+						@descriptionHTML(b.Description)
+					</div>
+					<button type="button" class="linkish" aria-controls="book-description" aria-expanded="false" hidden>Read more</button>
+				</div>
+			}
+			@bookReading(prefix, csrf, b) {
+				if shelf != nil {
+					@seriesReturnFields(shelf)
+				}
+			}
+		</div>
+		@bookInformation(prefix, b)
+	</section>
+}
+
 templ bookActions(prefix, csrf string, b BookView) {
 	<div class="book-actions">
 		if !b.Present {
@@ -277,6 +304,7 @@ templ bookReading(prefix, csrf string, b BookView) {
 			<h2>Your reading</h2>
 			<form class="reading-status-picker" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
 				<input type="hidden" name="csrf" value={ csrf }/>
+				{ children... }
 				<label title="Choose how this book appears in your reading lists.">
 					if b.Status == reading.StatusFinished {
 						@uiIcon("Finished")
@@ -435,6 +463,7 @@ templ bookDiscovery(prefix string, shelves []bookShelf, oob bool) {
 templ markBookForm(prefix, csrf, bookID string, finished bool) {
 	<form class="reading-status" method="post" action={ prefix + "books/" + bookID + "/reading-status" }>
 		<input type="hidden" name="csrf" value={ csrf }/>
+		{ children... }
 		if finished {
 			<button class="linkish" type="submit" name="status" value="unread">Mark unread</button>
 		} else {

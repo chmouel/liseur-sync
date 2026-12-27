@@ -283,7 +283,7 @@ main {
 /* Content starts at the rail, as in any desktop app, rather than
    floating in the middle of the window with a gap on either side. */
 .page { max-width: 84rem; margin: 0; }
-.page h1, .hero, .resume, .voltext { overflow-wrap: anywhere; }
+.page h1, .resume, .voltext { overflow-wrap: anywhere; }
 .foot { padding: 2.5rem 0 0; }
 
 @media (max-width: 60em) {
@@ -1411,32 +1411,10 @@ button.linkish:hover, button.linkish:focus-visible {
 
 /* --------------------------------------------------------- book detail */
 
-.page:has(> .book-hero) { max-width: 86rem; }
+.page:has(> .book-hero, > .series-head) { max-width: 86rem; }
 .book-back { margin: 0 0 .85rem; font-size: .85rem; }
 .book-back a { color: var(--muted); text-decoration: none; }
 .book-back a:hover { color: var(--ink); text-decoration: underline; }
-
-.hero {
-	display: flex; gap: clamp(1.5rem, 3.5vw, 2.75rem); flex-wrap: wrap;
-	align-items: flex-start; margin: 0 0 1.5rem;
-	padding: clamp(1.5rem, 3vw, 2.25rem); background: var(--surface);
-	border: 1px solid var(--line); border-radius: var(--radius);
-}
-.hero .art {
-	flex: 0 0 clamp(11rem, 22vw, 15.5rem); max-width: 40%;
-	border-radius: var(--radius); overflow: hidden;
-	border: 1px solid var(--line); box-shadow: var(--shadow);
-}
-.hero .art img { width: 100%; height: auto; display: block; }
-.hero .herotext {
-	flex: 1; min-width: min(100%, 19rem);
-	display: flex; flex-direction: column; align-items: flex-start; gap: .35rem;
-}
-.hero .herotext .title {
-	font: 500 1.5rem/1.2 Georgia, serif;
-	color: var(--ink); text-decoration: none;
-}
-.hero .herotext .title:hover { color: var(--primary); text-decoration: underline; }
 
 .book-hero {
 	display: grid; grid-template-columns: 24fr 51fr 25fr;
@@ -1468,10 +1446,12 @@ button.linkish:hover, button.linkish:focus-visible {
 }
 .book-hero a:not(.btn), .book-discovery a { text-decoration: none; }
 .book-hero a:not(.btn):hover, .book-discovery a:hover { text-decoration: underline; }
-.book-head h1 {
+.book-head :is(h1, h2) {
 	font-size: clamp(1.85rem, 3.4vw, 2.75rem);
 	line-height: 1.1; margin: 0 0 .45rem; text-wrap: balance;
 }
+.book-head h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 400; letter-spacing: -.01em; }
+.book-head h2 a { color: inherit; }
 .book-head .subtitle { color: var(--ink-dim); font-size: 1.05rem; margin: 0 0 .35rem; }
 .book-head .byline { font-size: 1.12rem; margin: 0; color: var(--ink-dim); }
 .book-head .byline a { color: inherit; }
@@ -1696,8 +1676,6 @@ button.linkish:hover, button.linkish:focus-visible {
 		justify-content: flex-start; font-weight: 400; background: none;
 	}
 	.libraryshelf .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 1rem; }
-	.hero { display: block; padding: 1rem; }
-	.hero .art { width: min(9rem, 100%); margin: 0 auto 1.25rem; }
 }
 
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; font-size: .9rem; }
@@ -1719,7 +1697,6 @@ button.linkish:hover, button.linkish:focus-visible {
 .cover-thumb { width: 40px; height: 60px; object-fit: cover; border-radius: 2px; display: block; }
 
 @media (max-width: 46em) {
-	.hero .art { flex-basis: 100%; max-width: 12rem; }
 	:root { --card-min: clamp(8.5rem, 42vw, 10.5rem); }
 }
 
@@ -1737,7 +1714,7 @@ button.linkish:hover, button.linkish:focus-visible {
 	}
 	.book-cover, .book-main { display: contents; }
 	.book-head { margin: 0; align-self: center; }
-	.book-head h1 { font-size: clamp(1.4rem, 6vw, 2rem); }
+	.book-head :is(h1, h2) { font-size: clamp(1.4rem, 6vw, 2rem); }
 	.book-head .byline, .book-head .subtitle { font-size: .93rem; }
 	.book-series { font-size: .8rem; margin: 0; }
 	.book-actions, .book-main > :not(.book-head) { grid-column: 1 / -1; margin: 0; }
@@ -2582,23 +2559,50 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 
 /* --------------------------------------------------------- series shelf */
 
+.series-head {
+	display: flex; align-items: center; gap: .5rem; margin-bottom: 1.5rem;
+}
+.series-head h1 { margin: 0; min-width: 0; }
+.series-head .chip { flex: none; }
+.series-head .bookmenu { margin-left: auto; position: relative; }
+.series-head .bookmenu summary, .series-rename {
+	width: 2.75rem; height: 2.75rem; margin: 0; color: var(--ink-dim);
+}
+.series-rename { display: grid; place-items: center; flex: none; border-radius: var(--radius-sm); }
+.series-rename:hover { background: var(--surface-2); color: var(--ink); }
+.series-rename svg { width: 1rem; height: 1rem; }
+.series-head .bookmenu .menu a { display: flex; align-items: center; min-height: 2.75rem; }
+.page > .series-panel:not(:target) { display: none; }
+.page > .series-panel:target { max-width: 34rem; margin-bottom: 1.5rem; scroll-margin-top: var(--topbar); }
+.page:has(> .series-panel:target) .series-head .bookmenu { display: none; }
+.series-panel { overflow-wrap: anywhere; }
+.series-panel :is(input[type="text"], select) { display: block; width: 100%; margin-top: .3rem; }
+.series-panel .muted { font-size: .875rem; }
+.series-panel p:last-child { margin-bottom: 0; }
+.series-panel .cta { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: 1rem; }
+.series-order { border-top: 1px solid var(--line); padding-top: 1.25rem; margin: 1.5rem 0; }
+.series-order h2 { margin-bottom: .35rem; }
+
 /* The shelf is a numbered run, so it is an <ol> with its own markers
    suppressed: the position shown is the series' number, which is not
    always the row's ordinal — a novella at 1.5 is the second row and the
    list must not call it book two. */
 .serieslist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .seriesvol {
-	display: flex; gap: 1rem; align-items: flex-start;
-	padding: .8rem 0; border-top: 1px solid var(--line);
+	display: flex; gap: 1rem; align-items: center;
+	padding: .85rem 0; border-top: 1px solid var(--line);
 }
 .seriesvol:first-child { border-top: 0; }
+.seriesvol[aria-current] .volnum { color: var(--primary); font-weight: 600; }
+.seriesvol[aria-current] .art { outline: 2px solid var(--primary); outline-offset: 2px; }
 .seriesvol .art {
-	flex: 0 0 5rem; border-radius: var(--radius); overflow: hidden;
+	flex: 0 0 3.75rem; border-radius: var(--radius); overflow: hidden;
 	border: 1px solid var(--line); display: block;
 }
 .seriesvol .art img { width: 100%; height: auto; display: block; }
 .voltext { flex: 1; min-width: 10rem; display: flex; flex-direction: column; gap: .25rem; }
-.voltext .title { font-weight: 600; }
+.voltext .title { font-weight: 600; text-decoration: none; }
+.voltext .title:hover { text-decoration: underline; }
 .voltext .by { color: var(--muted); font-size: .9rem; }
 .volnum {
 	color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums;
@@ -2608,9 +2612,13 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .volactions .reading-status { margin: 0; }
 
 @media (max-width: 46em) {
+	.series-head {
+		display: grid; grid-template-columns: minmax(0, max-content) auto 1fr; row-gap: .25rem;
+	}
+	.series-head .chip { grid-row: 2; grid-column: 1 / -1; justify-self: start; }
 	.seriesvol { flex-wrap: wrap; }
 	.voltext { min-width: 0; }
-	.volactions { flex-basis: 100%; }
+	.volactions { flex-basis: 100%; padding-left: 4.75rem; flex-wrap: wrap; }
 }
 
 /* Book series editor */

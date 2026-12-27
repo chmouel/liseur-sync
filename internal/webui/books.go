@@ -144,7 +144,6 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	if !ok {
 		return BookView{}, false
 	}
-	v.CanRead = bookReadable(book)
 	if v.Present && book.MediaType == "application/epub+zip" {
 		v.Edition = s.languages(r, u, book)
 		if p := s.productions; p != nil {
@@ -162,14 +161,7 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 		if err != nil {
 			readings = nil
 		}
-		rd := readings[link.WorkID]
-		v.WorkID = link.WorkID
-		v.Choice = string(rd.Choice)
-		if rd.HasPosition {
-			v.Progression = &rd.Progression
-		}
-		v.Status = rd.Resolve()
-		v.Activity = s.bookActivity(r.Context(), u, link.WorkID, rd)
+		s.populateBookReading(r.Context(), u, &v, link.WorkID, readings[link.WorkID])
 	}
 	// Retiring a missing row is the one write this page offers, and
 	// only where it would stick: a Calibre folder's metadata.db is
@@ -208,6 +200,16 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	return v, true
 }
 
+func (s *Server) populateBookReading(ctx context.Context, u *store.User, v *BookView, workID string, rd store.WorkReading) {
+	v.WorkID = workID
+	v.Choice = string(rd.Choice)
+	if rd.HasPosition {
+		v.Progression = &rd.Progression
+	}
+	v.Status = rd.Resolve()
+	v.Activity = s.bookActivity(ctx, u, workID, rd)
+}
+
 // Inline series edits redraw the catalog parts without touching the
 // reader's sessions, editions or audiobook providers.
 func (s *Server) bookCatalogView(ctx context.Context, u *store.User, bookID string) (BookView, store.CatalogBook, bool) {
@@ -220,8 +222,27 @@ func (s *Server) bookCatalogView(ctx context.Context, u *store.User, bookID stri
 	edits := s.personalEdits(ctx, u.ID, []string{book.ID})[book.ID]
 	rel, err := s.St.CatalogBookRelationsForBooks(ctx, u.ID, []string{book.ID})
 	_, _ = store.ApplyMetadataOverrides(&book, &rel, edits)
+	v := s.bookHeroView(u, book, rel)
+	if err == nil {
+		if len(v.Series.Current) > 0 {
+			id := v.Series.Current[0].SeriesID
+			v.addShelf("In this series", uiEntity("series", id), s.relatedBooks(ctx, u.ID, book.ID, store.EntitySeries, id, ""))
+		}
+		for _, c := range rel.Contributors[book.ID] {
+			if c.ContributorID != "" && isBookAuthor(c) {
+				v.addShelf("More by the author", uiEntity("contributors", c.ContributorID),
+					s.relatedBooks(ctx, u.ID, book.ID, store.EntityContributor, c.ContributorID, c.Name))
+				break
+			}
+		}
+	}
+	return v, book, true
+}
+
+func (s *Server) bookHeroView(u *store.User, book store.CatalogBook, rel store.CatalogBookRelations) BookView {
 	v := BookView{
-		ID: book.ID, Title: book.Title, Subtitle: book.Subtitle,
+		CanRead: bookReadable(book),
+		ID:      book.ID, Title: book.Title, Subtitle: book.Subtitle,
 		Description: strings.TrimSpace(book.Description), Publisher: book.Publisher,
 		Published: publicationDate(book.PublishedDate), FolderID: book.FolderID,
 		Added:    book.CreatedAt.In(userLoc(u)).Format("2 Jan 2006"),
@@ -236,29 +257,16 @@ func (s *Server) bookCatalogView(ctx context.Context, u *store.User, bookID stri
 		Offline:   s.Cfg.ReaderOrigin == "",
 	}
 	v.Series.BookID = book.ID
-	if err == nil {
-		v.Contributors, v.Authors = contributorChips(rel.Contributors[book.ID])
-		v.Byline = chipNames(v.Authors)
-		var languages []string
-		for _, lang := range rel.Languages[book.ID] {
-			languages = append(languages, formatAudioLanguage(lang))
-		}
-		v.Language = strings.Join(languages, ", ")
-		v.Series.Current = assignRows(rel.Series[book.ID])
-		v.Series.Source = string(rel.SeriesSource[book.ID])
-		if len(v.Series.Current) > 0 {
-			id := v.Series.Current[0].SeriesID
-			v.addShelf("In this series", uiEntity("series", id), s.relatedBooks(ctx, u.ID, book.ID, store.EntitySeries, id, ""))
-		}
-		for _, c := range rel.Contributors[book.ID] {
-			if c.ContributorID != "" && isBookAuthor(c) {
-				v.addShelf("More by the author", uiEntity("contributors", c.ContributorID),
-					s.relatedBooks(ctx, u.ID, book.ID, store.EntityContributor, c.ContributorID, c.Name))
-				break
-			}
-		}
+	v.Contributors, v.Authors = contributorChips(rel.Contributors[book.ID])
+	v.Byline = chipNames(v.Authors)
+	var languages []string
+	for _, lang := range rel.Languages[book.ID] {
+		languages = append(languages, formatAudioLanguage(lang))
 	}
-	return v, book, true
+	v.Language = strings.Join(languages, ", ")
+	v.Series.Current = assignRows(rel.Series[book.ID])
+	v.Series.Source = string(rel.SeriesSource[book.ID])
+	return v
 }
 
 func (v *BookView) addShelf(label, url string, books []BookRow) {

@@ -25,13 +25,14 @@ func (s *Server) handleBookReadingStatus(
 	}
 
 	bookID := r.PathValue("id")
+	back := s.readingStatusReturn(r, u.ID, bookID)
 	book, err := s.St.CatalogBookByID(r.Context(), u.ID, bookID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			http.NotFound(w, r)
 			return
 		}
-		s.readingStatusDone(w, r, bookID, "", "could not load the book")
+		s.deleteDone(w, back, "", "could not load the book")
 		return
 	}
 
@@ -51,7 +52,7 @@ func (s *Server) handleBookReadingStatus(
 	case "automatic":
 		status, notice = store.ReadingStatusAutomatic, "automatic status restored"
 	default:
-		s.readingStatusDone(w, r, bookID, "", "invalid reading status")
+		s.deleteDone(w, back, "", "invalid reading status")
 		return
 	}
 
@@ -61,7 +62,7 @@ func (s *Server) handleBookReadingStatus(
 		if errors.Is(err, store.ErrConflict) {
 			problem = "the book has conflicting reading histories"
 		}
-		s.readingStatusDone(w, r, bookID, "", problem)
+		s.deleteDone(w, back, "", problem)
 		return
 	}
 	var editionSHA *string
@@ -71,15 +72,15 @@ func (s *Server) handleBookReadingStatus(
 	}
 	ops, err := s.readingStatusOps(r.Context(), u.ID, workID, editionSHA, status)
 	if err != nil {
-		s.readingStatusDone(w, r, bookID, "", "could not save reading status")
+		s.deleteDone(w, back, "", "could not save reading status")
 		return
 	}
 	results, err := s.St.AppendOps(r.Context(), u.ID, "web-ui", ops)
 	if err != nil || !appliedOrDuplicate(results) {
-		s.readingStatusDone(w, r, bookID, "", "could not save reading status")
+		s.deleteDone(w, back, "", "could not save reading status")
 		return
 	}
-	s.readingStatusDone(w, r, bookID, notice, "")
+	s.deleteDone(w, back, notice, "")
 }
 
 // readingStatusOps builds the write behind one toggle: the status act,
@@ -156,9 +157,16 @@ func (s *Server) markWorkForBook(
 	return workident.Ensure(r.Context(), s.St, userID, book, s.generateSecret)
 }
 
-func (s *Server) readingStatusDone(
-	w http.ResponseWriter, r *http.Request, bookID, notice, problem string,
-) {
-	back := relPrefix(r.URL.Path) + "books/" + url.PathEscape(bookID)
-	s.deleteDone(w, back, notice, problem)
+func (s *Server) readingStatusReturn(r *http.Request, userID, bookID string) string {
+	prefix := relPrefix(r.URL.Path)
+	if id := r.PostFormValue("series"); id != "" {
+		if series, err := s.St.CatalogEntityByID(r.Context(), userID, id, store.EntitySeries); err == nil {
+			back := prefix + uiEntity("series", series.ID)
+			if cursor, err := decodeBooksCursor(r.PostFormValue("cursor")); err == nil && cursor != nil {
+				back += "?cursor=" + url.QueryEscape(encodeBooksCursor(*cursor))
+			}
+			return back
+		}
+	}
+	return prefix + "books/" + url.PathEscape(bookID)
 }

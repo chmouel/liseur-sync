@@ -63,8 +63,11 @@ func TestSeriesReshapeIsAdminOnly(t *testing.T) {
 	shelf := "/ui/entities/series/" + seriesIDFor(t, f, "Foundation")
 
 	_, page := f.get(t, shelf, f.cookie)
-	if strings.Contains(page, "Merge or split this shelf") {
-		t.Errorf("a plain reader was offered the curator's card:\n%s", page)
+	if !strings.Contains(page, `href="#series-rename"`) || !strings.Contains(page, `id="series-rename"`) {
+		t.Error("a reader should be able to open the rename form")
+	}
+	if strings.Contains(page, `aria-label="Shelf actions"`) || strings.Contains(page, `id="series-merge"`) {
+		t.Errorf("a plain reader was offered the merge action:\n%s", page)
 	}
 	resp, _ := f.postFragment(t, shelf+"/merge", f.cookie,
 		url.Values{"csrf": {csrfFrom(t, page)}, "into_name": {"Anything"}})
@@ -73,8 +76,14 @@ func TestSeriesReshapeIsAdminOnly(t *testing.T) {
 	}
 
 	admin := makeAdmin(t, f)
-	if _, page = f.get(t, shelf, admin); !strings.Contains(page, "Merge or split this shelf") {
-		t.Fatalf("an admin was not offered the card:\n%s", page)
+	_, page = f.get(t, shelf, admin)
+	_, head, _ := strings.Cut(page, `class="series-head"`)
+	menu, _, _ := strings.Cut(head, "</header>")
+	if strings.Contains(menu, `href="#series-bindings"`) || strings.Contains(menu, `href="#series-split"`) {
+		t.Error("a shelf with one folder and no redirects should only offer merge")
+	}
+	if !strings.Contains(menu, `href="#series-merge"`) {
+		t.Fatalf("an admin was not offered the merge action:\n%s", page)
 	}
 }
 
@@ -107,7 +116,7 @@ func TestSeriesMergeAndUndoFromTheShelf(t *testing.T) {
 	}
 	// The absorbed name is listed as leading here, which is what makes
 	// the merge outlive a rescan and what offers the undo.
-	if !strings.Contains(page, "Foundation — everywhere") {
+	if !strings.Contains(page, "Foundation — everywhere") || !strings.Contains(page, `href="#series-bindings"`) {
 		t.Fatalf("the absorbed name is not listed:\n%s", page)
 	}
 
@@ -164,7 +173,7 @@ func TestSeriesSplitNeedsTwoFolders(t *testing.T) {
 
 	secondFolderSeries(t, f, "two", "Essays")
 	_, page = f.get(t, shelf, admin)
-	if !strings.Contains(page, "Give one folder a shelf of its own") {
+	if !strings.Contains(page, "Give one folder a shelf of its own") || !strings.Contains(page, `href="#series-split"`) {
 		t.Fatalf("a shelf spanning two folders was offered no split:\n%s", page)
 	}
 	if !strings.Contains(page, "Shared Shelf (1 book)") {

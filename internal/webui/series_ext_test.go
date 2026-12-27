@@ -128,6 +128,100 @@ func TestSeriesShelfReadsInOrder(t *testing.T) {
 	}
 }
 
+func TestSeriesShelfFeaturesCurrentBookAndAdvances(t *testing.T) {
+	f := newBooksFixture(t)
+	first := seriesBook(t, f, "first", "A Series", 1)
+	current := bookWithMetadata(t, f, "current")
+	id := seriesIDFor(t, f, "A Series")
+	shelf := "/ui/entities/series/" + id
+	now := time.Now().UTC()
+	_, initial := f.get(t, shelf, f.cookie)
+	f.postForm(t, "/ui/books/"+current+"/reading-status", f.cookie, url.Values{
+		"csrf": {csrfFrom(t, initial)}, "status": {"reading"}, "series": {id},
+	})
+	link, err := f.st.UserBookWork(t.Context(), "u1", current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	progressOn(t, f, link.WorkID, "current-position", 0.4, now)
+	if err := f.st.AppendSessions(t.Context(), "u1", []store.Session{{
+		SessionID: "reading", WorkID: link.WorkID, DeviceID: "reader", Origin: store.OriginNative,
+		StartedAt: now.Add(-15 * time.Minute), EndedAt: now, EndProg: 0.4,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, page := f.get(t, shelf, f.cookie)
+	hero, order, _ := strings.Cut(page, "<h2>Reading order</h2>")
+	for _, want := range []string{
+		"Continue the series", "A book about current.", "Ann Author", "A Publisher",
+		"Continue reading", "15 min", "40%", "../../works/" + link.WorkID + "#sessions",
+		"../../books/" + current + "/read", "../../books/" + current + "/download",
+	} {
+		if !strings.Contains(hero, want) {
+			t.Errorf("missing %q in current book", want)
+		}
+	}
+	if valueOfInput(t, hero, "series") != id || strings.Count(order, `name="series"`) != 2 {
+		t.Fatal("reading controls must return to the shelf")
+	}
+	_, marked, ok := strings.Cut(order, `aria-current="step"`)
+	row, _, _ := strings.Cut(marked, "</li>")
+	if !ok || !strings.Contains(row, "books/"+current+"/cover") || strings.Contains(marked, `aria-current="step"`) {
+		t.Error("only the featured volume should be marked as current")
+	}
+	_, other := f.get(t, shelf, f.login(t, "bob"))
+	if strings.Contains(other, link.WorkID) || strings.Contains(other, "15 min") || !strings.Contains(other, "Next up") {
+		t.Fatal("the featured book exposed another reader's activity")
+	}
+
+	for _, book := range []string{current, first} {
+		resp := f.postForm(t, "/ui/books/"+book+"/reading-status", f.cookie, url.Values{
+			"csrf": {csrfFrom(t, page)}, "status": {"read"}, "series": {id},
+		})
+		loc, err := resp.Location()
+		if err != nil || loc.Path != shelf || loc.Query().Get("problem") != "" {
+			t.Fatalf("status change returned to %v, want %s (err %v)", loc, shelf, err)
+		}
+		_, page = f.get(t, loc.RequestURI(), f.cookie)
+		if book == current && !strings.Contains(page, "books/"+first+"/cover?size=full") {
+			t.Fatal("the next unread volume was not featured")
+		}
+	}
+	if strings.Contains(page, "book-hero") || !strings.Contains(page, "Reading order") {
+		t.Fatal("completed shelf should show only the reading order")
+	}
+}
+
+func TestSeriesShelfStatusReturn(t *testing.T) {
+	f := newBooksFixture(t)
+	book := bookWithMetadata(t, f, "first")
+	id := seriesIDFor(t, f, "A Series")
+	shelf := "/ui/entities/series/" + id
+	cursor := "2000-01-01T00:00:00Z|previous"
+	_, page := f.get(t, shelf+"?cursor="+url.QueryEscape(cursor), f.cookie)
+	if valueOfInput(t, page, "cursor") != cursor {
+		t.Fatal("reading controls lost the shelf cursor")
+	}
+	for _, tc := range []struct{ series, cursor, wantPath, wantCursor string }{
+		{id, cursor, shelf, cursor},
+		{id, "invalid", shelf, ""},
+		{"//other.example", cursor, "/ui/books/" + book, ""},
+	} {
+		resp := f.postForm(t, "/ui/books/"+book+"/reading-status", f.cookie, url.Values{
+			"csrf": {csrfFrom(t, page)}, "status": {"read"}, "series": {tc.series}, "cursor": {tc.cursor},
+		})
+		loc, err := resp.Location()
+		if err != nil || loc.Path != tc.wantPath || loc.Query().Get("cursor") != tc.wantCursor {
+			t.Errorf("return for %q and %q = %v, %v", tc.series, tc.cursor, loc, err)
+		}
+	}
+	_, empty := f.get(t, shelf+"?cursor="+url.QueryEscape("2100-01-01T00:00:00Z|last"), f.cookie)
+	if !strings.Contains(empty, "Nothing on this shelf") || strings.Contains(empty, "book-hero") {
+		t.Fatal("an empty page should show the shelf controls without a featured book")
+	}
+}
+
 // TestSeriesShelfIsPerReader is the tenant-isolation test for the web
 // half. The catalog is shared; a claim over it is not.
 func TestSeriesShelfIsPerReader(t *testing.T) {
@@ -485,6 +579,10 @@ func TestSeriesSuggestOffersExistingNames(t *testing.T) {
 		"/ui/entities/series/suggest?name=disc", f.cookie)
 	if !strings.Contains(html, "Discworld") {
 		t.Errorf("the htmx spelling of the query was ignored:\n%s", html)
+	}
+	_, html = f.get(t, "/ui/entities/series/suggest?into_name=disc", f.cookie)
+	if !strings.Contains(html, "Discworld") {
+		t.Error("the merge field returned no suggestions")
 	}
 	// An empty query suggests nothing rather than everything.
 	_, html = f.get(t, "/ui/entities/series/suggest", f.cookie)

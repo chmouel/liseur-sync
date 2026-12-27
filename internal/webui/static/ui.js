@@ -83,6 +83,35 @@
     if (e.persisted && document.querySelector('.reading-language')) location.reload();
   });
 
+  // The same links reveal inline forms when modal dialogs aren't available.
+  if (dialogSupported) {
+    document.querySelectorAll('.series-head a[href^="#"]').forEach(trigger => {
+      const panel = document.getElementById(trigger.hash.slice(1));
+      const dialog = document.createElement('dialog');
+      dialog.className = 'folder-dialog';
+      dialog.id = panel.id + '-dialog';
+      dialog.setAttribute('aria-labelledby', panel.getAttribute('aria-labelledby'));
+      trigger.setAttribute('aria-haspopup', 'dialog');
+      trigger.addEventListener('click', e => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        const menu = trigger.closest('details.bookmenu');
+        if (menu) menu.open = false;
+        // The menu item is now hidden. Return focus to the visible trigger.
+        (menu ? menu.querySelector('summary') : trigger).focus();
+        panel.replaceWith(dialog);
+        dialog.append(panel);
+        openDialog(dialog.id);
+      });
+      panel.querySelector('.dialog-close').addEventListener('click', e => {
+        if (!dialog.open) return;
+        e.preventDefault();
+        dialog.close();
+      });
+      dialog.addEventListener('close', () => dialog.replaceWith(panel));
+    });
+  }
+
   // The picker remains an inline form without dialog support. Keep the
   // same controls for both presentations so only one consent can be sent.
   document.addEventListener('click', function (e) {
