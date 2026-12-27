@@ -1439,7 +1439,8 @@ button.linkish:hover, button.linkish:focus-visible {
 }
 .hero .herotext .title:hover { color: var(--primary); text-decoration: underline; }
 .book-hero { align-items: center; }
-.book-hero .art { box-shadow: var(--book-shadow); flex-basis: clamp(11rem, 19vw, 14rem); }
+.book-cover { flex: 0 0 clamp(11rem, 19vw, 14rem); min-width: 0; }
+.book-hero .art { max-width: 100%; box-shadow: var(--book-shadow); }
 .book-head { margin-bottom: 1.4rem; }
 .book-series {
 	display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .85rem;
@@ -1456,26 +1457,28 @@ button.linkish:hover, button.linkish:focus-visible {
 .hero .byline a { color: inherit; }
 
 .reading-state {
-	display: flex; align-items: center; justify-content: space-between;
-	gap: .55rem; flex-wrap: wrap; margin: 0 0 1.2rem; font-size: .87rem;
+	display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+	gap: .25rem .55rem; margin-top: .5rem; font-size: .85rem; color: var(--ink-dim);
 }
 .reading-state strong { font-variant-numeric: tabular-nums; }
-.reading-state .bar { margin: 0; width: 100%; height: .45rem; border-radius: 999px; }
-.reading-status-picker, .reading-status-picker label { display: inline-flex; gap: .5rem; align-items: center; margin: 0; }
-.reading-status-picker .tag { padding: .3rem .6rem; font-size: .85rem; font-weight: 500; }
-@media (scripting: enabled) {
-	.reading-status-picker label { position: relative; }
-	.reading-status-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-	.reading-status-picker .tag::after {
-		content: ""; width: .38rem; height: .38rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
-		transform: rotate(45deg); margin: -.2rem .15rem 0 .3rem;
-	}
-	.reading-status-picker label:focus-within .tag { outline: 2px solid var(--primary); outline-offset: 3px; }
+.reading-state .bar { flex: 1; margin: 0; height: .35rem; border-radius: var(--radius); }
+.reading-status-picker, .reading-status-picker label {
+	display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+	gap: .35rem; margin: 0; max-width: 100%;
 }
-.tag.done { background: color-mix(in srgb, var(--ok) 16%, var(--surface-2)); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); color: var(--ink); }
-.tag.reading { background: color-mix(in srgb, var(--primary) 13%, var(--surface-2)); border-color: color-mix(in srgb, var(--primary) 40%, var(--line)); color: var(--ink); }
-.tag.paused { background: color-mix(in srgb, var(--warn) 14%, var(--surface-2)); border-color: color-mix(in srgb, var(--warn) 42%, var(--line)); color: var(--ink); }
-.tag.dnf { background: var(--surface-2); border-color: var(--line); color: var(--muted); }
+.reading-status-picker { flex-basis: 100%; }
+.reading-status-picker label { font-size: inherit; font-weight: 500; }
+.reading-status-picker .ui-icon { width: 1rem; height: 1rem; }
+.reading-status-picker select { max-width: 100%; }
+@media (scripting: enabled) {
+	.reading-status-picker label { position: relative; min-height: 2rem; border-radius: var(--radius-sm); }
+	.reading-status-picker label:hover { color: var(--primary); }
+	.reading-status-picker label:focus-within { outline: 2px solid var(--primary); outline-offset: 3px; }
+	.reading-status-picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+}
+@media not (scripting: enabled) {
+	.reading-status-picker .ui-icon:last-of-type { display: none; }
+}
 
 .hero .cta {
 	display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
@@ -1674,7 +1677,11 @@ button.linkish:hover, button.linkish:focus-visible {
 		gap: 1rem; padding: 1rem;
 	}
 	.book-hero .art { width: 100%; margin: 0; }
-	.reading-status-picker .tag { min-height: 2.5rem; }
+	.book-cover { display: contents; }
+	.book-hero .reading-state, .book-hero .cta ~ * { order: 1; }
+	.reading-state { grid-column: 1 / -1; margin: -.5rem 0; }
+	.reading-status-picker { flex-basis: auto; }
+	.reading-status-picker label { min-height: 2.75rem; }
 	.book-hero .facts { display: contents; }
 	.book-hero .facts > :not(.book-head) { grid-column: 1 / -1; margin: 0; }
 	.book-head { margin: 0; }

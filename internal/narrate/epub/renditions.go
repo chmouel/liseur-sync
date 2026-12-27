@@ -28,7 +28,7 @@ func sibling(name, lang string) string {
 }
 
 func (b *Translation) multilingual(a *Archive, target string) error {
-	raw, err := a.Read("META-INF/container.xml")
+	raw, err := a.ReadXML("META-INF/container.xml")
 	if err != nil {
 		return err
 	}

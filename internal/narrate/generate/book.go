@@ -50,7 +50,7 @@ func readBook(file string, preview bool) (*book, error) {
 		return nil, err
 	}
 	defer func() { _ = a.Close() }()
-	raw, err := a.Read(a.OPF)
+	raw, err := a.ReadXML(a.OPF)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func navigation(a *epub.Archive, file string) map[string]string {
 	if file == "" {
 		return nil
 	}
-	raw, err := a.Read(file)
+	raw, err := a.ReadXML(file)
 	if err != nil {
 		return nil
 	}

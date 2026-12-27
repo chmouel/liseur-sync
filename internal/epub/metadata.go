@@ -626,5 +626,9 @@ func ParseMetadataDocument(
 		return Metadata{}, validationError(CodeInvalidEPUB,
 			errors.New("metadata document is larger than the limit"))
 	}
+	document, err := DecodeXMLMetadata(document, limits.MaxMetadataBytes)
+	if err != nil {
+		return Metadata{}, err
+	}
 	return extractPackageMetadata(ctx, document, nil, packageDetails{}, limits)
 }

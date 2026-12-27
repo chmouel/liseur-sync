@@ -83,7 +83,7 @@ func (a *publicationArchive) control(ctx context.Context, name string) ([]byte, 
 	if f == nil {
 		return nil, validationError(CodeInvalidEPUB, errors.New("missing EPUB control document"))
 	}
-	return readMetadata(ctx, f, a.limits.MaxMetadataBytes)
+	return readXMLMetadata(ctx, f, a.limits.MaxMetadataBytes)
 }
 
 func (a *publicationArchive) packageDocument(ctx context.Context, lang string) (string, []byte, error) {
@@ -222,6 +222,11 @@ func OpenRendition(ctx context.Context, source io.ReaderAt, size int64, limits L
 	packageLink := manifest.Link{Href: manifest.MustNewHREFFromString((&url.URL{Path: packagePath}).String(), false)}
 	p.allowed[packagePath] = packageLink
 	return p, nil
+}
+
+// PackageDocument returns the selected OPF decoded as UTF-8 under the metadata limit.
+func (p *Publication) PackageDocument(ctx context.Context) ([]byte, error) {
+	return p.archive.control(ctx, p.PackagePath)
 }
 
 // Resource returns only declared publication resources or its package document.
@@ -641,11 +646,13 @@ func (r *publicationResource) Length(context.Context) (int64, *fetcher.ResourceE
 	return int64(r.file.UncompressedSize64), nil
 }
 func (r *publicationResource) Read(ctx context.Context, start, end int64) ([]byte, *fetcher.ResourceError) {
-	limit := r.a.limits.MaxEntryBytes
+	var data []byte
+	var err error
 	if r.a.metadataOnly {
-		limit = r.a.limits.MaxMetadataBytes
+		data, err = readXMLMetadata(ctx, r.file, r.a.limits.MaxMetadataBytes)
+	} else {
+		data, err = readCoverEntry(ctx, r.file, r.a.limits.MaxEntryBytes)
 	}
-	data, err := readCoverEntry(ctx, r.file, limit)
 	if err == nil && r.a.metadataOnly {
 		decoder := xml.NewDecoder(bytes.NewReader(data))
 		decoder.Entity = xml.HTMLEntity

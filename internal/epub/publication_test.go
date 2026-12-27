@@ -46,6 +46,44 @@ func (r guardedArchive) ReadAt(p []byte, off int64) (int, error) {
 	return r.Reader.ReadAt(p, off)
 }
 
+func TestLegacyXMLMetadata(t *testing.T) {
+	const declaration = `<?xml version="1.0" encoding="ISO-8859-1"?>`
+	entries := validEntries()[:4]
+	entries[1].body = strings.Replace(entries[1].body, `<?xml version="1.0"?>`, declaration, 1)
+	entries[2].body = declaration + strings.Replace(readerPackage, "Reader", "Caf\xe9", 1)
+	entries[3].body = declaration + `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<body><nav epub:type="toc"><ol><li><a href="one.xhtml">` + "Entr\xe9e" + `</a></li></ol></nav></body></html>`
+	data := makeEPUB(t, append(entries,
+		zipEntry{name: "OPS/one.xhtml", body: "<html/>"},
+		zipEntry{name: "OPS/two.xhtml", body: "<html/>"},
+		zipEntry{name: "OPS/late.bin", body: "image"})...)
+	result, err := validateBytes(data, DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Metadata.Title != "Café" {
+		t.Fatalf("catalog title = %q", result.Metadata.Title)
+	}
+	metadata, err := ParseMetadataDocument(t.Context(), []byte(entries[2].body), DefaultLimits())
+	if err != nil || metadata.Title != result.Metadata.Title {
+		t.Fatalf("standalone OPF title = %q, err = %v", metadata.Title, err)
+	}
+	p, err := OpenPublication(t.Context(), bytes.NewReader(data), int64(len(data)), DefaultLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	if title := p.Manifest.Metadata.Title(); title != "Café" {
+		t.Fatalf("publication title = %q", title)
+	}
+	if toc := p.Manifest.TableOfContents; len(toc) != 1 || toc[0].Title != "Entrée" {
+		t.Fatalf("toc = %+v", toc)
+	}
+	if raw, err := p.Resource(t.Context(), "OPS/book.opf"); err != nil || string(raw) != entries[2].body {
+		t.Fatalf("original OPF unavailable or changed: %v", err)
+	}
+}
+
 func TestPublicationOpensWithoutReadingChapterBytes(t *testing.T) {
 	data := readerArchive(t, readerPackage)
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))

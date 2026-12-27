@@ -288,7 +288,7 @@ func checkPackage(arch *epub.Archive) (*opfDoc, error) {
 			return nil, fmt.Errorf("%w: encrypted or signed publications are not supported", ErrUnsupported)
 		}
 	}
-	raw, err := arch.Read(arch.OPF)
+	raw, err := arch.ReadXML(arch.OPF)
 	if err != nil {
 		return nil, err
 	}

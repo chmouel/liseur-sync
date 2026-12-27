@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
+	catalog "github.com/chmouel/liseur-sync/internal/epub"
 	"golang.org/x/net/html"
 	"golang.org/x/text/encoding/ianaindex"
 	"golang.org/x/text/unicode/norm"
@@ -119,7 +120,7 @@ func ReadBook(filePath string) (*Book, error) {
 	if err != nil {
 		return nil, err
 	}
-	opfRaw, err := arch.readByName(opfName)
+	opfRaw, err := arch.readXML(opfName)
 	if err != nil {
 		return nil, fmt.Errorf("read OPF %q: %w", opfName, err)
 	}
@@ -511,9 +512,24 @@ func (a *epubArchive) readByName(name string) ([]byte, error) {
 	return a.read(f)
 }
 
+func (a *epubArchive) readXML(name string) ([]byte, error) {
+	limit := min(int64(MaxChapterBytes), a.remaining)
+	raw, err := a.readByName(name)
+	if err != nil {
+		return nil, err
+	}
+	decoded, err := catalog.DecodeXMLMetadata(raw, limit)
+	if err != nil {
+		return nil, err
+	}
+	// readByName already charged the original bytes.
+	a.remaining -= max(0, int64(len(decoded)-len(raw)))
+	return decoded, nil
+}
+
 func (a *epubArchive) findPackage() (string, error) {
 	if container := a.resolve("META-INF/container.xml"); container != "" {
-		if raw, err := a.readByName(container); err == nil {
+		if raw, err := a.readXML(container); err == nil {
 			dec := xml.NewDecoder(bytes.NewReader(raw))
 			for {
 				tok, err := dec.Token()

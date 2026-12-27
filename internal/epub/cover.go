@@ -74,7 +74,7 @@ func ReadCover(
 		return CoverImage{}, validationError(
 			CodeInvalidEPUB, errors.New("container.xml is missing"))
 	}
-	containerXML, err := readMetadata(ctx, container, limits.MaxMetadataBytes)
+	containerXML, err := readXMLMetadata(ctx, container, limits.MaxMetadataBytes)
 	if err != nil {
 		return CoverImage{}, err
 	}
@@ -87,7 +87,7 @@ func ReadCover(
 		return CoverImage{}, validationError(
 			CodeInvalidEPUB, errors.New("package document is missing"))
 	}
-	packageXML, err := readMetadata(ctx, packageFile, limits.MaxMetadataBytes)
+	packageXML, err := readXMLMetadata(ctx, packageFile, limits.MaxMetadataBytes)
 	if err != nil {
 		return CoverImage{}, err
 	}

@@ -45,7 +45,7 @@ type Locator struct {
 
 // Open reads a publication's spine from its package document.
 func Open(ctx context.Context, pub *epub.Publication) (*Book, error) {
-	opf, err := pub.Resource(ctx, pub.PackagePath)
+	opf, err := pub.PackageDocument(ctx)
 	if err != nil {
 		return nil, err
 	}

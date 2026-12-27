@@ -117,10 +117,11 @@ func TestValidateRejectsUnsafeAndMalformedArchives(t *testing.T) {
 			code: CodeInvalidEPUB,
 		},
 		{
-			name: "compressed mimetype",
+			name: "mimetype with trailing space",
 			entries: func() []zipEntry {
 				entries := validEntries()
 				entries[0].method = zip.Deflate
+				entries[0].body += " \n"
 				return entries
 			}(),
 			code: CodeInvalidEPUB,
@@ -180,6 +181,20 @@ func TestValidateRejectsUnsafeAndMalformedArchives(t *testing.T) {
 			requireCode(t, err, test.code)
 		})
 	}
+}
+
+func TestValidateLegacyXMLBounds(t *testing.T) {
+	entries := validEntries()
+	entries[2].body = `<?xml version="1.0" encoding="unknown"?>` + entries[2].body
+	_, err := validateBytes(makeEPUB(t, entries...), DefaultLimits())
+	requireCode(t, err, CodeInvalidEPUB)
+
+	entries[2].body = `<?xml version="1.0" encoding="ISO-8859-1"?>` +
+		strings.Replace(readerPackage, "Reader", strings.Repeat("\xe9", 256), 1)
+	limits := DefaultLimits()
+	limits.MaxMetadataBytes = int64(len(entries[2].body))
+	_, err = validateBytes(makeEPUB(t, entries...), limits)
+	requireCode(t, err, CodeArchiveLimits)
 }
 
 func TestValidateEnforcesArchiveAndXMLLimits(t *testing.T) {
@@ -428,12 +443,28 @@ func patchDirectoryField(
 	return nil
 }
 
-// TestValidateAcceptsMimetypeThatIsNotFirst covers the two real books
-// this was found on. OCF asks for mimetype first and uncompressed; every
-// reader in the world only cares about the second half, because the
-// first exists so a file(1) magic rule can work, not so a book can be
-// opened. Both files carry a perfectly good mimetype behind META-INF,
-// and refusing them meant a reader could never send them anywhere.
+func TestValidateAcceptsLegacyMimetype(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		method uint16
+		ending string
+	}{
+		{"LF", zip.Store, "\n"},
+		{"CRLF", zip.Store, "\r\n"},
+		{"deflated", zip.Deflate, ""},
+		{"deflated CRLF", zip.Deflate, "\r\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			entries := validEntries()
+			entries[0].method = tc.method
+			entries[0].body += tc.ending
+			if _, err := validateBytes(makeEPUB(t, entries...), DefaultLimits()); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestValidateAcceptsMimetypeThatIsNotFirst(t *testing.T) {
 	entries := validEntries()
 	shuffled := append([]zipEntry{entries[1]}, entries[0])

@@ -15,6 +15,8 @@ import (
 	"path"
 	"sort"
 	"strings"
+
+	"golang.org/x/net/html/charset"
 )
 
 // Code is a stable EPUB validation error code.
@@ -208,7 +210,7 @@ func Validate(
 		return Result{}, validationError(
 			CodeInvalidEPUB, errors.New("container.xml is missing"))
 	}
-	containerXML, err := readMetadata(
+	containerXML, err := readXMLMetadata(
 		ctx, container, limits.MaxMetadataBytes)
 	if err != nil {
 		return Result{}, err
@@ -222,7 +224,7 @@ func Validate(
 		return Result{}, validationError(
 			CodeInvalidEPUB, errors.New("package document is missing"))
 	}
-	packageXML, err := readMetadata(
+	packageXML, err := readXMLMetadata(
 		ctx, packageFile, limits.MaxMetadataBytes)
 	if err != nil {
 		return Result{}, err
@@ -242,7 +244,7 @@ func Validate(
 		return Result{}, err
 	}
 	if encryption, ok := entries["META-INF/encryption.xml"]; ok {
-		encryptionXML, err := readMetadata(
+		encryptionXML, err := readXMLMetadata(
 			ctx, encryption, limits.MaxMetadataBytes)
 		if err != nil {
 			return Result{}, err
@@ -550,15 +552,11 @@ func drainEntry(
 }
 
 func validateMimetype(ctx context.Context, file *zip.File, maxBytes int64) error {
-	if file.Method != zip.Store {
-		return validationError(
-			CodeInvalidEPUB, errors.New("mimetype entry must be uncompressed"))
-	}
 	value, err := readMetadata(ctx, file, maxBytes)
 	if err != nil {
 		return err
 	}
-	if !bytes.Equal(value, []byte("application/epub+zip")) {
+	if !bytes.Equal(bytes.TrimRight(value, "\r\n"), []byte("application/epub+zip")) {
 		return validationError(
 			CodeInvalidEPUB, errors.New("invalid EPUB mimetype"))
 	}
@@ -592,6 +590,44 @@ func readMetadata(
 			CodeArchiveLimits, fmt.Errorf("metadata %q exceeds limit", file.Name))
 	}
 	return value, nil
+}
+
+func readXMLMetadata(ctx context.Context, file *zip.File, maxBytes int64) ([]byte, error) {
+	data, err := readMetadata(ctx, file, maxBytes)
+	if err != nil {
+		return nil, err
+	}
+	return DecodeXMLMetadata(data, maxBytes)
+}
+
+// DecodeXMLMetadata converts size-checked XML to UTF-8, limiting the decoded
+// body to maxBytes and dropping the old encoding declaration on conversion.
+func DecodeXMLMetadata(data []byte, maxBytes int64) ([]byte, error) {
+	doc := bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	if !bytes.HasPrefix(doc, []byte("<?xml")) {
+		return data, nil
+	}
+	dec := xml.NewDecoder(bytes.NewReader(doc))
+	var body io.Reader
+	dec.CharsetReader = func(label string, input io.Reader) (io.Reader, error) {
+		var err error
+		body, err = charset.NewReaderLabel(label, input)
+		return body, err
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, validationError(CodeInvalidEPUB, err)
+	}
+	if body == nil {
+		return data, nil
+	}
+	decoded, err := io.ReadAll(io.LimitReader(body, maxBytes+1))
+	if err != nil {
+		return nil, validationError(CodeInvalidEPUB, err)
+	}
+	if int64(len(decoded)) > maxBytes {
+		return nil, validationError(CodeArchiveLimits, errors.New("decoded XML exceeds metadata limit"))
+	}
+	return decoded, nil
 }
 
 func parseContainer(value []byte, maxDepth int) (string, error) {
@@ -739,7 +775,7 @@ func parsePackage(
 						CodeInvalidEPUB,
 						errors.New("navigation document is missing"))
 				}
-				navigationXML, err := readMetadata(
+				navigationXML, err := readXMLMetadata(
 					ctx, file, limits.MaxMetadataBytes)
 				if err != nil {
 					return packageDetails{}, err

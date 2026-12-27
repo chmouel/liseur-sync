@@ -431,6 +431,15 @@ func TestBook(t *testing.T) {
 // Open reads the spine from a real archive: a linear="no" cover still
 // takes DocFragment[1], and a file name with a space is found.
 func TestOpenPublication(t *testing.T) {
+	testPublicationRoundTrip(t, `<?xml version="1.0"?>`, "Book")
+}
+
+func TestLegacyOPFRoundTrip(t *testing.T) {
+	testPublicationRoundTrip(t, `<?xml version="1.0" encoding="ISO-8859-1"?>`, "Caf\xe9")
+}
+
+func testPublicationRoundTrip(t *testing.T, declaration, title string) {
+	t.Helper()
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	for _, f := range []struct{ name, body string }{
@@ -438,9 +447,9 @@ func TestOpenPublication(t *testing.T) {
 		{"META-INF/container.xml", `<?xml version="1.0"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
 <rootfiles><rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`},
-		{"OPS/book.opf", `<?xml version="1.0"?>
+		{"OPS/book.opf", declaration + `
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
-<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>Book</dc:title><dc:language>en</dc:language></metadata>
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier><dc:title>` + title + `</dc:title><dc:language>en</dc:language></metadata>
 <manifest>
 <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
 <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
@@ -471,6 +480,7 @@ func TestOpenPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer pub.Close()
 	b, err := Open(ctx, pub)
 	if err != nil {
 		t.Fatal(err)
@@ -481,6 +491,9 @@ func TestOpenPublication(t *testing.T) {
 	}
 	if loc.Href != "OPS/Text/chapter%201.xhtml" || loc.Anchor.Highlight != "me" {
 		t.Errorf("LocatorFor = %+v", loc)
+	}
+	if back, err := b.XPathFor(ctx, loc.Href, loc.Anchor); err != nil || back != "/body/DocFragment[2]/body/p[1]/text()[1].5" {
+		t.Errorf("XPathFor = %q, %v", back, err)
 	}
 }
 

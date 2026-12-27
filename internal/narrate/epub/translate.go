@@ -94,7 +94,7 @@ func (a *Archive) PrepareTranslation(target string, multilingual bool) (*Transla
 	if a.Resolve("META-INF/encryption.xml") != "" || a.Resolve("META-INF/signatures.xml") != "" {
 		return nil, errors.New("cannot translate encrypted or signed EPUBs")
 	}
-	raw, err := a.Read(a.OPF)
+	raw, err := a.ReadXML(a.OPF)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (a *Archive) PrepareTranslation(target string, multilingual bool) (*Transla
 			continue
 		}
 		seen[name] = true
-		raw, err := a.Read(name)
+		raw, err := a.ReadXML(name)
 		if err != nil {
 			return nil, err
 		}

@@ -211,20 +211,18 @@ func TestStatusChipsSurviveCursorPaging(t *testing.T) {
 	}
 }
 
-// readingState is the status block on a book page, from its opening tag to
-// the call-to-action below it.
+// readingState isolates the status and progress beneath the book cover.
 func readingState(t *testing.T, page string) string {
 	t.Helper()
-	const open = `<div class="reading-state">`
-	i := strings.Index(page, open)
-	if i < 0 {
+	_, state, ok := strings.Cut(page, `<div class="reading-state">`)
+	if !ok {
 		t.Fatalf("no reading-state block:\n%s", page)
 	}
-	j := strings.Index(page[i:], `<div class="cta">`)
-	if j < 0 {
-		t.Fatalf("no call-to-action after the reading-state block:\n%s", page)
+	state, _, ok = strings.Cut(state, `<div class="facts">`)
+	if !ok {
+		t.Fatalf("no book details after the reading-state block:\n%s", page)
 	}
-	return page[i : i+j]
+	return state
 }
 
 // TestBookPageNamesEveryStatus: each resolved status has its own label, so

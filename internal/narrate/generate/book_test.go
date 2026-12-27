@@ -14,7 +14,9 @@ import (
 	"strings"
 	"testing"
 
+	catalog "github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/narrate/epub"
 )
 
 func testEPUB(t *testing.T, metadata, chapter string) string {
@@ -59,6 +61,77 @@ func testEPUBWithNavigation(t *testing.T, metadata, chapter, nav string) string 
 		t.Fatal(err)
 	}
 	return path
+}
+
+func TestLegacyOPFBookPreparation(t *testing.T) {
+	const declaration = `<?xml version="1.0" encoding="ISO-8859-1"?>`
+	var buf bytes.Buffer
+	z := zip.NewWriter(&buf)
+	add := func(name, data string) {
+		t.Helper()
+		if err := epub.WriteEntry(z, name, zip.Store, strings.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("mimetype", "application/epub+zip")
+	add("META-INF/container.xml", declaration+`<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>
+<rootfile full-path="book.opf" media-type="application/oebps-package+xml"/>
+<rootfile full-path="other.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`)
+	add("other.opf", `<package/>`)
+	add("book.opf", declaration+`<package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>`+"Caf\xe9"+`</dc:title><dc:language>fr</dc:language></metadata>
+<manifest><item id="c" href="ch.xhtml" media-type="application/xhtml+xml"/>
+<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest>
+<spine><itemref idref="c"/></spine></package>`)
+	add("nav.xhtml", declaration+`<html xmlns="http://www.w3.org/1999/xhtml"><body>
+<nav><a href="ch.xhtml">`+"Entr\xe9e"+`</a></nav></body></html>`)
+	add("ch.xhtml", `<html><body><p>Bonjour.</p></body></html>`)
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	result, err := catalog.Validate(t.Context(), bytes.NewReader(buf.Bytes()), int64(buf.Len()), catalog.DefaultLimits())
+	if err != nil || result.Metadata.Title != "Café" {
+		t.Fatalf("validation title = %q, err = %v", result.Metadata.Title, err)
+	}
+	path := filepath.Join(t.TempDir(), "book.epub")
+	if err := os.WriteFile(path, buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("alignment", func(t *testing.T) {
+		b, err := epub.ReadBook(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Language != "fr" || len(b.Chapters) != 1 || b.Chapters[0].Text != "Bonjour." {
+			t.Fatalf("language = %q, chapters = %+v", b.Language, b.Chapters)
+		}
+	})
+	t.Run("speech", func(t *testing.T) {
+		b, err := readBook(path, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.Title != result.Metadata.Title || len(b.paragraphs) != 1 || b.paragraphs[0].Text != "Bonjour." {
+			t.Fatalf("title = %q, paragraphs = %+v", b.Title, b.paragraphs)
+		}
+		if len(b.titles) != 1 || b.titles[0] != "Entrée" {
+			t.Fatalf("chapter titles = %q", b.titles)
+		}
+	})
+	t.Run("translation", func(t *testing.T) {
+		a, err := epub.OpenArchive(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = a.Close() }()
+		b, err := a.PrepareTranslation("en", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(b.Paragraphs) != 3 || b.Paragraphs[0].Text != "Café" || b.Paragraphs[2].Text != "Entrée" {
+			t.Fatalf("translation paragraphs = %+v", b.Paragraphs)
+		}
+	})
 }
 
 func TestReadBookDeepNavigationFallsBackToHeading(t *testing.T) {

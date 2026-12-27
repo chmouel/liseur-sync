@@ -36,7 +36,7 @@ func (a *Archive) prepareUpgrade(pkg translationPackage, raw []byte, target stri
 		if a.Resolve(nav) != "" || a.Resolve(sibling(nav, target)) != "" {
 			return nil, nil, errors.New("navigation path already exists")
 		}
-		toc, err := a.Read(ncx)
+		toc, err := a.ReadXML(ncx)
 		if err != nil {
 			return nil, nil, err
 		}

@@ -41,6 +41,9 @@ func (a *Archive) Files() []*zip.File { return a.zr.File }
 // Read returns an entry's bytes under the same size limits as ReadBook.
 func (a *Archive) Read(name string) ([]byte, error) { return a.arch.readByName(name) }
 
+// ReadXML returns a UTF-8 document under the same size limits as Read.
+func (a *Archive) ReadXML(name string) ([]byte, error) { return a.arch.readXML(name) }
+
 // Resolve maps a path to an archive entry name, tolerating case and
 // Unicode normalization differences; "" when absent or ambiguous.
 func (a *Archive) Resolve(name string) string { return a.arch.resolve(name) }
@@ -58,7 +61,7 @@ func (a *Archive) ResolveHref(href string) string {
 // Spine returns the narratable spine documents in reading order, matching
 // the Chapter.Href values produced by ReadBook.
 func (a *Archive) Spine() ([]string, error) {
-	raw, err := a.Read(a.OPF)
+	raw, err := a.ReadXML(a.OPF)
 	if err != nil {
 		return nil, err
 	}

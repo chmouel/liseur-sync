@@ -116,13 +116,58 @@ templ bookBody(prefix, csrf string, b BookView) {
 	}
 	<p class="book-back"><a href={ prefix + "library?folder=" + b.FolderID }>← Back to the library</a></p>
 	<section class="hero book-hero">
-		<div class="art">
-			<img
-				src={ prefix + "books/" + b.ID + "/cover?size=full" }
-				alt=""
-				width="333"
-				height="500"
-			/>
+		<div class="book-cover">
+			<div class="art">
+				<img
+					src={ prefix + "books/" + b.ID + "/cover?size=full" }
+					alt=""
+					width="333"
+					height="500"
+				/>
+			</div>
+			<div class="reading-state">
+				<form class="reading-status-picker" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<label title="Choose how this book appears in your reading lists.">
+						if b.Status == reading.StatusFinished {
+							@uiIcon("Finished")
+							<span>Finished</span>
+						} else if b.Status == reading.StatusWantToRead {
+							@uiIcon("Bookmark")
+							<span>Want to read</span>
+						} else if b.Status == reading.StatusPaused {
+							@uiIcon("Paused")
+							<span>Paused</span>
+						} else if b.Status == reading.StatusDidNotFinish {
+							@uiIcon("DidNotFinish")
+							<span>Did not finish</span>
+						} else if b.Status == reading.StatusReading {
+							@uiIcon("Library")
+							<span>Reading</span>
+						} else {
+							@uiIcon("Bookmark")
+							<span>Unread</span>
+						}
+						@uiIcon("ChevronDown")
+						<select aria-label="Reading status" id="book-reading-status" name="status">
+							<option value="automatic" selected?={ b.Choice == "" || b.Choice == "automatic" }>Automatic</option>
+							<option value="want_to_read" selected?={ b.Choice == "want_to_read" }>Want to read</option>
+							<option value="reading" selected?={ b.Choice == "reading" }>Reading</option>
+							<option value="paused" selected?={ b.Choice == "paused" }>Paused</option>
+							<option value="did_not_finish" selected?={ b.Choice == "did_not_finish" }>Did not finish</option>
+							<option value="read" selected?={ b.Choice == "finished" }>Finished</option>
+							<option value="unread" selected?={ b.Choice == "unread" }>Unread (reset position)</option>
+						</select>
+					</label>
+					<noscript><button class="btn" type="submit">Set status</button></noscript>
+				</form>
+				if b.Status == reading.StatusReading && b.Progression != nil {
+					@progressBar("bar", *b.Progression)
+					<strong>{ pctProgression(*b.Progression) }</strong>
+				} else if b.Status == reading.StatusUnread && b.Progression != nil && *b.Progression > 0 {
+					<span class="muted">left at { pct(*b.Progression) }</span>
+				}
+			</div>
 		</div>
 		<div class="facts">
 			<header class="book-head">
@@ -149,42 +194,6 @@ templ bookBody(prefix, csrf string, b BookView) {
 			<div id="series-assign">
 				if b.SeriesEditor != nil {
 					@seriesAssignForm(prefix, csrf, *b.SeriesEditor, true)
-				}
-			</div>
-			<div class="reading-state">
-				<form class="reading-status-picker" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
-					<input type="hidden" name="csrf" value={ csrf }/>
-					<label title="Choose how this book appears in your reading lists.">
-						if b.Status == reading.StatusFinished {
-							<span class="tag done">Finished</span>
-						} else if b.Status == reading.StatusWantToRead {
-							<span class="tag">Want to read</span>
-						} else if b.Status == reading.StatusPaused {
-							<span class="tag paused">Paused</span>
-						} else if b.Status == reading.StatusDidNotFinish {
-							<span class="tag dnf">Did not finish</span>
-						} else if b.Status == reading.StatusReading {
-							<span class="tag reading">Reading</span>
-						} else {
-							<span class="tag">Unread</span>
-						}
-						<select aria-label="Reading status" id="book-reading-status" name="status">
-							<option value="automatic" selected?={ b.Choice == "" || b.Choice == "automatic" }>Automatic</option>
-							<option value="want_to_read" selected?={ b.Choice == "want_to_read" }>Want to read</option>
-							<option value="reading" selected?={ b.Choice == "reading" }>Reading</option>
-							<option value="paused" selected?={ b.Choice == "paused" }>Paused</option>
-							<option value="did_not_finish" selected?={ b.Choice == "did_not_finish" }>Did not finish</option>
-							<option value="read" selected?={ b.Choice == "finished" }>Finished</option>
-							<option value="unread" selected?={ b.Choice == "unread" }>Unread (reset position)</option>
-						</select>
-					</label>
-					<noscript><button class="btn" type="submit">Set status</button></noscript>
-				</form>
-				if b.Status == reading.StatusReading && b.Progression != nil {
-					<strong>{ pctProgression(*b.Progression) }</strong>
-					@progressBar("bar", *b.Progression)
-				} else if b.Status == reading.StatusUnread && b.Progression != nil && *b.Progression > 0 {
-					<span class="muted">left at { pct(*b.Progression) }</span>
 				}
 			</div>
 			<div class="cta">
