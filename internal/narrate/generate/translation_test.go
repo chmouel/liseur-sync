@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/narrate/epub"
 )
 
@@ -97,7 +98,7 @@ func TestTranslateReviewResume(t *testing.T) {
 		body := fmt.Sprintf(`{"status":"completed","output":[{"content":[{"type":"output_text","text":%q}]}],"usage":{"input_tokens":2}}`, data)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}
 	})
-	c := Client{APIKey: "test", TextModel: "text", Transport: api}
+	c := Client{Text: config.NarrateProvider{APIKey: "test", Model: "text", BaseURL: config.OpenAIBaseURL}, Transport: api}
 	opts := TranslationOptions{Language: "fr"}
 	if err := c.Translate(t.Context(), dir, out, opts, Usage{}, report); err == nil || !strings.Contains(err.Error(), "quota") {
 		t.Fatalf("expected quota failure: %v", err)
@@ -137,7 +138,7 @@ func TestTranslateSplitResume(t *testing.T) {
 		body := fmt.Sprintf(`{"status":"completed","output":[{"content":[{"type":"output_text","text":%q}]}],"usage":{"input_tokens":1}}`, data)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}
 	})
-	c := Client{APIKey: "test", TextModel: "text", Transport: api}
+	c := Client{Text: config.NarrateProvider{APIKey: "test", Model: "text", BaseURL: config.OpenAIBaseURL}, Transport: api}
 	opts := TranslationOptions{Language: "fr", Quality: "fast", Glossary: map[string]string{}}
 	err := c.Translate(t.Context(), dir, out, opts, Usage{}, func(_ string, p TranslationProgress) error {
 		if p.Usage.Input == 3 {
@@ -172,7 +173,7 @@ func TestTranslatePreview(t *testing.T) {
 		resp := fmt.Sprintf(`{"status":"completed","output":[{"content":[{"type":"output_text","text":%q}]}]}`, data)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(resp))}
 	})
-	c := Client{APIKey: "test", TextModel: "text", Transport: api}
+	c := Client{Text: config.NarrateProvider{APIKey: "test", Model: "text", BaseURL: config.OpenAIBaseURL}, Transport: api}
 	opts := TranslationOptions{Language: "fr", Quality: "standard", Preview: true}
 	if err := c.Translate(t.Context(), dir, out, opts, Usage{}, func(string, TranslationProgress) error { return nil }); err != nil {
 		t.Fatal(err)

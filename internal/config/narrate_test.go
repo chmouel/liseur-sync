@@ -98,3 +98,46 @@ func TestNarrateWorkers(t *testing.T) {
 		t.Fatal("worker environment override failed", err)
 	}
 }
+
+func TestNarrateProviderEnvironment(t *testing.T) {
+	n := defaultNarrate()
+	n.OpenAIKey = "shared"
+	n.TextBaseURL, n.TextAPIKey = "https://text.example/v1", "saved"
+	if n.AudioProvider().BaseURL != OpenAIBaseURL || n.AudioProvider().APIKey != "shared" {
+		t.Fatal("audio did not use the default OpenAI account")
+	}
+	t.Setenv("LISEUR_NARRATE_TEXT_BASE_URL", "https://new.example/api/v1/")
+	if got := n.Effective(); got.TextProvider().APIKey != "" || got.Validate(false) == nil {
+		t.Fatal("new destination inherited a saved or shared key")
+	}
+	t.Setenv("LISEUR_NARRATE_TEXT_API_KEY", "override")
+	t.Setenv("LISEUR_NARRATE_TEXT_API", "chat/completions")
+	t.Setenv("OPENAI_BASE_URL", "https://shared.example/v1")
+	t.Setenv("OPENAI_API_KEY", "new-shared")
+	got := n.Effective()
+	if err := got.Validate(false); err != nil {
+		t.Fatal(err)
+	}
+	if got.TextAPI != "chat/completions" || got.TextProvider().BaseURL != "https://new.example/api/v1" || got.TextProvider().APIKey != "override" ||
+		got.AudioProvider().BaseURL != "https://shared.example/v1" || got.AudioProvider().APIKey != "new-shared" {
+		t.Fatal("provider overrides crossed destinations")
+	}
+}
+
+func TestNarrateProviderValidation(t *testing.T) {
+	n := defaultNarrate()
+	n.AudioAPIKey = "fixture"
+	for _, base := range []string{"", "/v1", "https://user@host/v1", "https://host?key=value", "https://host/#fragment", "http://host/v1"} {
+		n.AudioBaseURL = base
+		if err := n.Validate(false); err == nil {
+			t.Errorf("accepted provider URL %q", base)
+		}
+	}
+	if err := n.Validate(true); err != nil {
+		t.Fatal(err)
+	}
+	n.TextAPI = "unknown"
+	if err := n.Validate(true); err == nil {
+		t.Fatal("accepted unknown text API")
+	}
+}

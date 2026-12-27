@@ -202,7 +202,7 @@ func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request, a store
 		switch c.Action {
 		case "add", "retry":
 			if form.Get("consent") != "yes" {
-				http.Error(w, "Confirm the OpenAI charge first.", http.StatusBadRequest)
+				http.Error(w, "Confirm the translation charges first.", http.StatusBadRequest)
 				return
 			}
 		case "read", "cancel", "remove", "clear", "skip":

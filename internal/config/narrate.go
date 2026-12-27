@@ -25,8 +25,14 @@ type NarrateConfig struct {
 	ChunkSeconds   int             `toml:"chunk_seconds"`
 	CPULimit       int             `toml:"cpu_limit"`
 	Retention      Duration        `toml:"retention"`
+	OpenAIBaseURL  string          `toml:"openai_base_url"`
 	OpenAIKey      string          `toml:"openai_key" json:"-"`
+	TextBaseURL    string          `toml:"text_base_url"`
+	TextAPIKey     string          `toml:"text_api_key" json:"-"`
+	TextAPI        string          `toml:"text_api"`
 	TextModel      string          `toml:"text_model"`
+	AudioBaseURL   string          `toml:"audio_base_url"`
+	AudioAPIKey    string          `toml:"audio_api_key" json:"-"`
 	AudioModel     string          `toml:"audio_model"`
 	Instruction    string          `toml:"instruction"`
 	Workers        []NarrateWorker `toml:"workers"`
@@ -37,7 +43,33 @@ type NarrateConfig struct {
 }
 
 func defaultNarrate() NarrateConfig {
-	return NarrateConfig{Enabled: true, AllowDownload: true, Threads: max(1, runtime.NumCPU()/2), ChunkSeconds: 30, CPULimit: 90, Retention: Duration(24 * time.Hour), TextModel: "gpt-6-luna", AudioModel: "gpt-audio-1.5"}
+	return NarrateConfig{Enabled: true, AllowDownload: true, Threads: max(1, runtime.NumCPU()/2), ChunkSeconds: 30, CPULimit: 90, Retention: Duration(24 * time.Hour), TextAPI: "responses", TextModel: "gpt-6-luna", AudioModel: "gpt-audio-1.5"}
+}
+
+const OpenAIBaseURL = "https://api.openai.com/v1"
+
+type NarrateProvider struct {
+	BaseURL string
+	APIKey  string `json:"-"`
+	Model   string
+}
+
+func (c NarrateConfig) provider(base, key, model string) NarrateProvider {
+	if base == "" && key == "" {
+		base, key = c.OpenAIBaseURL, c.OpenAIKey
+	}
+	if base == "" {
+		base = OpenAIBaseURL
+	}
+	return NarrateProvider{BaseURL: strings.TrimRight(base, "/"), APIKey: key, Model: model}
+}
+
+func (c NarrateConfig) TextProvider() NarrateProvider {
+	return c.provider(c.TextBaseURL, c.TextAPIKey, c.TextModel)
+}
+
+func (c NarrateConfig) AudioProvider() NarrateProvider {
+	return c.provider(c.AudioBaseURL, c.AudioAPIKey, c.AudioModel)
 }
 
 type NarrateWorker struct {
@@ -57,11 +89,28 @@ func (c NarrateConfig) Validate(insecure bool) error {
 	if c.TextModel == "" || c.AudioModel == "" {
 		return errors.New("text and audio model names are required")
 	}
+	if c.TextAPI != "responses" && c.TextAPI != "chat/completions" {
+		return errors.New("text API must be responses or chat/completions")
+	}
+	if c.TextAPIKey != "" && c.TextBaseURL == "" || c.AudioAPIKey != "" && c.AudioBaseURL == "" {
+		return errors.New("enter a base URL with a separate text or audio key")
+	}
+	for _, p := range []NarrateProvider{
+		{BaseURL: c.OpenAIBaseURL, APIKey: c.OpenAIKey},
+		{BaseURL: c.TextBaseURL, APIKey: c.TextAPIKey},
+		{BaseURL: c.AudioBaseURL, APIKey: c.AudioAPIKey},
+	} {
+		if p.BaseURL != "" && !validNarrateURL(p.BaseURL, insecure) {
+			return errors.New("use a secure provider base URL without credentials, query or fragment")
+		}
+		if p.BaseURL != "" && p.APIKey == "" || strings.ContainsAny(p.APIKey, " \t\n\r") {
+			return errors.New("enter an API key for the provider URL")
+		}
+	}
 	seen := make(map[string]bool)
 	for _, worker := range c.Workers {
 		base := strings.TrimRight(worker.URL, "/")
-		u, err := url.Parse(base)
-		if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(base, "?#") || (u.Scheme != "https" && (!insecure || u.Scheme != "http")) {
+		if !validNarrateURL(base, insecure) {
 			return errors.New("use a secure Sync base URL without credentials, query or fragment")
 		}
 		if worker.Token == "" || strings.ContainsAny(worker.Token, " \t\n\r") {
@@ -83,6 +132,12 @@ func (c NarrateConfig) Validate(insecure bool) error {
 		}
 	}
 	return nil
+}
+
+func validNarrateURL(base string, insecure bool) bool {
+	u, err := url.Parse(base)
+	return err == nil && u.Hostname() != "" && u.User == nil && !strings.ContainsAny(base, "?#") &&
+		(u.Scheme == "https" || insecure && u.Scheme == "http")
 }
 
 // RestrictMappings permits the web form to select only mounted audio trees.
@@ -112,12 +167,22 @@ func NarrateLocked(key string) bool {
 	if key == "workers" {
 		return NarrateLocked("remote_url") || NarrateLocked("remote_token")
 	}
-	name := "LISEUR_NARRATE_" + strings.ToUpper(key)
-	if key == "openai_key" {
-		name = "OPENAI_API_KEY"
+	switch key {
+	case "openai_key", "openai_base_url":
+		return providerLocked("OPENAI")
+	case "text_api_key", "text_base_url":
+		return providerLocked("LISEUR_NARRATE_TEXT")
+	case "audio_api_key", "audio_base_url":
+		return providerLocked("LISEUR_NARRATE_AUDIO")
 	}
-	_, ok := os.LookupEnv(name)
+	_, ok := os.LookupEnv("LISEUR_NARRATE_" + strings.ToUpper(key))
 	return ok
+}
+
+func providerLocked(prefix string) bool {
+	_, urlSet := os.LookupEnv(prefix + "_BASE_URL")
+	_, keySet := os.LookupEnv(prefix + "_API_KEY")
+	return urlSet || keySet
 }
 
 func (c NarrateConfig) Effective() NarrateConfig {
@@ -125,7 +190,16 @@ func (c NarrateConfig) Effective() NarrateConfig {
 	setBool(&c.AllowDownload, "LISEUR_NARRATE_ALLOW_DOWNLOAD")
 	setBool(&c.AcceptIncoming, "LISEUR_NARRATE_ACCEPT_INCOMING")
 	setBool(&c.Verbose, "LISEUR_NARRATE_VERBOSE")
-	setStr(&c.OpenAIKey, "OPENAI_API_KEY")
+	// Never combine an environment credential with a URL from the form or vice versa.
+	setProvider := func(prefix string, base, key *string) {
+		if providerLocked(prefix) {
+			*base, *key = os.Getenv(prefix+"_BASE_URL"), os.Getenv(prefix+"_API_KEY")
+		}
+	}
+	setProvider("OPENAI", &c.OpenAIBaseURL, &c.OpenAIKey)
+	setProvider("LISEUR_NARRATE_TEXT", &c.TextBaseURL, &c.TextAPIKey)
+	setProvider("LISEUR_NARRATE_AUDIO", &c.AudioBaseURL, &c.AudioAPIKey)
+	setStr(&c.TextAPI, "LISEUR_NARRATE_TEXT_API")
 	setStr(&c.Language, "LISEUR_NARRATE_LANGUAGE")
 	setStr(&c.TextModel, "LISEUR_NARRATE_TEXT_MODEL")
 	setStr(&c.AudioModel, "LISEUR_NARRATE_AUDIO_MODEL")

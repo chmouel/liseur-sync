@@ -14,6 +14,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/chmouel/liseur-sync/internal/config"
 )
 
 var (
@@ -124,8 +126,8 @@ func save(file string, v any) error {
 type reportFunc func(stage, language string, p Progress) error
 
 func (c Client) Run(ctx context.Context, dir string, opts Options, fallback string, usage Usage, report reportFunc) error {
-	if c.APIKey == "" {
-		return errors.New("OPENAI_API_KEY is not configured")
+	if c.Audio.APIKey == "" || !opts.SingleVoice && c.Text.APIKey == "" {
+		return errors.New("audiobook provider is not configured")
 	}
 	for _, tool := range []string{"ffmpeg", "ffprobe"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -184,7 +186,10 @@ func (c Client) Run(ctx context.Context, dir string, opts Options, fallback stri
 			}
 		}
 		base := filepath.Join(clipsDir, fmt.Sprintf("%06d", i+1))
-		r := request{Text: part.text, Voice: cast[part.speaker], Model: c.AudioModel, Instruction: instruction}
+		r := request{Text: part.text, Voice: cast[part.speaker], Model: c.Audio.Model, Instruction: instruction}
+		if c.Audio.BaseURL != config.OpenAIBaseURL {
+			r.Provider = c.Audio.BaseURL
+		}
 		pcm, err := c.render(ctx, base, r, &p.Usage)
 		if err != nil {
 			_ = report("rendering", opts.Language, p)

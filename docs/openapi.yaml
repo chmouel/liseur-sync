@@ -3535,7 +3535,7 @@ paths:
                   progress: { type: number }
         "404": { $ref: "#/components/responses/Error" }
     post:
-      description: Requires library-read, library-manage and access to the book. Sends book text to OpenAI at the server’s expense.
+      description: Requires library-read, library-manage and access to the book. Sends book text to the configured translation provider, which may charge the server’s account.
       tags: [library]
       summary: Translate one language using the Narrate account
       security: [{ deviceToken: [] }]

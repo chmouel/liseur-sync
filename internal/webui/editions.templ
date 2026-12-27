@@ -132,7 +132,7 @@ templ editionPicker(path, csrf string, v editionView) {
 				<p>Narrate will convert a copy to EPUB 3. The original EPUB 2 file stays unchanged.</p>
 			}
 			<fieldset class="edition-quality">
-				<legend title="Extra review passes check consistency and style and use more of the OpenAI budget.">Translation quality</legend>
+				<legend title="Extra review passes check consistency and style and may cost more.">Translation quality</legend>
 				for _, q := range []string{"fast","standard","literary"} {
 					<label title="Choose how many checks to run on the translation. A more thorough review costs more." class="check">
 						<input type="radio" name="quality" value={ q } checked?={ q==v.defaultQuality() } required/>
@@ -153,8 +153,8 @@ templ editionPicker(path, csrf string, v editionView) {
 				}
 			</fieldset>
 			<div class="edition-consent">
-				Narrate will send the full book text to OpenAI. Each language adds a separate translation charge.
-				<label title="Authorize sending the book to OpenAI and charging the server’s account for each selected language." class="check"><input type="checkbox" name="consent" value="yes" required/>I agree to send the text and bill the server’s OpenAI account.</label>
+				The translation provider receives the full book text and may charge separately for each language.
+				<label title="Allow the provider to bill the server’s account for each selected language." class="check"><input type="checkbox" name="consent" value="yes" required/>I agree to send the text and accept any translation charges.</label>
 			</div>
 			<div class="edition-actions">
 				<button type="button" class="edition-close" hidden>Cancel</button>

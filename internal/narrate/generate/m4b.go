@@ -63,7 +63,7 @@ func decode(ctx context.Context, wav []byte) ([]byte, error) {
 func packageBook(ctx context.Context, dir string, b *book, ends []int64) error {
 	var meta strings.Builder
 	escape := strings.NewReplacer("\\", "\\\\", ";", "\\;", "#", "\\#", "=", "\\=", "\r", " ", "\n", " ")
-	fmt.Fprintf(&meta, ";FFMETADATA1\ntitle=%s\nartist=%s\ndescription=AI-generated audiobook narration with OpenAI.\n", escape.Replace(strings.TrimSpace(b.Title)), escape.Replace(strings.TrimSpace(b.Author)))
+	fmt.Fprintf(&meta, ";FFMETADATA1\ntitle=%s\nartist=%s\ndescription=AI-generated audiobook narration.\n", escape.Replace(strings.TrimSpace(b.Title)), escape.Replace(strings.TrimSpace(b.Author)))
 	var start int64
 	for i, title := range b.titles {
 		end := ends[i] / bytesPerMS

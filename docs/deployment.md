@@ -1080,12 +1080,9 @@ Administration → Narration** or set `enabled = false` under `[narrate]`
 in [liseur-sync.toml](../liseur-sync.example.toml). The switch also
 controls translation and audiobook generation. Web settings apply to new
 jobs immediately. Running local jobs keep their settings until they finish.
-Restart Sync after editing the file or environment directly. **Translation** and **Audiobooks** share one OpenAI key
-and text model per server. Saving either page updates both.
-Use **Narration** to match existing recordings to ebooks.
-Environment overrides are read-only in the form. Keep the configuration
-file and its backups private. Sync needs the original OpenAI key and
-outgoing worker token to make requests.
+Restart Sync after editing the file or environment directly. Keep the
+configuration file and its backups private. Sync needs the original
+provider keys and outgoing worker tokens to make requests.
 
 The container includes FFmpeg, ffprobe and ONNX Runtime. Alignment runs
 locally and downloads a QuartzNet model (about 76 MB per language) into
@@ -1096,18 +1093,51 @@ ffprobe on the search path. Local alignment also needs a CGO build
 and ONNX Runtime (`LISEUR_ORT_LIB`).
 
 **Costs and access.** Anyone who can open an EPUB can request paid
-translations and recordings, including previews. OpenAI receives the
-text and charges the account on the server doing the work. The shared
+translations and recordings, including previews. The providers receive the
+text and may charge the account on the server doing the work. The shared
 translation queue builds a multilingual EPUB for everyone with access.
 Private copies, previews and audiobook downloads belong to the requesting
 reader. **Attach to book** adds a full M4B under the usual upload rules.
 It requires a writable folder that accepts uploads and cannot replace
 a recording. You can also build a narrated EPUB from an existing recording.
 
+#### Choose text and audio providers
+
+Under **Administration → Translation** or **Audiobooks**, set the
+**Default provider** for both services. For OpenAI, enter just the key.
+For another OpenAI-compatible provider, enter its API base URL and key
+together. Include the version prefix (usually `/v1`). Sync appends the
+endpoint and sends the key as a bearer token. Use HTTPS unless you
+explicitly enabled `insecure_http`.
+
+Under **Advanced**, you can set a separate URL and key for either service.
+Translations and dialogue analysis share the text model. It must support
+strict JSON schema output through `/responses` or `/chat/completions`.
+For recordings, configure both providers. The audio model must return
+WAV audio through `/chat/completions` and support the selected voices.
+Try a preview before recording a whole book.
+
+For example, to keep OpenAI for speech and use another provider for text,
+put these settings in `liseur-sync.toml` and substitute your keys and model.
+
+```toml
+[narrate]
+openai_key = "your-openai-key"
+text_base_url = "https://provider.example/v1"
+text_api_key = "your-text-provider-key"
+text_api = "chat/completions"
+text_model = "your-text-model"
+```
+
+Changing a URL in the form requires a new key. Remove the saved URL and
+key to use the default provider again. If you use environment variables
+for a provider, set its URL and key together. They replace the pair in
+the file.
+
 #### Choose Sync servers for audiobook generation
 
 1. On each worker, enable incoming jobs under **Administration →
-   Audiobooks → Advanced**. Set its OpenAI key and models, then save.
+   Audiobooks → Advanced**. Set its providers and models, then save.
    Create a token for an administrator
    with only the `narrate-generate` scope.
 2. On the library server, add each worker's HTTPS base URL and its own
@@ -1128,7 +1158,7 @@ Once submitted, the job stays on that worker even if the connection
 drops or you reorder the list. This prevents a second charge for the
 same recording. Finish pending jobs before removing a worker or rotating
 its token. Translation and alignment stay on the library server, which
-needs its own OpenAI key for translations.
+needs its own text provider for translations.
 
 For direct uploads from the
 [command-line scripts](integrating.md#narration-jobs), use a separate
@@ -1138,7 +1168,11 @@ For direct uploads from the
 |---|---|---|
 | `enabled` | `LISEUR_NARRATE_ENABLED` | true |
 | `accept_incoming` | `LISEUR_NARRATE_ACCEPT_INCOMING` | false |
-| `openai_key` | `OPENAI_API_KEY` | None |
+| `openai_base_url`, `openai_key` | `OPENAI_BASE_URL`, `OPENAI_API_KEY` | `https://api.openai.com/v1`, no key |
+| `text_base_url`, `text_api_key` | `LISEUR_NARRATE_TEXT_BASE_URL`, `LISEUR_NARRATE_TEXT_API_KEY` | Default provider |
+| `text_api`, `text_model` | `LISEUR_NARRATE_TEXT_API`, `LISEUR_NARRATE_TEXT_MODEL` | `responses`, `gpt-6-luna` |
+| `audio_base_url`, `audio_api_key` | `LISEUR_NARRATE_AUDIO_BASE_URL`, `LISEUR_NARRATE_AUDIO_API_KEY` | Default provider |
+| `audio_model` | `LISEUR_NARRATE_AUDIO_MODEL` | `gpt-audio-1.5` |
 | `[[narrate.workers]]` with `url` and `token` | `LISEUR_NARRATE_REMOTE_URL`, `LISEUR_NARRATE_REMOTE_TOKEN` | Local generation |
 | `threads`, `cpu_limit`, `chunk_seconds` | `LISEUR_NARRATE_THREADS`, `LISEUR_NARRATE_CPU_LIMIT`, `LISEUR_NARRATE_CHUNK_SECONDS` | Half the CPUs, 90%, 30 seconds |
 | `retention`, `allow_download` | `LISEUR_NARRATE_RETENTION`, `LISEUR_NARRATE_ALLOW_DOWNLOAD` | 24h, true |
@@ -1157,7 +1191,7 @@ stay in place. The old service's queue, models and pairing token do not
 move into Sync. Remove its Compose service and socket mounts, including
 any overrides, and refresh the Compose file. The interactive installer
 can refresh it for you. The old `url` and `socket` settings are ignored.
-Configure the OpenAI key on each server that will use it.
+Configure the providers on each server that will use them.
 
 If you used `LISEUR_ALLOW_DOWNLOAD=0`, set
 `LISEUR_NARRATE_ALLOW_DOWNLOAD=false` in the Sync service environment

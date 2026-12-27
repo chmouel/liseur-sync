@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/narrate/alignment"
 	"github.com/chmouel/liseur-sync/internal/narrate/audio"
 	"github.com/chmouel/liseur-sync/internal/narrate/ctc"
@@ -416,7 +417,7 @@ func (calls holdTranslation) RoundTrip(r *http.Request) (*http.Response, error) 
 
 func TestReconfigureBetweenJobs(t *testing.T) {
 	calls := make(holdTranslation)
-	cfg := jobs.Config{DataDir: t.TempDir(), Retention: time.Hour, OpenAI: generate.Client{Transport: calls, APIKey: "first"}}
+	cfg := jobs.Config{DataDir: t.TempDir(), Retention: time.Hour, OpenAI: generate.Client{Transport: calls, Text: config.NarrateProvider{APIKey: "first", BaseURL: config.OpenAIBaseURL}}}
 	m := jobs.NewManager(cfg)
 	if err := m.Start(t.Context()); err != nil {
 		t.Fatal(err)
@@ -454,7 +455,7 @@ func TestReconfigureBetweenJobs(t *testing.T) {
 	}
 	released := make(chan struct{})
 	cfg.Disabled = true
-	cfg.OpenAI.APIKey = "second"
+	cfg.OpenAI.Text.APIKey = "second"
 	m.Reconfigure(cfg, func() { close(released) })
 	select {
 	case <-released:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generate an AI-narrated M4B on a Liseur Sync server. OpenAI charges apply.
+# Generate an AI-narrated M4B on a Liseur Sync server. Provider charges may apply.
 #
 # Usage:
 #   scripts/audiobook [options] Book.epub

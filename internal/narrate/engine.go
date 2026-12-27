@@ -55,7 +55,11 @@ func (e *Engine) jobConfig() jobs.Config {
 	return jobs.Config{
 		Disabled: !n.Enabled, Verbose: n.Verbose, DataDir: filepath.Join(e.dir, "jobs"),
 		Language: &n.Language, ChunkSeconds: n.ChunkSeconds, CPULimit: n.CPULimit, Retention: n.Retention.Duration(),
-		Provider: e.provider, OpenAI: generate.Client{Transport: e.transport, APIKey: n.OpenAIKey, TextModel: n.TextModel, AudioModel: n.AudioModel, Instruction: n.Instruction},
+		Provider: e.provider,
+		OpenAI: generate.Client{
+			Transport: e.transport, Text: n.TextProvider(), Audio: n.AudioProvider(),
+			TextAPI: n.TextAPI, Instruction: n.Instruction,
+		},
 	}
 }
 
@@ -83,10 +87,13 @@ func (e *Engine) Settings() config.NarrateConfig {
 
 func (e *Engine) CanGenerate() bool {
 	n := e.Settings()
-	return n.Enabled && n.OpenAIKey != ""
+	return n.Enabled && n.TextProvider().APIKey != ""
 }
 
-func (e *Engine) CanSpeak() bool { return e.Media && e.CanGenerate() }
+func (e *Engine) CanSpeak() bool {
+	n := e.Settings()
+	return e.Media && n.Enabled && n.AudioProvider().APIKey != "" && n.TextProvider().APIKey != ""
+}
 
 func (e *Engine) CanAlign() bool {
 	e.mu.RLock()

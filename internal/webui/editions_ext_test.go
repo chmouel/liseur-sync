@@ -57,7 +57,7 @@ func TestBookLanguages(t *testing.T) {
 	base := "/ui/books/" + id
 	path := base + "/languages"
 	_, page := f.get(t, base, f.cookie)
-	if !strings.Contains(page, "Add languages") || !strings.Contains(page, "OpenAI") || !strings.Contains(page, "shares its translations and queue") {
+	if !strings.Contains(page, "Add languages") || !strings.Contains(page, "translation provider receives the full book text") || !strings.Contains(page, "shares its translations and queue") {
 		t.Fatal("missing translation controls")
 	}
 	first, rest, ok := strings.Cut(page, `name="language" value="af"`)

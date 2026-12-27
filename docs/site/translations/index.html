@@ -65,13 +65,13 @@
         </li>
         <li>
           <h3>Approve the charges</h3>
-          <p>OpenAI receives the full text and bills the server’s account for each language. Check the <a href="#cost">cost estimate</a> and tick the box if you agree. Choose <b>Start translation</b> for one language or <b>Queue 2 languages</b> for French and Spanish together.</p>
+          <p>The translation provider receives the full text and may bill the server’s account for each language. Check the <a href="#cost">OpenAI cost example</a> and tick the box if you agree. Choose <b>Start translation</b> for one language or <b>Queue 2 languages</b> for French and Spanish together.</p>
         </li>
       </ol>
       <p>LiseurSync adds one language at a time. You can close the page, keep reading and check progress under <b>Languages</b>.</p>
     </div>
     <figure class="browser">
-      <img src="../img/translations/languages.png" loading="lazy" width="816" height="1167" alt="The Add languages form with French, Spanish and Standard selected, ready to queue both translations.">
+      <img src="../img/translations/languages.png" loading="lazy" width="816" height="1164" alt="The Add languages form with French, Spanish and Standard selected, ready to queue both translations.">
     </figure>
   </div>
 </section>
@@ -91,7 +91,7 @@
     <details>
       <summary>Can I make a copy just for myself?</summary>
       <p>Yes. On the book’s page, open <b>Create a recording or translation</b> and choose <b>Translate a private copy</b>. Enter a language code such as <code>fr</code> for French. Tick <b>Keep the original in the full EPUB</b> for both languages, then choose <b>Translate full book</b>.</p>
-      <p>Only you can download this copy. OpenAI still charges for the translation, including any preview you request.</p>
+      <p>Only you can download this copy. Your provider may charge for both the translation and the preview.</p>
     </details>
   </div>
 </section>
@@ -99,10 +99,10 @@
   <div class="wrap">
     <div>
       <h2 id="setup-title">Set up translations</h2>
-      <p>Translations use the OpenAI key and text model on your library server. If you haven’t added a key there for <a href="../narrate/">audiobooks</a>, check your <a href="https://platform.openai.com/settings/organization/billing/overview">API billing</a> and <a href="https://platform.openai.com/api-keys">create an OpenAI API key</a>. OpenAI bills API usage separately from ChatGPT.</p>
-      <p>Sign in as an administrator on your library server. Under <b>Settings → Administration → Narration</b>, make sure <b>Enable narration</b> is checked. It’s on by default.</p>
-      <p>Open <b>Administration → Translation</b>. If there’s no key yet, choose <b>Add OpenAI key</b>, paste the key and choose <b>Save</b>. Check <b>Advanced → Text model</b> to see which model you’re using. The default is <code>gpt-6-luna</code>.</p>
-      <p>If you set <code>OPENAI_API_KEY</code> in the server environment, the key is read-only here.</p>
+      <p>On your library server, sign in as an administrator and open <b>Settings → Administration → Translation</b>. If narration is off, enable it under <b>Administration → Narration</b>.</p>
+      <p>For OpenAI, open <b>Default provider</b>, paste your <a href="https://platform.openai.com/api-keys">API key</a> and choose <b>Save</b>. The default model is <code>gpt-6-luna</code>. OpenAI <a href="https://platform.openai.com/settings/organization/billing/overview">bills API usage</a> separately from ChatGPT.</p>
+      <p>To use another OpenAI-compatible provider, open <b>Advanced → Text provider</b>. Enter its API base URL (such as <code>https://provider.example/v1</code>), key and model name. Choose <b>Responses</b> or <b>Chat Completions</b> and save. The model must support strict JSON schema output.</p>
+      <p>LiseurSync uses the same text model to identify speakers in <a href="../narrate/">audiobooks</a>. You can choose a different provider for the voices.</p>
       <a class="button" href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#narration-server">Deployment guide</a>
     </div>
     <div>
@@ -110,7 +110,6 @@
       <p>For an 80,000-word English novel at <b>Standard</b> quality, budget roughly <b>$0.15 for one language</b> or <b>$0.30 for two</b> with GPT-6 Luna.</p>
       <p>That example assumes 500,000 input tokens ($0.05) and 200,000 output tokens ($0.10) per language. LiseurSync translates in sections, sending nearby passages and a style guide along with the text.</p>
       <p>As of December 27, 2026, <a href="https://developers.openai.com/api/docs/pricing">OpenAI’s standard rates</a> are $0.10 per million uncached input tokens and $0.50 per million output tokens. The language pair and retries affect the total. <b>Literary</b> adds a review pass.</p>
-      <p>Anyone who can open the book can request a translation or preview at your expense.</p>
     </div>
   </div>
 </section>

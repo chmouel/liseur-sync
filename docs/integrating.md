@@ -988,7 +988,7 @@ edition even while the next translation runs.
 When `available` is true, any reader with access to the book and a
 token with library-read and library-manage can submit one language with
 `POST /v1/books/{id}/translations` using `source`, `language` and `quality`.
-Confirm the OpenAI charge before submitting. A duplicate language returns
+Confirm any translation charges before submitting. A duplicate language returns
 `409`. Cancelling the current job affects everyone. Use
 `DELETE /v1/books/{id}/translations/jobs/{job}`.
 

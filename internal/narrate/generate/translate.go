@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/narrate/epub"
 	"golang.org/x/text/language"
 )
@@ -107,7 +108,12 @@ type translator struct {
 // Only reuse a paid step when its complete context still matches. This also
 // keeps a successful draft if the editorial request fails or is interrupted.
 func (t *translator) request(ctx context.Context, stage, prompt, schema string, input map[string]any, valid func(json.RawMessage) bool) error {
-	data, err := json.Marshal([]any{t.client.TextModel, prompt, schema, input})
+	// Keep existing paid OpenAI checkpoints valid across upgrades.
+	parts := []any{t.client.Text.Model, prompt, schema, input}
+	if t.client.Text.BaseURL != config.OpenAIBaseURL || t.client.TextAPI == "chat/completions" {
+		parts = append(parts, t.client.Text.BaseURL, t.client.TextAPI)
+	}
+	data, err := json.Marshal(parts)
 	if err != nil {
 		return err
 	}
@@ -230,8 +236,8 @@ func excerpt(s string, n int) string {
 }
 
 func (c Client) Translate(ctx context.Context, dir, output string, opts TranslationOptions, usage Usage, report func(string, TranslationProgress) error) error {
-	if c.APIKey == "" {
-		return errors.New("OPENAI_API_KEY is not configured")
+	if c.Text.APIKey == "" {
+		return errors.New("text provider is not configured")
 	}
 	if err := opts.Validate(); err != nil {
 		return err

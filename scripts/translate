@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Translate an EPUB with the server's OpenAI account. Charges apply.
+# Translate an EPUB with the server's text provider. Charges may apply.
 #
 # Usage:
 #   scripts/translate -l TAG [options] Book.epub

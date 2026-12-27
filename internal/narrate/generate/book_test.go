@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/chmouel/liseur-sync/internal/config"
 )
 
 func testEPUB(t *testing.T, metadata, chapter string) string {
@@ -133,7 +135,7 @@ func TestWriteFailurePersistsSpeechUsage(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}
 	})
 	var updates []Progress
-	err := (Client{APIKey: "test", AudioModel: "audio", TextModel: "text", Transport: api}).Run(
+	err := (Client{Audio: config.NarrateProvider{APIKey: "test", Model: "audio", BaseURL: config.OpenAIBaseURL}, Transport: api}).Run(
 		context.Background(), dir, Options{Language: "en", SingleVoice: true}, "", Usage{},
 		func(_ string, _ string, progress Progress) error { updates = append(updates, progress); return nil })
 	if err == nil || !strings.Contains(err.Error(), "no space left on device") {

@@ -51,7 +51,7 @@ func (s *Server) narrateView(view string) narrateAdminView {
 		if view == settingsAdminNarrate && !e.CanAlign() {
 			v.Status += " · Alignment requires ONNX Runtime, FFmpeg and ffprobe"
 		}
-		if view == settingsAdminAudiobooks && len(v.Config.Workers) == 0 && e.CanGenerate() && !e.CanSpeak() {
+		if view == settingsAdminAudiobooks && len(v.Config.Workers) == 0 && v.Config.AudioProvider().APIKey != "" && !e.Media {
 			v.Status += " · Speech requires FFmpeg and ffprobe"
 		}
 	}
@@ -144,15 +144,20 @@ func (s *Server) saveNarrate(r *http.Request, view string) (string, error) {
 		if r.PostFormValue("text_model") != r.PostFormValue("original_text_model") {
 			setText("text_model", &c.TextModel)
 		}
-		if !locked("openai_key") {
-			if r.PostFormValue("clear_openai_key") == "on" {
-				c.OpenAIKey = ""
-			} else if secret := strings.TrimSpace(r.PostFormValue("openai_key")); secret != "" {
-				c.OpenAIKey = secret
-			}
+		if r.PostFormValue("text_api") != r.PostFormValue("original_text_api") {
+			setText("text_api", &c.TextAPI)
+		}
+		if err := saveProvider(r, "openai_base_url", "openai_key", &c.OpenAIBaseURL, &c.OpenAIKey); err != nil {
+			return "", err
+		}
+		if err := saveProvider(r, "text_base_url", "text_api_key", &c.TextBaseURL, &c.TextAPIKey); err != nil {
+			return "", err
 		}
 	}
 	if view == settingsAdminAudiobooks {
+		if err := saveProvider(r, "audio_base_url", "audio_api_key", &c.AudioBaseURL, &c.AudioAPIKey); err != nil {
+			return "", err
+		}
 		setCheck("accept_incoming", &c.AcceptIncoming)
 		setText("audio_model", &c.AudioModel)
 		setText("instruction", &c.Instruction)
@@ -184,6 +189,36 @@ func (s *Server) saveNarrate(r *http.Request, view string) (string, error) {
 		e.Configure(effective)
 	}
 	return narrateTitle(view) + " settings saved.", nil
+}
+
+func saveProvider(r *http.Request, urlField, keyField string, base, key *string) error {
+	if config.NarrateLocked(keyField) {
+		return nil
+	}
+	url := strings.TrimSpace(r.PostFormValue(urlField))
+	secret := strings.TrimSpace(r.PostFormValue(keyField))
+	clearKey := r.PostFormValue("clear_"+keyField) == "on"
+	original := r.PostFormValue("original_" + urlField)
+	if !clearKey && secret == "" && url == original {
+		return nil
+	}
+	if r.PostForm.Has("original_"+urlField) && original != *base {
+		return errors.New("provider changed in another tab. Reload the page before changing its key")
+	}
+	if clearKey {
+		*base, *key = "", ""
+		return nil
+	}
+	if r.PostForm.Has(urlField) && strings.TrimRight(url, "/") != strings.TrimRight(*base, "/") {
+		if secret == "" {
+			return errors.New("enter a new API key when changing the provider URL")
+		}
+		*base = url
+	}
+	if secret != "" {
+		*key = secret
+	}
+	return nil
 }
 
 func workerSettings(r *http.Request, old []config.NarrateWorker) ([]config.NarrateWorker, error) {

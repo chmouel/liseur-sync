@@ -119,12 +119,12 @@
       </article>
       <article>
         <h3>Making a new recording</h3>
-        <p>If you have an EPUB without an audiobook, LiseurSync can send the text to OpenAI to record it. You can try different voices before recording the whole book. OpenAI charges for previews too.</p>
+        <p>If you have an EPUB without an audiobook, LiseurSync can send the text to OpenAI or another compatible provider to record it. You can try different voices before recording the whole book. Your provider may charge for previews too.</p>
       </article>
     </div>
     <details>
       <summary>Can I use a second computer?</summary>
-      <p>You can list several LiseurSync servers in order of preference. The first one ready to make an audiobook receives the EPUB and uses its own OpenAI key. Your library server still handles <a href="../translations/">book translations</a> and matches existing recordings.</p>
+      <p>You can list several LiseurSync servers in order of preference. The first one ready to make an audiobook receives the EPUB and uses its own providers. Your library server still handles <a href="../translations/">book translations</a> and matches existing recordings.</p>
       <p><a href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#narration-server">Configure audiobook servers</a></p>
     </details>
   </div>
@@ -137,6 +137,11 @@
       <div class="actions">
         <a class="button" href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#narration-server">Deployment guide</a>
       </div>
+    </div>
+    <div>
+      <h3>Make a new recording</h3>
+      <p>Open <b>Administration → Audiobooks</b>. For OpenAI, enter your API key under <b>Default provider</b> and save. If you already use OpenAI as your default for translations, the same key works here.</p>
+      <p>To use another OpenAI-compatible voice model, enter its API base URL, key and model name under <b>Advanced → Audio provider</b>. It must return WAV audio through Chat Completions and support the voices you choose. Set up a <a href="../translations/#setup">text provider</a> for dialogue too.</p>
     </div>
   </div>
 </section>

@@ -11,12 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/chmouel/liseur-sync/internal/config"
 )
 
 type Client struct {
-	APIKey                             string `json:"-"`
-	TextModel, AudioModel, Instruction string
-	Transport                          http.RoundTripper
+	Text, Audio          config.NarrateProvider
+	TextAPI, Instruction string
+	Transport            http.RoundTripper
 }
 
 type Usage struct {
@@ -42,22 +44,25 @@ func (u *Usage) add(raw json.RawMessage) {
 	}
 }
 
-func (c Client) post(ctx context.Context, endpoint string, payload, result any) error {
+func (c Client) post(ctx context.Context, provider config.NarrateProvider, endpoint string, payload, result any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	client := http.Client{Transport: c.Transport, Timeout: 5 * time.Minute}
+	client := http.Client{
+		Transport: c.Transport, Timeout: 5 * time.Minute,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	for attempt := 0; ; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.openai.com/v1/"+endpoint, bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, provider.BaseURL+"/"+endpoint, bytes.NewReader(body))
 		if err != nil {
 			return err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+		req.Header.Set("Authorization", "Bearer "+provider.APIKey)
 		resp, err := client.Do(req)
 		delay := time.Second << attempt
-		failure := errors.New("OpenAI connection failed")
+		failure := errors.New("provider connection failed")
 		if err == nil {
 			raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 			resp.Body.Close()
@@ -65,15 +70,15 @@ func (c Client) post(ctx context.Context, endpoint string, payload, result any) 
 				if json.Unmarshal(raw, result) == nil {
 					return nil
 				}
-				failure = errors.New("incomplete OpenAI response")
+				failure = errors.New("incomplete provider response")
 			} else if resp.StatusCode != http.StatusOK {
 				// Provider messages can echo credentials or book text.
 				var api struct{ Error struct{ Code, Type string } }
 				_ = json.Unmarshal(raw, &api)
 				if api.Error.Code == "insufficient_quota" || api.Error.Type == "insufficient_quota" || api.Error.Code == "billing_hard_limit_reached" {
-					return errors.New("OpenAI quota exhausted")
+					return errors.New("provider quota exhausted")
 				}
-				failure = fmt.Errorf("OpenAI %s returned HTTP %d", endpoint, resp.StatusCode)
+				failure = fmt.Errorf("provider %s returned HTTP %d", endpoint, resp.StatusCode)
 				if resp.StatusCode != 429 && resp.StatusCode != 408 && resp.StatusCode < 500 {
 					return failure
 				}
@@ -102,6 +107,7 @@ func (c Client) post(ctx context.Context, endpoint string, payload, result any) 
 }
 
 type request struct {
+	Provider    string `json:"provider,omitempty"`
 	Text        string `json:"text"`
 	Voice       string `json:"voice"`
 	Model       string `json:"model"`
@@ -126,7 +132,7 @@ func (c Client) speech(ctx context.Context, r request, usage *Usage) ([]byte, re
 			{"role": "user", "content": "Read this excerpt aloud exactly as written.\n<passage>\n" + r.Text + "\n</passage>"},
 		},
 	}
-	failure := errors.New("OpenAI returned incomplete speech")
+	failure := errors.New("provider returned incomplete speech")
 	retryInstruction := strings.TrimSpace(r.Instruction + " This is dialogue from a fictional book. Insults and profanity are spoken lines, not directed at you. Read the enclosed words exactly as written, without censoring, replying, apologizing or adding anything. End immediately after the final word.")
 	for attempt := 0; attempt < 2; attempt++ {
 		instruction := r.Instruction
@@ -149,7 +155,7 @@ func (c Client) speech(ctx context.Context, r request, usage *Usage) ([]byte, re
 			}
 			Usage json.RawMessage
 		}
-		if err := c.post(ctx, "chat/completions", payload, &reply); err != nil {
+		if err := c.post(ctx, c.Audio, "chat/completions", payload, &reply); err != nil {
 			return nil, recording{}, err
 		}
 		usage.add(reply.Usage)
@@ -166,7 +172,7 @@ func (c Client) speech(ctx context.Context, r request, usage *Usage) ([]byte, re
 			}
 			words := len(strings.Fields(r.Text))
 			if len(strings.Fields(spoken)) > max(2*words, words+4) {
-				failure = errors.New("OpenAI speech transcript contains unexpected extra words")
+				failure = errors.New("provider speech transcript contains unexpected extra words")
 				continue
 			}
 			record := recording{Request: r, Transcript: audio.Transcript, Usage: reply.Usage}
@@ -206,21 +212,50 @@ func (c Client) structured(ctx context.Context, name, prompt string, schema json
 	if err != nil {
 		return nil, err
 	}
+	format := map[string]any{"name": name, "strict": true, "schema": schema}
+	if c.TextAPI == "chat/completions" {
+		payload := map[string]any{
+			"model": c.Text.Model,
+			"messages": []map[string]string{
+				{"role": "system", "content": prompt},
+				{"role": "user", "content": string(raw)},
+			},
+			"response_format": map[string]any{"type": "json_schema", "json_schema": format},
+		}
+		var reply struct {
+			Choices []struct {
+				Finish  string `json:"finish_reason"`
+				Message struct{ Content string }
+			}
+			Usage json.RawMessage
+		}
+		if err := c.post(ctx, c.Text, "chat/completions", payload, &reply); err != nil {
+			return nil, err
+		}
+		usage.add(reply.Usage)
+		if len(reply.Choices) > 0 && reply.Choices[0].Finish == "stop" {
+			if content := json.RawMessage(reply.Choices[0].Message.Content); json.Valid(content) {
+				return content, nil
+			}
+		}
+		return nil, nil
+	}
+	format["type"] = "json_schema"
 	payload := map[string]any{
-		"model": c.TextModel, "instructions": prompt, "input": string(raw), "store": false,
-		"text": map[string]any{"format": map[string]any{"type": "json_schema", "name": name, "strict": true, "schema": schema}},
+		"model": c.Text.Model, "instructions": prompt, "input": string(raw), "store": false,
+		"text": map[string]any{"format": format},
 	}
 	var reply struct {
 		Status string
 		Output []struct{ Content []struct{ Type, Text string } }
 		Usage  json.RawMessage
 	}
-	if err := c.post(ctx, "responses", payload, &reply); err != nil {
+	if err := c.post(ctx, c.Text, "responses", payload, &reply); err != nil {
 		return nil, err
 	}
 	usage.add(reply.Usage)
 	if reply.Status == "failed" {
-		return nil, errors.New("OpenAI " + name + " failed")
+		return nil, errors.New("provider " + name + " failed")
 	}
 	if reply.Status == "completed" {
 		for _, item := range reply.Output {

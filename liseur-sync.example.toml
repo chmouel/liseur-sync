@@ -190,8 +190,16 @@ retention = "24h"
 # threads = 2
 # language = "fr"
 # audio_roots = ["/audiobooks"]
+# Default provider for text and audio. For OpenAI, just set the key.
+# openai_base_url = "https://api.openai.com/v1"  # or OPENAI_BASE_URL
 # openai_key = ""  # or OPENAI_API_KEY
+# To override either provider, set its base URL and key together.
+# text_base_url = "https://text.example/v1"
+# text_api_key = ""
+# text_api = "responses"  # or "chat/completions" with strict JSON schema
 # text_model = "gpt-6-luna"
+# audio_base_url = "https://audio.example/v1"
+# audio_api_key = ""
 # audio_model = "gpt-audio-1.5"
 # instruction = ""
 

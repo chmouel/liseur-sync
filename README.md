@@ -89,8 +89,9 @@ your place carries over in both directions. You can also
 
 ## Translations and new recordings
 
-LiseurSync can use OpenAI to [translate a book](https://chmouel.github.io/liseur-sync/translations/)
-or [make an audiobook](docs/deployment.md#narration-server).
+LiseurSync can [translate a book](https://chmouel.github.io/liseur-sync/translations/)
+or [make an audiobook](docs/deployment.md#narration-server) with OpenAI
+or a compatible provider. You can use different providers for text and speech.
 Keep a translation for yourself or share an EPUB that lets readers
 switch between languages.
 
@@ -100,8 +101,8 @@ recording or add it to the book in your library. If you run LiseurSync
 on two computers, you can have the second one make the audiobook.
 
 If you turn these features on, anyone who can open a book can request
-a translation or recording. OpenAI receives the text and charges your
-account, even for previews.
+a translation or recording. Your providers receive the text and may
+charge you even for previews.
 
 ## Ask about your books
 

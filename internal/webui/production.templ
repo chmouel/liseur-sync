@@ -6,13 +6,13 @@ templ productionCard(prefix, csrf string, b BookView) {
 		<summary><h2>Create a recording or translation</h2></summary>
 		@productionList(prefix, csrf, b.ID, b.Productions, b.CanAddAudio)
 		if b.Speech || b.Translate {
-			<p>OpenAI charges for previews and full books. Your results stay private until you attach a recording to the library.</p>
+			<p>The configured providers receive the text and may charge for previews and full books. Your results stay private until you attach a recording to the library.</p>
 		}
 		if b.Speech {
 			<details>
 				<summary>Record an audiobook</summary>
 				if b.RemoteSpeech {
-					<p>The configured Sync worker receives the EPUB and sends the text to OpenAI.</p>
+					<p>The configured Sync worker receives the EPUB and sends the text to its providers.</p>
 				}
 				<form class="edition-form" method="post" action={ path }>
 					@productionFields(csrf, b.SHA256, "generate")

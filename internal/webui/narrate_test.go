@@ -585,3 +585,38 @@ func fileUnchanged(t *testing.T, path, before string) {
 		t.Fatalf("the file changed:\n%s", after)
 	}
 }
+
+func TestNarrateProviderChanges(t *testing.T) {
+	ts, cookie, path, csrf := narrateAdminWithFile(t, narrateAdminFile)
+	save := func(fields map[string]string, want string) {
+		t.Helper()
+		code, body := postForm(t, ts, cookie, "/ui/admin/narrate", narrateForm(csrf, fields))
+		if code != http.StatusOK || !strings.Contains(body, want) || strings.Contains(body, "secret-") {
+			t.Fatalf("expected %q and masked keys on %s page", want, fields["view"])
+		}
+	}
+	save(map[string]string{
+		"view": "translation", "text_base_url": "https://text.example/v1", "text_api_key": "secret-text",
+		"text_api": "chat/completions", "audio_base_url": "https://ignored", "audio_api_key": "secret-ignored",
+	}, "settings saved")
+	save(map[string]string{
+		"view": "audiobooks", "audio_base_url": "https://audio.example/v1", "audio_api_key": "secret-audio",
+		"original_text_base_url": "", "text_base_url": "", "original_text_api": "responses", "text_api": "responses",
+	}, "settings saved")
+	save(map[string]string{
+		"view": "translation", "original_text_base_url": "https://text.example/v1", "text_base_url": "https://other.example/v1",
+	}, "new API key")
+	save(map[string]string{
+		"view": "audiobooks", "original_text_base_url": "", "text_base_url": "", "text_api_key": "secret-stale",
+	}, "provider changed")
+	n, err := config.ReadNarrate(path)
+	if err != nil || n.TextAPI != "chat/completions" || n.TextBaseURL != "https://text.example/v1" || n.TextAPIKey != "secret-text" ||
+		n.AudioBaseURL != "https://audio.example/v1" || n.AudioAPIKey != "secret-audio" {
+		t.Fatal("provider changes lost or misdirected a key", err)
+	}
+	save(map[string]string{"view": "translation", "clear_text_api_key": "on", "openai_key": "secret-default"}, "settings saved")
+	n, err = config.ReadNarrate(path)
+	if err != nil || n.TextProvider().BaseURL != config.OpenAIBaseURL || n.TextProvider().APIKey != "secret-default" || n.AudioProvider().APIKey != "secret-audio" {
+		t.Fatal("clearing the text provider did not restore just its default", err)
+	}
+}

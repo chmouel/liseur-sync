@@ -143,7 +143,11 @@ templ adminNarrate(prefix, csrf string, v narrateAdminView, flash Flash) {
 				if v.View == settingsAdminNarrate {
 					@alignmentSettings(v.Config, flash.Error != "")
 				} else {
-					@sharedOpenAI(v.Config)
+					<details open?={ flash.Error!="" }>
+						<summary class="btn">Default provider</summary>
+						<p>For OpenAI, enter just your key. For another compatible provider, enter its API base URL and key. These settings apply to both text and audio unless you choose another provider under Advanced.</p>
+						@providerFields("openai_base_url", "openai_key", v.Config.OpenAIBaseURL, v.Config.OpenAIKey!="")
+					</details>
 					if v.View == settingsAdminAudiobooks {
 						@audiobookSettings(v.Config, flash.Error != "")
 					} else {
@@ -153,7 +157,7 @@ templ adminNarrate(prefix, csrf string, v narrateAdminView, flash Flash) {
 						</details>
 					}
 				}
-				<p class="muted" id="narrate-locked">The server sets the read-only fields through environment variables.</p>
+				<p class="muted" id="narrate-locked">The server manages the read-only fields.</p>
 				<div class="form-actions">
 					<button type="submit" class="primary">Save</button>
 					if v.View == settingsAdminAudiobooks {
@@ -165,29 +169,33 @@ templ adminNarrate(prefix, csrf string, v narrateAdminView, flash Flash) {
 	</section>
 }
 
-templ sharedOpenAI(c config.NarrateConfig) {
-	if config.NarrateLocked("openai_key") {
-		<p class="muted">OpenAI key set by the server.</p>
-	} else {
-		<details>
-			<summary class="btn">
-				if c.OpenAIKey!="" {
-					Change key
-				} else {
-					Add OpenAI key
-				}
-			</summary>
-			<label title="Leave blank to keep the current key.">OpenAI API key<input type="password" name="openai_key" autocomplete="new-password"/></label>
-			if c.OpenAIKey!="" {
-				<label title="Delete the saved OpenAI key when you save." class="check"><input type="checkbox" name="clear_openai_key"/>Remove key</label>
-			}
-		</details>
+templ providerFields(urlField, keyField, base string, hasKey bool) {
+	{{ locked := config.NarrateLocked(keyField) }}
+	<input type="hidden" name={ "original_"+urlField } value={ base }/>
+	<label title="Include the API version, such as /v1. Changing the URL requires a new key.">API base URL<input type="url" name={ urlField } value={ base } if keyField=="openai_key" {
+			placeholder={ config.OpenAIBaseURL }
+		} disabled?={ locked }/></label>
+	<label title="Leave blank to keep the key for this URL.">API key<input type="password" name={ keyField } autocomplete="new-password" disabled?={ locked }/></label>
+	if hasKey && !locked {
+		<label class="check"><input type="checkbox" name={ "clear_"+keyField }/>Remove saved URL and key</label>
 	}
 }
 
 templ sharedTextModel(c config.NarrateConfig) {
-	<input type="hidden" name="original_text_model" value={ c.TextModel }/>
-	<label title="The OpenAI model this server uses to process text.">Text model<input type="text" name="text_model" value={ c.TextModel } disabled?={ config.NarrateLocked("text_model") }/></label>
+	<fieldset>
+		<legend>Text provider</legend>
+		<p>Translations and dialogue analysis use the same settings. Leave the URL and key blank to use the default provider.</p>
+		@providerFields("text_base_url", "text_api_key", c.TextBaseURL, c.TextAPIKey!="")
+		<input type="hidden" name="original_text_api" value={ c.TextAPI }/>
+		<label title="The model must support strict JSON schema output.">Text API
+			<select name="text_api" disabled?={ config.NarrateLocked("text_api") }>
+				<option value="responses" selected?={ c.TextAPI=="responses" }>Responses</option>
+				<option value="chat/completions" selected?={ c.TextAPI=="chat/completions" }>Chat Completions</option>
+			</select>
+		</label>
+		<input type="hidden" name="original_text_model" value={ c.TextModel }/>
+		<label>Text model<input type="text" name="text_model" value={ c.TextModel } disabled?={ config.NarrateLocked("text_model") }/></label>
+	</fieldset>
 }
 
 templ audiobookSettings(c config.NarrateConfig, problem bool) {
@@ -199,7 +207,7 @@ templ audiobookSettings(c config.NarrateConfig, problem bool) {
 				Audiobook workers ({ strconv.Itoa(len(c.Workers)) })
 			}
 		</summary>
-		<p>Sync uses the first available worker, lowest priority number first. Each worker uses its own OpenAI key and models. Leave the list empty to record here.</p>
+		<p>Sync uses the first available worker, lowest priority number first. Each worker uses its own providers and models. Leave the list empty to record here.</p>
 		{{ locked := config.NarrateLocked("workers") }}
 		for i, worker := range c.Workers {
 			@workerRow(i, worker.URL, locked)
@@ -213,7 +221,12 @@ templ audiobookSettings(c config.NarrateConfig, problem bool) {
 		<summary>Advanced</summary>
 		<label title="Turn this on to let scripts or other Sync servers submit jobs here with a token. Leave it off if you only send jobs to other servers." class="check"><input type="checkbox" name="accept_incoming" checked?={ c.AcceptIncoming } disabled?={ config.NarrateLocked("accept_incoming") }/>Accept authenticated jobs from scripts and Sync servers</label>
 		@sharedTextModel(c)
-		<label title="The OpenAI speech model that reads the book aloud on this server. Remote workers choose their own model.">Audio model<input type="text" name="audio_model" value={ c.AudioModel } disabled?={ config.NarrateLocked("audio_model") }/></label>
+		<fieldset>
+			<legend>Audio provider</legend>
+			<p>Choose a model that returns WAV audio through Chat Completions. Leave the URL and key blank to use the default provider.</p>
+			@providerFields("audio_base_url", "audio_api_key", c.AudioBaseURL, c.AudioAPIKey!="")
+			<label title="Remote workers choose their own model.">Audio model<input type="text" name="audio_model" value={ c.AudioModel } disabled?={ config.NarrateLocked("audio_model") }/></label>
+		</fieldset>
 		<label title="Describe how the voice should sound, for example, “Read slowly and pause between scenes.” Leave blank for the usual delivery.">Voice instructions<input type="text" name="instruction" value={ c.Instruction } disabled?={ config.NarrateLocked("instruction") }/></label>
 	</details>
 }
@@ -240,7 +253,7 @@ templ workerRow(index int, base string, locked bool) {
 		if base == "" {
 			<legend title="Save the worker URL and token to add this server. A new empty row appears after saving.">Add a worker (optional)</legend>
 		} else {
-			<legend title="This server can record audiobooks and previews. It uses its own OpenAI account.">Worker { strconv.Itoa(index+1) }</legend>
+			<legend title="This server can record audiobooks and previews. It uses its own provider accounts.">Worker { strconv.Itoa(index+1) }</legend>
 		}
 		<label title="Sync tries lower numbers first for each new recording. Existing jobs stay on the worker that accepted them.">Priority<input type="number" min="1" name="worker_priority" value={ strconv.Itoa((index + 1) * 10) }/></label>
 		<label title="The base address of another Sync server, including any path prefix. Clear it to remove this worker after its jobs finish.">Worker Sync URL<input type="url" name="worker_url" value={ base } placeholder="https://worker.example.org"/></label>
