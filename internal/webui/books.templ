@@ -257,7 +257,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 				}
 			</div>
 			if b.Edition!=nil {
-				@editionLink(*b.Edition, false)
+				@editionLink(prefix, csrf, *b.Edition, false)
 			}
 			if b.hasAudiobookSection() {
 				<div class="book-audio-links">

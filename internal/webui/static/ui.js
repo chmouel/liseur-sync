@@ -76,6 +76,13 @@
     });
   }
 
+  document.addEventListener('change', function (e) {
+    if (e.target.matches('.reading-language select')) e.target.form.requestSubmit();
+  });
+  window.addEventListener('pageshow', function (e) {
+    if (e.persisted && document.querySelector('.reading-language')) location.reload();
+  });
+
   // The picker remains an inline form without dialog support. Keep the
   // same controls for both presentations so only one consent can be sent.
   document.addEventListener('click', function (e) {

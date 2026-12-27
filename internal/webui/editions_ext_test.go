@@ -3,20 +3,25 @@
 package webui_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
-	"github.com/chmouel/liseur-sync/internal/narrate/narratetest"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/chmouel/liseur-sync/internal/api"
-
 	"github.com/chmouel/liseur-sync/internal/narrate"
+	export "github.com/chmouel/liseur-sync/internal/narrate/epub"
+	"github.com/chmouel/liseur-sync/internal/narrate/narratetest"
 )
 
 func TestBookLanguages(t *testing.T) {
@@ -171,5 +176,100 @@ func TestEditionConversionNotice(t *testing.T) {
 		if got := strings.Contains(page, "convert a copy to EPUB 3"); got != tc.want {
 			t.Errorf("conversion notice for %+v: got %t", tc, got)
 		}
+	}
+}
+
+func bilingualBook(t *testing.T, f *booksFixture) string {
+	t.Helper()
+	raw := translationEPUB(t)
+	id := f.addBook(t, "bilingual", raw)
+	a, err := export.OpenArchive(filepath.Join(f.root, "bilingual.epub"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.Close() }()
+	book, err := a.PrepareTranslation("fr", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data bytes.Buffer
+	if err := book.Write(a, &data, []string{"Bonjour.", "Au revoir."}); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(f.cache.Root(), "translations")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	source := fmt.Sprintf("%x", sha256.Sum256(raw))
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(id+"\x00"+source)))
+	info := fmt.Sprintf(`{"book":%q,"source":%q,"revision":"test","languages":["en","fr"],"state":"done"}`, id, source)
+	if err := os.WriteFile(filepath.Join(dir, key+".json"), []byte(info), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, key+"-test.epub"), data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestBookReadingLanguage(t *testing.T) {
+	f := newBooksFixture(t)
+	id := bilingualBook(t, f)
+	f.api.StartTranslations(t.Context(), filepath.Join(f.cache.Root(), "translations"))
+	base := "/ui/books/" + id
+	path := base + "/languages"
+	_, page := f.get(t, base, f.cookie)
+	if !strings.Contains(page, `class="reading-language"`) || !strings.Contains(page, `value="en" selected`) {
+		t.Fatal("missing reading language picker or original selection")
+	}
+	form := url.Values{"operation": {"read"}, "language": {"fr"}}
+	if got := f.postForm(t, path, f.cookie, form).StatusCode; got != http.StatusForbidden {
+		t.Fatalf("change without CSRF token returned %d", got)
+	}
+	form.Set("csrf", csrfFrom(t, page))
+	resp := f.postForm(t, path, f.cookie, form)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "../"+id {
+		t.Fatalf("expected redirect back to book, got %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	_, alice := f.get(t, base, f.cookie)
+	_, bob := f.get(t, base, f.readerCookie(t))
+	if !strings.Contains(alice, `value="fr" selected`) || !strings.Contains(bob, `value="en" selected`) {
+		t.Fatal("reading language should be personal")
+	}
+	f.ui.Downloads = editionFixture{f.api, narrate.Edition{
+		Revision: "test", Languages: []string{"en", "fr"}, Job: "active", Version: "v2", Target: "it",
+	}}
+	_, progress := f.get(t, path+"?version=v2", f.cookie)
+	if !strings.Contains(progress, `id="edition-status-link"`) || !strings.Contains(progress, "hx-swap-oob") || strings.Contains(progress, "<form") {
+		t.Fatal("polling should update the status without replacing the picker")
+	}
+}
+
+func TestReaderSwitchesLanguageInARealBrowser(t *testing.T) {
+	chrome := findChrome()
+	if chrome == "" {
+		t.Skip("no chromium; set LISEUR_CHROME to run the browser check")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node to drive the browser with")
+	}
+	parallelBrowser(t)
+	f := newBooksFixture(t)
+	id := bilingualBook(t, f)
+	ts, readerHost := splitOriginServer(t, f)
+	cookie := f.loginTo(t, ts, "alice")
+	cmd := exec.Command(node, filepath.Join("testdata", "readerbrowser.mjs"))
+	cmd.Env = append(os.Environ(),
+		"SMOKE_CHROME="+chrome,
+		"SMOKE_URL="+ts.URL+"/ui/books/"+id+"/read",
+		"SMOKE_COOKIE="+cookie.Name+"="+cookie.Value,
+		"SMOKE_HOST="+strings.TrimPrefix(ts.URL, "http://"),
+		"SMOKE_MAP="+readerHost,
+		"SMOKE_DETACHED=1",
+		"SMOKE_LANGUAGE=1",
+	)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("switching reading languages: %v\n%s", err, out)
 	}
 }

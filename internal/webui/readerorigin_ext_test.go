@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -66,6 +67,7 @@ func wholeServer(t *testing.T, f *booksFixture, ts *httptest.Server, readerOrigi
 		OPDSLimiter:  auth.NewRateLimiter(100, time.Minute),
 		Files:        content.NewFiles(f.st), Covers: f.cache,
 	}
+	apiSrv.StartTranslations(t.Context(), filepath.Join(f.cache.Root(), "translations"))
 	apiSrv.WebUI = &webui.Server{
 		St: f.st, Auth: auth.NewService(f.st), Cfg: cfg,
 		LoginLimiter: auth.NewRateLimiter(100, time.Minute),

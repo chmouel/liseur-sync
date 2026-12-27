@@ -144,6 +144,10 @@ templ readerPage(v ReaderView, csrf string) {
 					<details class="reader-settings" id="reader-settings">
 						<summary class="reader-icon-btn" title="Reader settings" aria-label="Reader settings">Aa</summary>
 						<form id="reader-settings-form" autocomplete="off">
+							<label class="row" id="reader-language-row" title="Switch languages and remember this choice for the book on your account." hidden>
+								Read in
+								<select id="reader-language"></select>
+							</label>
 							<fieldset>
 								<legend title="Choose how the page and text look in this browser.">Theme</legend>
 								<label title="Keep the book’s own text and background colors." class="chip"><input type="radio" name="theme" value="original"/> Publisher</label>

@@ -3205,6 +3205,8 @@ setInterval(() => {
 function restoreView() {
   return {
     editionSHA: editionSHA(),
+    languages: readingLanguages,
+    language: readingLanguage,
     sections: (view.book && view.book.sections) || [],
     resolveKey: (key) => view.resources?.resolveKey(key) ?? null,
     cfiResolves: (cfi) => {
@@ -3523,7 +3525,8 @@ function readSettingsForm() {
 
 if (settingsForm) {
   syncSettingsForm();
-  settingsForm.addEventListener("input", () => {
+  settingsForm.addEventListener("input", (event) => {
+    if (event.target.id === "reader-language") return;
     readSettingsForm();
     saveSettings();
     applySettings();
@@ -4861,6 +4864,52 @@ window.addEventListener("beforeunload", () => {
 
 // ------------------------------------------------------------ open
 
+let readingLanguages = [];
+let readingLanguage = "";
+
+async function loadReadingLanguage() {
+  const select = document.getElementById("reader-language");
+  if (!select) return;
+  const book = "v1/books/" + encodeURIComponent(cfg.bookID);
+  const response = await api(book + "/translations");
+  if (!response.ok) return;
+  const edition = await response.json();
+  if (!auth.responseCurrent(response) || !edition.revision || !(edition.languages?.length > 1)) return;
+  readingLanguages = edition.languages;
+  const chosen = readingLanguages.includes(edition.reading_language)
+    ? edition.reading_language : readingLanguages[0];
+  readingLanguage = chosen === readingLanguages[0] ? "" : chosen;
+  const names = new Intl.DisplayNames(["en"], { type: "language" });
+  for (const [i, code] of readingLanguages.entries()) {
+    select.add(new Option((names.of(code) || code) + (i ? "" : " (original)"), code));
+  }
+  select.value = chosen;
+  select.addEventListener("change", async () => {
+    select.disabled = true;
+    try {
+      await settlePosition();
+      const saved = await api(book + "/reading-language", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ language: select.value }),
+      });
+      if (!saved.ok || !auth.responseCurrent(saved)) throw Error();
+      // Repeat the fragment handoff on this origin. A cross-site return
+      // to the library would lose the Strict session cookie.
+      if (cfg.detached) {
+        history.replaceState(null, "", "#t=" + encodeURIComponent(auth.identity().secret));
+      }
+      location.reload();
+    } catch (error) {
+      select.value = chosen;
+      if (syncExpired || error?.terminal) return;
+      select.disabled = false;
+      say("Could not switch reading language. Please try again.", true);
+    }
+  });
+  document.getElementById("reader-language-row").hidden = false;
+}
+
 (async function start() {
   try {
     say("Opening the publication…");
@@ -4942,7 +4991,9 @@ window.addEventListener("beforeunload", () => {
         bookID: cfg.bookID,
       });
     }
+    if (!cfg.offline) await loadReadingLanguage().catch(() => {});
     await view.open({
+      language: readingLanguage,
       request: cfg.offline ? local.request : api,
       current: cfg.offline ? () => true : resp => auth.responseCurrent(resp),
       bookID: cfg.bookID,

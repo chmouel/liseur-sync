@@ -41,9 +41,10 @@ export class ReaderEngine extends HTMLElement {
     this.append(this.renderer);
   }
 
-  async open({ request, current, bookID }) {
+  async open({ request, current, bookID, language = "" }) {
     this.request = request;
-    const response = await request("v1/books/" + encodeURIComponent(bookID) + "/publication/manifest.json");
+    const path = "v1/books/" + encodeURIComponent(bookID) + "/publication/manifest.json";
+    const response = await request(path + (language ? "?language=" + encodeURIComponent(language) : ""));
     if (!response.ok) throw Error("This publication could not be opened.");
     const raw = await response.json();
     if (!current(response)) throw Error("The reader credential changed. Open the book again.");

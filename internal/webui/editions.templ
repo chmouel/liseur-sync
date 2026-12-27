@@ -1,6 +1,6 @@
 package webui
 
-templ editionLink(v editionView, oob bool) {
+templ editionLink(prefix, csrf string, v editionView, oob bool) {
 	<div
 		class="edition-link"
 		id="edition-link"
@@ -8,23 +8,48 @@ templ editionLink(v editionView, oob bool) {
 			hx-swap-oob="true"
 		}
 	>
-		if v.Revision!="" || v.active() || v.paused() {
-			<a href="#languages">
-				<strong>Languages</strong>
-				if v.Revision!="" {
-					{ " · "+v.summary() }
-				}
-				if v.active() {
-					{ " · "+v.status() }
-					if v.progress()!="" {
-						{ " "+v.progress()+"%" }
-					}
-				} else if v.paused() {
-					{ " · Translation "+v.State }
-				}
-			</a>
+		if v.Revision!="" && len(v.Languages)>1 {
+			<form class="reading-language" method="post" action={ prefix + "books/" + v.ID + "/languages" }>
+				@editionFields(csrf, "read", v)
+				<label title="Remember the reading language for this book on your account.">
+					Read in
+					<select name="language" autocomplete="off">
+						for i, code := range v.Languages {
+							<option value={ code } selected?={ code==v.ReadingLanguage }>
+								{ languageName(code) }
+								if i==0 {
+									{ " (original)" }
+								}
+							</option>
+						}
+					</select>
+				</label>
+				<noscript><button type="submit">Save</button></noscript>
+			</form>
+		}
+		if v.active() || v.paused() {
+			@editionStatusLink(v, false)
 		}
 	</div>
+}
+
+templ editionStatusLink(v editionView, oob bool) {
+	<a
+		id="edition-status-link"
+		href="#languages"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		if v.active() {
+			{ v.status() }
+			if v.progress()!="" {
+				{ " "+v.progress()+"%" }
+			}
+		} else if v.paused() {
+			{ "Translation "+v.State }
+		}
+	</a>
 }
 
 templ editionDownload(prefix string, v editionView, oob bool) {
@@ -169,7 +194,7 @@ templ languagesCard(prefix, csrf string, v editionView) {
 				}
 			</div>
 		</div>
-		<p class="muted">Everyone with access to this book shares its translations and queue. The web reader opens the original.</p>
+		<p class="muted">Everyone with access to this book shares its translations and queue.</p>
 		if !v.Available {
 			<p class="muted">Narrate is unavailable.</p>
 		}

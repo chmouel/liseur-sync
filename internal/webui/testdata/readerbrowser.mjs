@@ -166,7 +166,7 @@ await S('Runtime.enable');
 await S('Log.enable');
 await S('Network.enable');
 const [name, value] = cookie.split('=');
-await S('Network.setCookie', { name, value, domain: host.split(':')[0], path: '/' });
+await S('Network.setCookie', { name, value, domain: host.split(':')[0], path: '/', sameSite: 'Strict' });
 
 if (liveMode) {
   await S('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
@@ -228,6 +228,21 @@ if (process.env.SMOKE_AUDIO_PANEL === '1' || process.env.SMOKE_NARRATION) {
   await installAudioFixture(S);
 }
 
+const languageTest = process.env.SMOKE_LANGUAGE === '1';
+const detailsURL = url.replace(/\/read$/, '');
+const selectedLanguage = code => `document.readyState === "complete" && !!document.querySelector('.reading-language option[value="${code}"][selected]')`;
+const chooseLanguage = (selector, code) => evalIn(`(() => {
+  const select = document.querySelector('${selector}');
+  select.value = '${code}';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+})()`);
+if (languageTest) {
+  await S('Page.navigate', { url: detailsURL });
+  await waitFor(selectedLanguage('en'), 'English on the book page');
+  await chooseLanguage('.reading-language select', 'fr');
+  await waitFor(selectedLanguage('fr'), 'the saved French preference');
+}
+
 await S('Page.navigate', { url });
 await waitFor(`(() => {
   const view = document.querySelector('readium-view');
@@ -244,6 +259,22 @@ const check = (name, ok, extra = '') => {
 
 const title = await evalIn('document.title');
 check('page loads', typeof title === 'string' && title.length > 0, title);
+
+if (languageTest) {
+  const chapter = text => `document.querySelector('readium-view')?.renderer?.getContents?.()
+    .some(({doc}) => doc?.body?.textContent.includes('${text}'))`;
+  await waitFor(chapter('Bonjour.'), 'the translated chapter');
+  await evalIn("document.getElementById('reader-settings').open = true");
+  await waitFor("document.querySelector('#reader-language')?.offsetWidth > 0", 'the reader language picker');
+  await chooseLanguage('#reader-language', 'en');
+  await waitFor(chapter('First paragraph.'), 'the original chapter', 15000);
+  if (!await evalIn("location.hash === '' && document.cookie === ''")) {
+    throw new Error('The detached reader retained a credential in its URL or cookies');
+  }
+  await S('Page.navigate', { url: detailsURL });
+  await waitFor(selectedLanguage('en'), 'the saved English preference');
+  await finish(0);
+}
 
 if (process.env.SMOKE_NARRATION) {
   const { checkNarrationFollowing } = await import('./readeraudiopanelbrowser.mjs');

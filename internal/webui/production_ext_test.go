@@ -205,7 +205,7 @@ func translationEPUB(t *testing.T) []byte {
 		{"mimetype", "application/epub+zip"},
 		{"META-INF/container.xml", `<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`},
 		{"package.opf", `<package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:language>en</dc:language></metadata><manifest><item id="c" href="c.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c"/></spine></package>`},
-		{"c.xhtml", `<html xmlns="http://www.w3.org/1999/xhtml"><body><p>First paragraph.</p><p>Second paragraph.</p></body></html>`},
+		{"c.xhtml", `<html xmlns="http://www.w3.org/1999/xhtml"><head><title></title></head><body><p>First paragraph.</p><p>Second paragraph.</p></body></html>`},
 	} {
 		part, err := w.CreateHeader(&zip.FileHeader{Name: file[0], Method: zip.Store})
 		if err != nil {

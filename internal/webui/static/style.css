@@ -1495,6 +1495,10 @@ button.linkish:hover, button.linkish:focus-visible {
 #edition-download[hidden], .edition-form [hidden] { display: none; }
 .edition-link a { display: inline-block; margin-top: .85rem; font-size: .875rem; text-decoration: none; }
 .edition-link a:hover { text-decoration: underline; }
+.reading-language { margin: .85rem 0 0; }
+.reading-language label { display: inline-flex; align-items: center; gap: .55rem; font-size: .9rem; }
+.reading-language select { width: auto; max-width: 100%; }
+.reader-settings .row[hidden] { display: none; }
 .book-languages .fold-count { text-align: right; }
 .book-languages .chip { background: var(--surface-2); color: var(--ink); min-height: 2rem; }
 .book-languages .chip small { font-size: .75rem; }
@@ -1539,7 +1543,7 @@ button.linkish:hover, button.linkish:focus-visible {
 .edition-consent label.check { margin-top: .5rem; font-weight: 600; }
 .edition-form .edition-actions { margin-top: 1rem; justify-content: flex-end; }
 @media (max-width: 46em) {
-	.edition-link a { margin-top: 0; }
+	.reading-language, .edition-link a:first-child { margin-top: 0; }
 	.book-languages .edition-actions, .book-languages .edition-actions > *,
 	.book-languages .edition-cancel, .book-languages .btn, .book-languages form button {
 		width: 100%; min-height: 2.75rem;

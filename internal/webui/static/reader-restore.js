@@ -68,6 +68,25 @@ export function sectionHrefIn(href, sections, resolveKey) {
   );
 }
 
+// Sync exports translated chapters beside the originals with a language
+// prefix. Carry the chapter fraction across renditions, never a quote or
+// a character offset from the other language.
+function siblingSection(href, view) {
+  if (typeof href !== "string" || !href || !view.languages?.length) return null;
+  const path = href.split(/[?#]/)[0];
+  const base = path.slice(path.lastIndexOf("/") + 1);
+  const dir = path.slice(0, path.length - base.length);
+  const target = view.language ? "liseur-" + view.language + "-" : "";
+  for (const code of view.languages.slice(1)) {
+    const prefix = "liseur-" + code + "-";
+    if (base.startsWith(prefix)) {
+      const match = sectionHrefIn(dir + target + base.slice(prefix.length), view.sections, view.resolveKey);
+      if (match) return match;
+    }
+  }
+  return target ? sectionHrefIn(dir + target + base, view.sections, view.resolveKey) : null;
+}
+
 // startCandidates lists where to try opening, best pointer first.
 //
 // A stored pointer is only offered after the spine step resolves against
@@ -90,12 +109,13 @@ export function startCandidates(op, view) {
     view.sections,
     view.resolveKey,
   );
-  // A pointer inside a chapter only means anything in the bytes it was
-  // written against. When the op names a different edition than the one
-  // open here, its chapter and its offset describe someone else's file,
-  // and only the fraction survives — every client agrees that is a
-  // fraction of whatever it happens to be reading.
-  if (sameEdition(named, view.editionSHA)) {
+  // Across languages only the chapter fraction travels. For unrelated
+  // editions use the overall fraction below.
+  const sibling = !href && siblingSection(op.locator?.href, view);
+  if (sibling && finite(locations.progression)) {
+    const progression = Math.min(1, Math.max(0, locations.progression));
+    out.push({ href: sibling, type: "application/xhtml+xml", locations: { progression } });
+  } else if (!sibling && sameEdition(named, view.editionSHA)) {
     const cfi = cfiOf(op);
     if (cfi && view.cfiResolves(cfi)) out.push(cfi);
     if (href) {
@@ -131,7 +151,7 @@ export function startCandidates(op, view) {
   // right chapter. Offered even for a foreign edition's spelling if this
   // book happens to have that resource, because by now the alternative
   // is opening at page one.
-  if (href) out.push(href);
+  if (href || sibling) out.push(href || sibling);
   return out;
 }
 

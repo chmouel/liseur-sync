@@ -205,7 +205,7 @@ func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request, a store
 				http.Error(w, "Confirm the OpenAI charge first.", http.StatusBadRequest)
 				return
 			}
-		case "cancel", "remove", "clear", "skip":
+		case "read", "cancel", "remove", "clear", "skip":
 		default:
 			http.Error(w, "Unknown translation action.", http.StatusBadRequest)
 			return
@@ -226,6 +226,9 @@ func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request, a store
 			s.uploadDone(w, r, back, "", "Could not update languages because "+err.Error()+".")
 			return
 		}
+		if c.Action == "read" {
+			back = "../" + url.PathEscape(id)
+		}
 		redirectRel(w, back, http.StatusSeeOther)
 		return
 	}
@@ -239,24 +242,25 @@ func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request, a store
 	v := s.editionView(id, e)
 	if v.active() && v.Version == r.URL.Query().Get("version") {
 		_ = editionProgress(prefix, v).Render(r.Context(), w)
-	} else {
-		book, err := s.St.CatalogBookByID(r.Context(), u.ID, id)
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		current := s.languages(r, u, book)
-		if current == nil {
-			w.Header().Set("HX-Refresh", "true")
-			return
-		}
-		v = *current
-		v.Open = true
-		w.Header().Set("HX-Retarget", "#languages")
-		_ = languagesCard(prefix, csrfFor(a), v).Render(r.Context(), w)
-		_ = editionDownload(prefix, v, true).Render(r.Context(), w)
+		_ = editionStatusLink(v, true).Render(r.Context(), w)
+		return
 	}
-	_ = editionLink(v, true).Render(r.Context(), w)
+	book, err := s.St.CatalogBookByID(r.Context(), u.ID, id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	current := s.languages(r, u, book)
+	if current == nil {
+		w.Header().Set("HX-Refresh", "true")
+		return
+	}
+	v = *current
+	v.Open = true
+	w.Header().Set("HX-Retarget", "#languages")
+	_ = languagesCard(prefix, csrfFor(a), v).Render(r.Context(), w)
+	_ = editionDownload(prefix, v, true).Render(r.Context(), w)
+	_ = editionLink(prefix, csrfFor(a), v, true).Render(r.Context(), w)
 }
 
 func qualityName(q string) string {

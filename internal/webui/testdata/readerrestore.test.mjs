@@ -244,3 +244,19 @@ test("the same op from a different file keeps only its fraction", () => {
   const out = startCandidates(phoneOp({ edition_sha: "b".repeat(64) }), view());
   assert.deepEqual(out[0], { fraction: 0.31 });
 });
+
+test("switching reading languages keeps the chapter and drops foreign text anchors", () => {
+  const languages = ["en", "fr", "it"];
+  for (const [from, to] of [["", "fr"], ["fr", ""], ["fr", "it"]]) {
+    const chapter = lang => "OEBPS/" + (lang ? "liseur-" + lang + "-" : "") + "ch1.xhtml";
+    const op = phoneOp();
+    op.locator.href = chapter(from);
+    op.locator.locations.fragments = ["epubcfi(/6/4!/4/2)"];
+    op.locator.text = { highlight: "quote" };
+    const targets = startCandidates(op, view({ languages, language: to, sections: [{ id: chapter(to) }] }));
+    assert.deepEqual(targets[0], {
+      href: chapter(to), type: "application/xhtml+xml", locations: { progression: 0.74 },
+    });
+    assert.deepEqual(targets[1], { fraction: 0.31 });
+  }
+});
