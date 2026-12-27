@@ -34,6 +34,12 @@ type ChipLink struct {
 	URL  string
 }
 
+type bookShelf struct {
+	Label string
+	URL   string
+	Books []BookRow
+}
+
 type BookView struct {
 	Speech, Translate, Align, ProductionOpen, RemoteSpeech bool
 	Productions []production
@@ -45,6 +51,8 @@ type BookView struct {
 	Description string
 	Publisher   string
 	Language    string
+	Related     []bookShelf
+	WorkID      string
 	Activity    *WorkDetail
 	Published   string
 	Added       string
@@ -115,7 +123,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 		<p class="notice" role="status">{ b.Notice }</p>
 	}
 	<p class="book-back"><a href={ prefix + "library?folder=" + b.FolderID }>← Back to the library</a></p>
-	<section class="hero book-hero">
+	<section class="book-hero">
 		<div class="book-cover">
 			<div class="art">
 				<img
@@ -125,51 +133,9 @@ templ bookBody(prefix, csrf string, b BookView) {
 					height="500"
 				/>
 			</div>
-			<div class="reading-state">
-				<form class="reading-status-picker" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
-					<input type="hidden" name="csrf" value={ csrf }/>
-					<label title="Choose how this book appears in your reading lists.">
-						if b.Status == reading.StatusFinished {
-							@uiIcon("Finished")
-							<span>Finished</span>
-						} else if b.Status == reading.StatusWantToRead {
-							@uiIcon("Bookmark")
-							<span>Want to read</span>
-						} else if b.Status == reading.StatusPaused {
-							@uiIcon("Paused")
-							<span>Paused</span>
-						} else if b.Status == reading.StatusDidNotFinish {
-							@uiIcon("DidNotFinish")
-							<span>Did not finish</span>
-						} else if b.Status == reading.StatusReading {
-							@uiIcon("Library")
-							<span>Reading</span>
-						} else {
-							@uiIcon("Bookmark")
-							<span>Unread</span>
-						}
-						@uiIcon("ChevronDown")
-						<select aria-label="Reading status" id="book-reading-status" name="status">
-							<option value="automatic" selected?={ b.Choice == "" || b.Choice == "automatic" }>Automatic</option>
-							<option value="want_to_read" selected?={ b.Choice == "want_to_read" }>Want to read</option>
-							<option value="reading" selected?={ b.Choice == "reading" }>Reading</option>
-							<option value="paused" selected?={ b.Choice == "paused" }>Paused</option>
-							<option value="did_not_finish" selected?={ b.Choice == "did_not_finish" }>Did not finish</option>
-							<option value="read" selected?={ b.Choice == "finished" }>Finished</option>
-							<option value="unread" selected?={ b.Choice == "unread" }>Unread (reset position)</option>
-						</select>
-					</label>
-					<noscript><button class="btn" type="submit">Set status</button></noscript>
-				</form>
-				if b.Status == reading.StatusReading && b.Progression != nil {
-					@progressBar("bar", *b.Progression)
-					<strong>{ pctProgression(*b.Progression) }</strong>
-				} else if b.Status == reading.StatusUnread && b.Progression != nil && *b.Progression > 0 {
-					<span class="muted">left at { pct(*b.Progression) }</span>
-				}
-			</div>
+			@bookActions(prefix, csrf, b)
 		</div>
-		<div class="facts">
+		<div class="book-main">
 			<header class="book-head">
 				@bookSeries(prefix, b.Series, "")
 				<h1>{ orPlaceholder(b.Title) }</h1>
@@ -177,18 +143,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 					<p class="subtitle">{ b.Subtitle }</p>
 				}
 				if len(b.Authors) > 0 {
-					<p class="byline">
-						for i, author := range b.Authors {
-							if i > 0 {
-								{ ", " }
-							}
-							if author.URL != "" {
-								<a href={ prefix + author.URL }>{ author.Name }</a>
-							} else {
-								{ author.Name }
-							}
-						}
-					</p>
+					<p class="byline">@bookCredits(prefix, b.Authors)</p>
 				}
 			</header>
 			<div id="series-assign">
@@ -196,46 +151,15 @@ templ bookBody(prefix, csrf string, b BookView) {
 					@seriesAssignForm(prefix, csrf, *b.SeriesEditor, true)
 				}
 			</div>
-			<div class="cta">
-				if b.CanRead {
-					<a class="btn primary" href={ prefix + "books/" + b.ID + "/read" }>
-						if b.Progression != nil && *b.Progression > 0 && (b.Status == reading.StatusReading || b.Status == reading.StatusPaused) {
-							Continue reading
-						} else {
-							Read
-						}
-					</a>
-				}
-				if b.Audio != nil && b.Audio.Playable {
-					<a class="btn listen-btn" href="#listen" data-audiobook-select="local">
-						<span aria-hidden="true">@uiIcon("Audiobookshelf")</span>
-						Listen
-					</a>
-				}
-				if b.Spotify != nil && b.Spotify.Link != nil {
-					<a class="btn listen-btn" href="#spotify-card" data-audiobook-select="spotify">
-						@spotifyIcon()
-						Spotify
-					</a>
-				}
-				if b.Present {
-					<details class="bookmenu">
-						<summary aria-label="More book actions" title="More book actions"><span aria-hidden="true">⋯</span></summary>
-						<div class="menu">
-							@bookDownload(prefix, b.ID, b.Edition, false)
-							if b.Offline {
-								<button class="linkish" type="button" data-offline-book={ b.ID } data-offline-digest={ b.SHA256 }>Save offline</button>
-							}
-						</div>
-					</details>
-					if b.Offline {
-						<span class="muted offline-status" data-offline-status={ b.ID } role="status"></span>
-					}
-				}
-			</div>
-			if b.Edition!=nil {
-				@editionLink(prefix, csrf, *b.Edition, false)
+			if b.Description != "" {
+				<div class="book-synopsis">
+					<div class="description" id="book-description">
+						@descriptionHTML(b.Description)
+					</div>
+					<button type="button" class="linkish" aria-controls="book-description" aria-expanded="false" hidden>Read more</button>
+				</div>
 			}
+			@bookReading(prefix, csrf, b)
 			if b.hasAudiobookSection() {
 				<div class="book-audio-links">
 					if b.Audiobookshelf != nil {
@@ -246,26 +170,10 @@ templ bookBody(prefix, csrf string, b BookView) {
 					}
 				</div>
 			}
-			if a := b.Activity; a != nil {
-				<dl class="book-activity" aria-label="Reading activity">
-					<div><dt>Time read</dt><dd>{ a.Duration }</dd></div>
-					<div><dt>Sittings</dt><dd>{ i2s(a.Sessions) }</dd></div>
-					<div><dt>Last read</dt><dd>{ a.LastRead }</dd></div>
-					if a.ETAHuman != "" {
-						<div><dt>Remaining</dt><dd>{ a.ETAHuman }</dd></div>
-					}
-				</dl>
-			}
 		</div>
+		@bookInformation(prefix, b)
 	</section>
-	if b.Description != "" {
-		<details class="card fold">
-			<summary><h2>About</h2></summary>
-			<div class="description">
-				@descriptionHTML(b.Description)
-			</div>
-		</details>
-	}
+	@bookDiscovery(prefix, b.Related, false)
 	if b.hasAudiobookSection() {
 		@bookAudiobookSection(prefix, csrf, b)
 	}
@@ -275,42 +183,6 @@ templ bookBody(prefix, csrf string, b BookView) {
 	if b.Edition!=nil {
 		@languagesCard(prefix, csrf, *b.Edition)
 	}
-	<details class="card fold book-information">
-		<summary>
-			<h2>Book information</h2>
-			if isEPUB(b.MediaType) {
-				<span class="fold-count muted">EPUB</span>
-			}
-		</summary>
-		<dl class="kv book-facts">
-			if b.Publisher != "" {
-				<div class="kv-item"><dt>Publisher</dt><dd>{ b.Publisher }</dd></div>
-			}
-			if b.Published != "" {
-				<div class="kv-item"><dt>Published</dt><dd>{ b.Published }</dd></div>
-			}
-			if b.Language != "" {
-				<div class="kv-item"><dt>Language</dt><dd>{ b.Language }</dd></div>
-			}
-			<div class="kv-item"><dt>Added</dt><dd>{ b.Added }</dd></div>
-			<div class="kv-item"><dt>File</dt><dd>{ orPlaceholder(b.Filename) }</dd></div>
-			<div class="kv-item"><dt>Type</dt><dd>{ b.MediaType }</dd></div>
-			if len(b.Contributors) > 0 {
-				<div class="kv-item bookrelations">
-					<dt>Contributors</dt>
-					<dd class="chips">
-						for _, c := range b.Contributors {
-							if c.URL != "" {
-								<a class="chip" href={ prefix + c.URL }>{ c.Name }</a>
-							} else {
-								<span class="chip">{ c.Name }</span>
-							}
-						}
-					</dd>
-				</div>
-			}
-		</dl>
-	</details>
 	if !b.Present || b.Deletable {
 		<details class="card fold book-files">
 			<summary>File management</summary>
@@ -360,6 +232,208 @@ templ bookBody(prefix, csrf string, b BookView) {
 			}
 		</details>
 	}
+}
+
+templ bookActions(prefix, csrf string, b BookView) {
+	<div class="book-actions">
+		if !b.Present {
+			<p class="muted">File missing</p>
+		}
+		if b.CanRead {
+			<a class="btn primary" href={ prefix + "books/" + b.ID + "/read" }>
+				@uiIcon("Library")
+				if b.Progression != nil && *b.Progression > 0 && (b.Status == reading.StatusReading || b.Status == reading.StatusPaused) {
+					Continue reading
+				} else {
+					Read
+				}
+			</a>
+		}
+		if b.Audio != nil && b.Audio.Playable {
+			<a class="btn listen-btn" href="#listen" data-audiobook-select="local">
+				<span aria-hidden="true">@uiIcon("Audiobookshelf")</span>
+				Listen
+			</a>
+		}
+		if b.Spotify != nil && b.Spotify.Link != nil {
+			<a class="btn listen-btn" href="#spotify-card" data-audiobook-select="spotify">
+				@spotifyIcon()
+				Spotify
+			</a>
+		}
+		if b.Present {
+			<details class="bookmenu">
+				<summary>@uiIcon("Offline") Download @uiIcon("ChevronDown")</summary>
+				<div class="menu">
+					@bookDownload(prefix, b.ID, b.Edition, false)
+					if b.Offline {
+						<button class="linkish" type="button" data-offline-book={ b.ID } data-offline-digest={ b.SHA256 }>Save offline</button>
+					}
+				</div>
+			</details>
+			if b.Offline {
+				<span class="muted offline-status" data-offline-status={ b.ID } role="status"></span>
+			}
+		}
+		if b.Edition!=nil {
+			@editionLink(prefix, csrf, *b.Edition, false)
+		}
+	</div>
+}
+
+templ bookReading(prefix, csrf string, b BookView) {
+	<section class="reading-state">
+		<div class="reading-heading">
+			<h2>Your reading</h2>
+			<form class="reading-status-picker" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
+				<input type="hidden" name="csrf" value={ csrf }/>
+				<label title="Choose how this book appears in your reading lists.">
+					if b.Status == reading.StatusFinished {
+						@uiIcon("Finished")
+						<span>Finished</span>
+					} else if b.Status == reading.StatusWantToRead {
+						@uiIcon("Bookmark")
+						<span>Want to read</span>
+					} else if b.Status == reading.StatusPaused {
+						@uiIcon("Paused")
+						<span>Paused</span>
+					} else if b.Status == reading.StatusDidNotFinish {
+						@uiIcon("DidNotFinish")
+						<span>Did not finish</span>
+					} else if b.Status == reading.StatusReading {
+						@uiIcon("Library")
+						<span>Reading</span>
+					} else {
+						@uiIcon("Bookmark")
+						<span>Unread</span>
+					}
+					@uiIcon("ChevronDown")
+					<select aria-label="Reading status" id="book-reading-status" name="status">
+						<option value="automatic" selected?={ b.Choice == "" || b.Choice == "automatic" }>Automatic</option>
+						<option value="want_to_read" selected?={ b.Choice == "want_to_read" }>Want to read</option>
+						<option value="reading" selected?={ b.Choice == "reading" }>Reading</option>
+						<option value="paused" selected?={ b.Choice == "paused" }>Paused</option>
+						<option value="did_not_finish" selected?={ b.Choice == "did_not_finish" }>Did not finish</option>
+						<option value="read" selected?={ b.Choice == "finished" }>Finished</option>
+						<option value="unread" selected?={ b.Choice == "unread" }>Unread (reset position)</option>
+					</select>
+				</label>
+				<noscript><button class="btn" type="submit">Set status</button></noscript>
+			</form>
+		</div>
+		if b.Progression != nil && (b.Status == reading.StatusReading || b.Status == reading.StatusPaused) {
+			<div class="book-progress">
+				@progressBar("bar", *b.Progression)
+				<strong>{ pctProgression(*b.Progression) }</strong>
+			</div>
+		} else if b.Status == reading.StatusUnread && b.Progression != nil && *b.Progression > 0 {
+			<span class="muted">left at { pct(*b.Progression) }</span>
+		}
+		if a := b.Activity; a != nil {
+			<dl class="book-activity" aria-label="Reading activity">
+				<div><dt>Time read</dt><dd>{ a.Duration }</dd></div>
+				<div><dt>Sittings</dt><dd>{ i2s(a.Sessions) }</dd></div>
+				<div><dt>Last read</dt><dd>{ a.LastRead }</dd></div>
+				if a.ETAHuman != "" {
+					<div><dt>Remaining</dt><dd>{ a.ETAHuman }</dd></div>
+				}
+			</dl>
+		}
+		if b.WorkID != "" && (b.Activity != nil || b.Progression != nil) {
+			<a class="reading-log" href={ prefix + "works/" + b.WorkID + "#sessions" }>@uiIcon("Sessions") Reading log</a>
+		}
+	</section>
+}
+
+templ bookCredits(prefix string, credits []ChipLink) {
+	for i, c := range credits {
+		if i > 0 {
+			{ ", " }
+		}
+		if c.URL != "" {
+			<a href={ prefix + c.URL }>{ c.Name }</a>
+		} else {
+			{ c.Name }
+		}
+	}
+}
+
+templ bookInformation(prefix string, b BookView) {
+	<details class="book-information" open>
+		<summary><h2>Book information</h2>@uiIcon("ChevronDown")</summary>
+		<dl class="book-facts">
+			if b.Publisher != "" {
+				<div><dt>Publisher</dt><dd>{ b.Publisher }</dd></div>
+			}
+			if b.Published != "" {
+				<div><dt>Published</dt><dd>{ b.Published }</dd></div>
+			}
+			if b.Language != "" {
+				<div><dt>Language</dt><dd>{ b.Language }</dd></div>
+			}
+			if b.MediaType != "" {
+				<div>
+					<dt>Format</dt>
+					<dd>
+						if isEPUB(b.MediaType) {
+							EPUB
+						} else {
+							{ b.MediaType }
+						}
+					</dd>
+				</div>
+			}
+			<div><dt>Added</dt><dd>{ b.Added }</dd></div>
+			if len(b.Contributors) > 0 {
+				<div>
+					<dt>Contributors</dt>
+					<dd>@bookCredits(prefix, b.Contributors)</dd>
+				</div>
+			}
+			if b.Filename != "" {
+				<div><dt>File</dt><dd>{ b.Filename }</dd></div>
+			}
+		</dl>
+	</details>
+}
+
+templ bookDiscovery(prefix string, shelves []bookShelf, oob bool) {
+	<div id="book-related"
+		if oob {
+			hx-swap-oob="true"
+		}
+	>
+		if len(shelves) > 0 {
+			<section class="book-discovery" aria-label="Related books">
+				for i, shelf := range shelves {
+					if len(shelves) > 1 {
+						<label>
+							<input class="visually-hidden" type="radio" name="shelf" checked?={ i == 0 }/>
+							{ shelf.Label }
+						</label>
+					} else {
+						<h2>{ shelf.Label }</h2>
+					}
+					<div class="related-view">
+						<a class="view-all" href={ prefix + shelf.URL }>View all</a>
+						<div class="related-books" role="group" aria-label={ shelf.Label } tabindex="0">
+							for _, row := range shelf.Books {
+								<a class="bookcard" href={ prefix + "books/" + row.ID }>
+									<span class="art">
+										<img src={ prefix + "books/" + row.ID + "/cover?size=thumbnail" } alt="" loading="lazy" decoding="async" width="333" height="500"/>
+									</span>
+									<span class="title">{ orPlaceholder(row.Title) }</span>
+									if row.Author != "" {
+										<span class="by">{ row.Author }</span>
+									}
+								</a>
+							}
+						</div>
+					</div>
+				}
+			</section>
+		}
+	</div>
 }
 
 templ markBookForm(prefix, csrf, bookID string, finished bool) {

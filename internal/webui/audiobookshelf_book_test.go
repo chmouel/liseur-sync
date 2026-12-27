@@ -194,10 +194,10 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET book: %d", code)
 	}
-	aboutIdx := strings.Index(body, "<h2>About</h2>")
+	aboutIdx := strings.Index(body, `id="book-description"`)
 	audioIdx := strings.Index(body, `<details id="audiobook" class="card fold book-audiobook">`)
 	if aboutIdx == -1 || audioIdx == -1 || aboutIdx > audioIdx {
-		t.Fatalf("expected About before Audiobook section (about=%d audio=%d)", aboutIdx, audioIdx)
+		t.Fatalf("expected synopsis before Audiobook section (about=%d audio=%d)", aboutIdx, audioIdx)
 	}
 	for _, want := range []string{
 		`id="audiobook-tab-audiobookshelf"`,

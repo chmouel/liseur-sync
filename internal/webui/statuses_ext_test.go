@@ -211,16 +211,16 @@ func TestStatusChipsSurviveCursorPaging(t *testing.T) {
 	}
 }
 
-// readingState isolates the status and progress beneath the book cover.
+// readingState isolates the status and progress under Your reading.
 func readingState(t *testing.T, page string) string {
 	t.Helper()
-	_, state, ok := strings.Cut(page, `<div class="reading-state">`)
+	_, state, ok := strings.Cut(page, `<section class="reading-state">`)
 	if !ok {
 		t.Fatalf("no reading-state block:\n%s", page)
 	}
-	state, _, ok = strings.Cut(state, `<div class="facts">`)
+	state, _, ok = strings.Cut(state, `</section>`)
 	if !ok {
-		t.Fatalf("no book details after the reading-state block:\n%s", page)
+		t.Fatalf("unclosed reading-state block:\n%s", page)
 	}
 	return state
 }
@@ -273,7 +273,7 @@ func TestBookPageNamesEveryStatus(t *testing.T) {
 		{
 			name:   "paused is not called reading",
 			choice: store.ReadingStatusPaused, position: ptr(0.8),
-			label: "Paused", selected: "paused",
+			label: "Paused", selected: "paused", percent: "80%",
 		},
 		{
 			name:   "did not finish is not called reading",

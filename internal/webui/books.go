@@ -16,6 +16,7 @@ import (
 	"errors"
 	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -139,30 +140,9 @@ func (s *Server) handleBook(w http.ResponseWriter, r *http.Request, a store.Auth
 // bookView assembles the book page from one catalog row and its
 // relations. The row must be visible through this reader's folder grant.
 func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookView, bool) {
-	book, err := s.St.CatalogBookByID(r.Context(), u.ID, bookID)
-	if err != nil {
+	v, book, ok := s.bookCatalogView(r.Context(), u, bookID)
+	if !ok {
 		return BookView{}, false
-	}
-	// What the reader corrected is what they see; the catalog row keeps
-	// what the last scan observed.
-	edits := s.personalEdits(r.Context(), u.ID, []string{book.ID})[book.ID]
-	if _, err := store.ApplyMetadataOverrides(&book, nil, edits); err != nil {
-		edits = nil
-	}
-	v := BookView{
-		ID: book.ID, Title: book.Title, Subtitle: book.Subtitle,
-		Description: book.Description, Publisher: book.Publisher,
-		Published: publicationDate(book.PublishedDate), FolderID: book.FolderID,
-		Added:    book.CreatedAt.In(userLoc(u)).Format("2 Jan 2006"),
-		Filename: book.OriginalFilename,
-		// A book whose file the last pass could not find stays in the
-		// catalog and stops being downloadable: the row is a record of
-		// what the folder held, and offering a button that answers 410
-		// would be worse than saying so.
-		Present:   book.Status == store.BookActive,
-		MediaType: book.MediaType,
-		SHA256:    book.ContentSHA256,
-		Offline:   s.Cfg.ReaderOrigin == "",
 	}
 	v.CanRead = bookReadable(book)
 	if v.Present && book.MediaType == "application/epub+zip" {
@@ -183,6 +163,7 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 			readings = nil
 		}
 		rd := readings[link.WorkID]
+		v.WorkID = link.WorkID
 		v.Choice = string(rd.Choice)
 		if rd.HasPosition {
 			v.Progression = &rd.Progression
@@ -224,11 +205,38 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 	}
 	v.ActiveAudioTab = selectAudiobookTab(tab, v)
 	v.AudioOpen = tab != "" && v.ActiveAudioTab == tab
-	if rel, err := s.St.CatalogBookRelationsForBooks(
-		r.Context(), readerID(u), []string{book.ID},
-	); err == nil {
-		// Already validated above, so this only reaches the relations.
-		_, _ = store.ApplyMetadataOverrides(&book, &rel, edits)
+	return v, true
+}
+
+// Inline series edits redraw the catalog parts without touching the
+// reader's sessions, editions or audiobook providers.
+func (s *Server) bookCatalogView(ctx context.Context, u *store.User, bookID string) (BookView, store.CatalogBook, bool) {
+	book, err := s.St.CatalogBookByID(ctx, u.ID, bookID)
+	if err != nil {
+		return BookView{}, book, false
+	}
+	// What the reader corrected is what they see; the catalog row keeps
+	// what the last scan observed.
+	edits := s.personalEdits(ctx, u.ID, []string{book.ID})[book.ID]
+	rel, err := s.St.CatalogBookRelationsForBooks(ctx, u.ID, []string{book.ID})
+	_, _ = store.ApplyMetadataOverrides(&book, &rel, edits)
+	v := BookView{
+		ID: book.ID, Title: book.Title, Subtitle: book.Subtitle,
+		Description: strings.TrimSpace(book.Description), Publisher: book.Publisher,
+		Published: publicationDate(book.PublishedDate), FolderID: book.FolderID,
+		Added:    book.CreatedAt.In(userLoc(u)).Format("2 Jan 2006"),
+		Filename: book.OriginalFilename,
+		// A book whose file the last pass could not find stays in the
+		// catalog and stops being downloadable: the row is a record of
+		// what the folder held, and offering a button that answers 410
+		// would be worse than saying so.
+		Present:   book.Status == store.BookActive,
+		MediaType: book.MediaType,
+		SHA256:    book.ContentSHA256,
+		Offline:   s.Cfg.ReaderOrigin == "",
+	}
+	v.Series.BookID = book.ID
+	if err == nil {
 		v.Contributors, v.Authors = contributorChips(rel.Contributors[book.ID])
 		v.Byline = chipNames(v.Authors)
 		var languages []string
@@ -238,9 +246,73 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 		v.Language = strings.Join(languages, ", ")
 		v.Series.Current = assignRows(rel.Series[book.ID])
 		v.Series.Source = string(rel.SeriesSource[book.ID])
+		if len(v.Series.Current) > 0 {
+			id := v.Series.Current[0].SeriesID
+			v.addShelf("In this series", uiEntity("series", id), s.relatedBooks(ctx, u.ID, book.ID, store.EntitySeries, id, ""))
+		}
+		for _, c := range rel.Contributors[book.ID] {
+			if c.ContributorID != "" && isBookAuthor(c) {
+				v.addShelf("More by the author", uiEntity("contributors", c.ContributorID),
+					s.relatedBooks(ctx, u.ID, book.ID, store.EntityContributor, c.ContributorID, c.Name))
+				break
+			}
+		}
 	}
-	v.Series.BookID = book.ID
-	return v, true
+	return v, book, true
+}
+
+func (v *BookView) addShelf(label, url string, books []BookRow) {
+	if len(books) > 0 {
+		v.Related = append(v.Related, bookShelf{Label: label, URL: url, Books: books})
+	}
+}
+
+func (s *Server) relatedBooks(ctx context.Context, userID, bookID string, kind store.EntityKind, entityID, author string) []BookRow {
+	const limit = 12
+	var out []BookRow
+	var cursor *store.CatalogBookCursor
+	for {
+		// The catalog orders active books by resolved series position.
+		// Allow one extra row for the book already open.
+		books, next, err := s.St.ListBooksByEntity(ctx, userID, entityID, kind, cursor, limit+1)
+		if err != nil {
+			return out
+		}
+		// Contributor results can repeat a book for multiple roles.
+		books = slices.CompactFunc(books, func(a, b store.CatalogBook) bool { return a.ID == b.ID })
+		var ids []string
+		for _, b := range books {
+			if b.ID != bookID {
+				ids = append(ids, b.ID)
+			}
+		}
+		authors, err := s.St.CatalogAuthorsForBooks(ctx, userID, ids)
+		if err != nil && kind == store.EntityContributor {
+			return out
+		}
+		edits := s.personalEdits(ctx, userID, ids)
+		for _, b := range books {
+			// A contributor can write one book and translate another.
+			if b.ID == bookID || (kind == store.EntityContributor && !slices.Contains(authors[b.ID], author)) {
+				continue
+			}
+			out = append(out, BookRow{
+				ID: b.ID, Title: store.OverrideTitle(edits[b.ID], b.Title),
+				Author: credit(store.OverrideAuthors(edits[b.ID], authors[b.ID])),
+			})
+			if len(out) == limit {
+				return out
+			}
+		}
+		if next == nil {
+			return out
+		}
+		cursor = next
+	}
+}
+
+func isBookAuthor(c store.BookContributor) bool {
+	return c.Role == "" || strings.EqualFold(c.Role, store.ContributorRoleAuthor) || strings.EqualFold(c.Role, "aut")
 }
 
 func publicationDate(raw string) string {
@@ -321,8 +393,7 @@ func contributorChips(rows []store.BookContributor) ([]ChipLink, []ChipLink) {
 			chips = append(chips, chip)
 			seenContributors[key] = struct{}{}
 		}
-		if c.Role != "" && !strings.EqualFold(c.Role, store.ContributorRoleAuthor) &&
-			!strings.EqualFold(c.Role, "aut") {
+		if !isBookAuthor(c) {
 			continue
 		}
 		if _, seen := seenAuthors[key]; seen {

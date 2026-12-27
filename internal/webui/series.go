@@ -878,13 +878,15 @@ func (s *Server) renderAssign(
 			http.StatusSeeOther)
 		return
 	}
-	v, ok := s.assignView(r, u, bookID)
+	v, _, ok := s.bookCatalogView(r.Context(), u, bookID)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
 	fragmentHTML(w)
-	bookSeries(seriesPrefix(r, bookID), v, notice).Render(r.Context(), w)
+	prefix := seriesPrefix(r, bookID)
+	bookSeries(prefix, v.Series, notice).Render(r.Context(), w)
+	bookDiscovery(prefix, v.Related, true).Render(r.Context(), w)
 }
 
 // A direct visit to the editor leaves the browser one level deeper

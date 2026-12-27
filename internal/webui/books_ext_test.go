@@ -571,6 +571,9 @@ func TestBooksUIDropsAMissingBooksDownload(t *testing.T) {
 		t.Fatalf("status = %q, want missing", book.Status)
 	}
 	_, page := f.get(t, "/ui/books/"+bookID, f.cookie)
+	if !strings.Contains(page, "File missing") || strings.Contains(page, "data-offline-book") {
+		t.Error("expected a missing-file notice without an offline action")
+	}
 	if strings.Contains(page, `books/`+bookID+`/download"`) {
 		t.Errorf("a missing book still offers a download:\n%s", page)
 	}
@@ -783,10 +786,19 @@ func TestBookPageReadingActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, page = f.get(t, path, f.cookie)
-	for _, want := range []string{"15 min", "Sittings</dt><dd>1", "Last read", "30 min"} {
+	for _, want := range []string{"15 min", "Sittings</dt><dd>1", "Last read", "30 min", `href="../works/` + sb.work + `#sessions"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("missing reading activity %q", want)
 		}
+	}
+	_, other := f.get(t, path, f.readerCookie(t))
+	if strings.Contains(other, sb.work) || strings.Contains(other, "Reading log") {
+		t.Fatal("reading log leaked to a different reader")
+	}
+	statusOn(t, f, sb.work, "paused", store.ReadingStatusPaused, 0, now)
+	_, page = f.get(t, path, f.cookie)
+	if !strings.Contains(page, "Continue reading") || !strings.Contains(page, "50%") || strings.Contains(page, "Remaining") {
+		t.Fatal("a paused book should keep its position and resume action without an estimate")
 	}
 	statusOn(t, f, sb.work, "finished", store.ReadingStatusFinished, 0, now)
 	_, page = f.get(t, path, f.cookie)

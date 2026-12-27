@@ -181,6 +181,29 @@
     }
   });
 
+  const information = document.querySelector('.book-information');
+  if (information && window.matchMedia('(max-width: 42em)').matches) {
+    information.open = false;
+  }
+
+  const description = document.getElementById('book-description');
+  if (description) {
+    const toggle = description.nextElementSibling;
+    function expand(expanded) {
+      description.classList.toggle('collapsed', !expanded);
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? 'Show less' : 'Read more';
+    }
+    expand(false);
+    new ResizeObserver(function () {
+      toggle.hidden = description.classList.contains('collapsed') &&
+        description.scrollHeight <= description.clientHeight;
+    }).observe(description);
+    toggle.addEventListener('click', () => expand(description.classList.contains('collapsed')));
+    // A keyboard user can tab into a link beyond the visible lines.
+    description.addEventListener('focusin', () => expand(true));
+  }
+
   // A book's ⋯ menu is a <details>: it opens without any of this. These
   // make it behave like a menu once open: one at a time, and closed by
   // Escape or a click anywhere else.

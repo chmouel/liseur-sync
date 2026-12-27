@@ -33,14 +33,14 @@ func TestBookPageRendersADescriptionAsMarkup(t *testing.T) {
 	})
 
 	_, page := f.get(t, "/ui/books/"+bookID, f.cookie)
-	_, about, ok := strings.Cut(page, `<details class="card fold"><summary><h2>About</h2></summary>`)
+	_, about, ok := strings.Cut(page, `<div class="description" id="book-description">`)
 	if !ok {
-		t.Fatal("expected a collapsed About section")
+		t.Fatal("expected a visible synopsis")
 	}
-	about, _, _ = strings.Cut(about, "</details>")
+	about, _, _ = strings.Cut(about, "<button")
 
 	if strings.Contains(about, "&lt;div") {
-		t.Errorf("the About card printed escaped markup:\n%s", about)
+		t.Errorf("the synopsis printed escaped markup:\n%s", about)
 	}
 	if !strings.Contains(about, "<div>Il y a cinq cent mille ans, une supernova.</div>") {
 		t.Errorf("the description did not render as markup:\n%s", about)

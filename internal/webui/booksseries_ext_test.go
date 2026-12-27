@@ -7,8 +7,10 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chmouel/liseur-sync/internal/store"
 )
@@ -138,5 +140,128 @@ func TestBookPageDoesNotClaimNoSeriesWhenItCouldNotLook(t *testing.T) {
 	}
 	if strings.Contains(page, "Add to series") || !strings.Contains(page, "Edit series") {
 		t.Error("a failed series read should still offer editing without reporting an empty shelf")
+	}
+}
+
+func TestBookDiscoveryFollowsPersonalSeriesEdits(t *testing.T) {
+	f := newBooksFixture(t)
+	id := seriesBook(t, f, "first", "Foundation", 1)
+	secondFolderSeries(t, f, "second", "Foundation")
+	seriesBook(t, f, "later", "Robots", 3)
+	seriesBook(t, f, "earlier", "Robots", 1)
+	path := "/ui/books/" + id
+	_, page := f.get(t, path, f.cookie)
+	if !strings.Contains(page, "Title of second") || strings.Contains(page, "More by the author") {
+		t.Fatal("expected just the series shelf across granted folders")
+	}
+
+	csrf := csrfFrom(t, page)
+	_, edited := f.postFragment(t, path+"/series", f.cookie, url.Values{
+		"csrf": {csrf}, "name": {"Robots"}, "position": {"2"},
+	})
+	_, related, ok := strings.Cut(edited, `id="book-related" hx-swap-oob="true"`)
+	if !ok || strings.Contains(related, "Title of second") || strings.Contains(related, "Title of first") ||
+		!strings.Contains(related, "Title of earlier") || strings.Index(related, "Title of earlier") >= strings.Index(related, "Title of later") {
+		t.Fatalf("edited shelf should show the other volumes in series order: %s", edited)
+	}
+	_, bob := f.get(t, path, f.readerCookie(t))
+	if strings.Contains(bob, "Robots") || strings.Contains(bob, "Title of second") || strings.Contains(bob, "book-discovery") {
+		t.Fatal("another reader saw a personal assignment or a book in an ungranted folder")
+	}
+	_, reset := f.postFragment(t, path+"/series/reset", f.cookie, url.Values{"csrf": {csrf}})
+	if !strings.Contains(reset, "Title of second") || strings.Contains(reset, "Title of earlier") {
+		t.Fatal("reset did not restore the folder series shelf")
+	}
+}
+
+func TestBookDiscoveryUsesPersonalMetadata(t *testing.T) {
+	f, b := overrideFixture(t)
+	id := f.observe(t, store.ObservedBook{
+		RelativePath: "other.epub", SizeBytes: 10, ContentSHA256: "other", Title: "Other",
+		Series:       []store.ObservedSeries{{Name: "Macondo"}},
+		Contributors: []store.ObservedContributor{{Name: overrideCatalogAuthor, Role: store.ContributorRoleAuthor}},
+	})
+	b.write(t, f, "u1", "writer", 1, "title", `"My title"`)
+	b.write(t, f, "u1", "writer", 1, "author", `"My credit"`)
+	_, page := f.get(t, "/ui/books/"+id, f.cookie)
+	_, shelves, _ := strings.Cut(page, `id="book-related"`)
+	for _, want := range []string{"In this series", "More by the author", "../entities/series/" + b.series,
+		"../entities/contributors/" + b.contributor} {
+		if !strings.Contains(shelves, want) {
+			t.Errorf("missing %q in %s", want, shelves)
+		}
+	}
+	if strings.Count(shelves, "My title") != 2 || strings.Count(shelves, "My credit") != 2 {
+		t.Fatal("both shelves should show personal titles and author credits")
+	}
+	_, edited := f.get(t, "/ui/books/"+b.id, f.cookie)
+	if strings.Contains(edited, "More by the author") {
+		t.Fatal("a typed author has no linked contributor")
+	}
+	_, bob := f.get(t, "/ui/books/"+id, f.readerCookie(t))
+	if strings.Contains(bob, "My title") || strings.Contains(bob, "My credit") {
+		t.Fatal("another reader saw a private edit")
+	}
+}
+
+func TestBookDiscoveryLimitsAndExclusions(t *testing.T) {
+	f := newBooksFixture(t)
+	now := time.Now().UTC()
+	current := observeSeriesBook(t, f, "now.epub", "Current book", "Stories", 1, now)
+	for i := 15; i >= 2; i-- {
+		name := "volume-" + strconv.Itoa(i)
+		observeSeriesBook(t, f, name+".epub", name, "Stories", float64(i), now)
+	}
+	_, page := f.get(t, "/ui/books/"+current, f.cookie)
+	_, shelves, _ := strings.Cut(page, `id="book-related"`)
+	series, author, ok := strings.Cut(shelves, "More by the author")
+	if !ok || strings.Count(series, "/cover?size=thumbnail") != 12 || strings.Count(author, "/cover?size=thumbnail") != 12 ||
+		strings.Contains(shelves, current) || !strings.Contains(series, "volume-13") || strings.Contains(series, "volume-14") {
+		t.Fatalf("expected 12 other books per shelf in catalog order: %s", shelves)
+	}
+}
+
+func TestBookDiscoveryOmitsMissingFilesAndNonAuthors(t *testing.T) {
+	f := newBooksFixture(t)
+	now := time.Now().UTC()
+	observeSeriesBook(t, f, "gone.epub", "Gone", "Stories", 2, now)
+	_, err := f.st.ReconcileFolder(t.Context(), f.folder, []store.ObservedBook{{
+		RelativePath: "only.epub", SizeBytes: 10, ContentSHA256: "only", Title: "Only",
+		Series:       []store.ObservedSeries{{Name: "Stories"}},
+		Contributors: []store.ObservedContributor{{Name: "Series Author", Role: store.ContributorRoleAuthor}},
+	}, {
+		RelativePath: "edited.epub", SizeBytes: 10, ContentSHA256: "edited", Title: "Edited",
+		Contributors: []store.ObservedContributor{{Name: "Series Author", Role: "editor"}},
+	}}, true, now.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"only.epub", "edited.epub"} {
+		_, page := f.get(t, "/ui/books/"+f.bookAt(t, path), f.cookie)
+		if strings.Contains(page, "book-discovery") || strings.Contains(page, "book-synopsis") {
+			t.Errorf("%s unexpectedly offers discovery or a synopsis", path)
+		}
+	}
+}
+
+func TestBookDiscoveryUsesFirstLinkedAuthor(t *testing.T) {
+	f := newBooksFixture(t)
+	author := store.ObservedContributor{Name: "First", Role: store.ContributorRoleAuthor, Position: 1}
+	coauthor := store.ObservedContributor{Name: "Second", Role: store.ContributorRoleAuthor, Position: 2}
+	observe := func(title string, credits ...store.ObservedContributor) string {
+		t.Helper()
+		return f.observe(t, store.ObservedBook{
+			RelativePath: title + ".epub", Title: title, ContentSHA256: title, SizeBytes: 10,
+			Contributors: credits,
+		})
+	}
+	id := observe("Together", author, coauthor)
+	observe("Both roles", author, store.ObservedContributor{Name: author.Name, Role: "editor"})
+	observe("Other author", coauthor)
+	_, page := f.get(t, "/ui/books/"+id, f.cookie)
+	_, related, _ := strings.Cut(page, `id="book-related"`)
+	if !strings.Contains(related, "More by the author") || strings.Contains(related, "In this series") ||
+		strings.Count(related, "Both roles") != 1 || strings.Contains(related, "Other author") {
+		t.Fatalf("expected just the first author's other book: %s", related)
 	}
 }
