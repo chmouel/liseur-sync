@@ -65,7 +65,7 @@
         </li>
         <li>
           <h3>Approve the charges</h3>
-          <p>OpenAI receives the full text and bills the server’s account for each language. Tick the box if you agree. Choose <b>Start translation</b> for one language or <b>Queue 2 languages</b> for French and Spanish together.</p>
+          <p>OpenAI receives the full text and bills the server’s account for each language. Check the <a href="#cost">cost estimate</a> and tick the box if you agree. Choose <b>Start translation</b> for one language or <b>Queue 2 languages</b> for French and Spanish together.</p>
         </li>
       </ol>
       <p>LiseurSync adds one language at a time. You can close the page, keep reading and check progress under <b>Languages</b>.</p>
@@ -98,14 +98,19 @@
 <section class="band" id="setup" aria-labelledby="setup-title">
   <div class="wrap">
     <div>
-      <h2 id="setup-title">If you run the server</h2>
-      <p>You’ll need an OpenAI API key with billing set up. Anyone who can open a book will be able to request a paid translation using your account.</p>
+      <h2 id="setup-title">Set up translations</h2>
+      <p>Translations use the OpenAI key and text model on your library server. If you haven’t added a key there for <a href="../narrate/">audiobooks</a>, check your <a href="https://platform.openai.com/settings/organization/billing/overview">API billing</a> and <a href="https://platform.openai.com/api-keys">create an OpenAI API key</a>. OpenAI bills API usage separately from ChatGPT.</p>
+      <p>Sign in as an administrator on your library server. Under <b>Settings → Administration → Narration</b>, make sure <b>Enable narration</b> is checked. It’s on by default.</p>
+      <p>Open <b>Administration → Translation</b>. If there’s no key yet, choose <b>Add OpenAI key</b>, paste the key and choose <b>Save</b>. Check <b>Advanced → Text model</b> to see which model you’re using. The default is <code>gpt-6-luna</code>.</p>
+      <p>If you set <code>OPENAI_API_KEY</code> in the server environment, the key is read-only here.</p>
       <a class="button" href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#narration-server">Deployment guide</a>
     </div>
     <div>
-      <h3>Set up translations once</h3>
-      <p>In <b>Settings → Administration</b>, make sure <b>Narration</b> is on. Then open <b>Translation</b>, choose <b>Add OpenAI key</b>, paste your key and choose <b>Save</b>.</p>
-      <p>If you already added a key for <a href="../narrate/">audiobooks</a> on this server, translations use the same one.</p>
+      <h3 id="cost">What does a whole book cost?</h3>
+      <p>For an 80,000-word English novel at <b>Standard</b> quality, budget roughly <b>$0.15 for one language</b> or <b>$0.30 for two</b> with GPT-6 Luna.</p>
+      <p>That example assumes 500,000 input tokens ($0.05) and 200,000 output tokens ($0.10) per language. LiseurSync translates in sections, sending nearby passages and a style guide along with the text.</p>
+      <p>As of December 27, 2026, <a href="https://developers.openai.com/api/docs/pricing">OpenAI’s standard rates</a> are $0.10 per million uncached input tokens and $0.50 per million output tokens. The language pair and retries affect the total. <b>Literary</b> adds a review pass.</p>
+      <p>Anyone who can open the book can request a translation or preview at your expense.</p>
     </div>
   </div>
 </section>
