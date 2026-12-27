@@ -20,11 +20,7 @@ import (
 // that only an admin writes the shared layer, and that the mutations are
 // CSRF-checked like every other web UI write.
 
-// postFragment is postForm as htmx sends it, and it keeps the body,
-// which most of these assertions are about: the assign dialog answers
-// with itself. The HX-Request header is what tells the server the
-// answer is going to be swapped into a page that already exists rather
-// than becoming one.
+// postFragment submits a form as htmx and keeps the response fragment.
 func (f *booksFixture) postFragment(
 	t *testing.T, path string, cookie *http.Cookie, form url.Values,
 ) (*http.Response, string) {
@@ -144,7 +140,7 @@ func TestSeriesShelfIsPerReader(t *testing.T) {
 	_, form := f.getFragment(t, "/ui/books/"+bookID+"/series", f.cookie)
 	csrf := csrfFrom(t, form)
 	resp, _ := f.postFragment(t, "/ui/books/"+bookID+"/series", f.cookie,
-		url.Values{"csrf": {csrf}, "name": {""}, "position": {""}})
+		url.Values{"csrf": {csrf}})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("clearing the series: %d", resp.StatusCode)
 	}
@@ -180,7 +176,7 @@ func TestSeriesAssignAddsAndResets(t *testing.T) {
 	if !strings.Contains(form, "Foundation") {
 		t.Fatalf("the dialog does not show what the folder said:\n%s", form)
 	}
-	if strings.Contains(form, "Back to what the folder says") {
+	if strings.Contains(form, "Restore defaults") {
 		t.Error("a reset is offered when there is no claim to reset")
 	}
 	csrf := csrfFrom(t, form)
@@ -192,14 +188,13 @@ func TestSeriesAssignAddsAndResets(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("assigning: %d", resp.StatusCode)
 	}
-	if !strings.Contains(after, "The Robot Novels") {
-		t.Errorf("the claimed series is not in the dialog:\n%s", after)
+	if !strings.Contains(after, "The Robot Novels #2") || !strings.Contains(after, `hx-swap-oob="true"`) ||
+		strings.Contains(after, "series-assign-form") {
+		t.Errorf("save should replace the header and close the editor:\n%s", after)
 	}
-	if !strings.Contains(after, "Back to what the folder says") {
-		t.Error("no reset offered after a claim")
-	}
-	if !strings.Contains(after, "The folder says: Foundation #1") {
-		t.Errorf("the dialog does not say what a reset would restore:\n%s", after)
+	_, editor := f.getFragment(t, "/ui/books/"+bookID+"/series", f.cookie)
+	if !strings.Contains(editor, "Restore defaults") || !strings.Contains(editor, "From folder: Foundation #1") {
+		t.Errorf("no reset preview after a claim:\n%s", editor)
 	}
 	// The book page follows, because the claim is what the catalog now
 	// resolves to for this reader.
@@ -216,7 +211,7 @@ func TestSeriesAssignAddsAndResets(t *testing.T) {
 	if strings.Contains(reset, "The Robot Novels") {
 		t.Error("the claim survived its own reset")
 	}
-	if !strings.Contains(reset, "This is what the folder says") {
+	if !strings.Contains(reset, "Foundation #1") || !strings.Contains(reset, "Defaults restored") {
 		t.Errorf("after a reset the dialog does not say so:\n%s", reset)
 	}
 }
@@ -281,12 +276,13 @@ func TestSeriesDialogURLsResolveFromTheBookPage(t *testing.T) {
 	csrf := csrfFrom(t, form)
 	_, after := f.postFragment(t, "/ui/books/"+bookID+"/series", f.cookie,
 		url.Values{"csrf": {csrf}, "name": {"The Robot Novels"}, "position": {"2"}})
-	if !resolves("the saved dialog", after)["/ui/books/"+bookID+"/series/reset"] {
+	resolves("the updated header", after)
+	_, editor := f.getFragment(t, "/ui/books/"+bookID+"/series", f.cookie)
+	if !resolves("the reopened editor", editor)["/ui/books/"+bookID+"/series/reset"] {
 		t.Error("no reset offered after a claim")
 	}
 
-	// The refusal and the reset re-render the same fragment, and each
-	// used to get its prefix from its own deeper route.
+	// Both the validation response and the reset resolve from the book page.
 	_, bad := f.postFragment(t, "/ui/books/"+bookID+"/series", f.cookie,
 		url.Values{"csrf": {csrf}, "name": {"Foundation"}, "position": {"soon"}})
 	resolves("the refused dialog", bad)
@@ -313,8 +309,27 @@ func TestSeriesAssignRefusesBadPosition(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("a position that is not a number: %d, want 400", resp.StatusCode)
 	}
-	if !strings.Contains(body, "has to be a number") {
+	if !strings.Contains(body, "Enter a book number") || !strings.Contains(body, `value="soon"`) || !strings.Contains(body, `aria-invalid="true"`) {
 		t.Errorf("no complaint in the re-rendered dialog:\n%s", body)
+	}
+}
+
+func TestSeriesEditorRejectsIncompleteAndDuplicateRows(t *testing.T) {
+	f := newBooksFixture(t)
+	id := seriesBook(t, f, "one", "Foundation", 1)
+	path := "/ui/books/" + id + "/series"
+	_, form := f.getFragment(t, path, f.cookie)
+	csrf := csrfFrom(t, form)
+	resp, body := f.postFragment(t, path, f.cookie, url.Values{
+		"csrf": {csrf}, "name": {"A Saga", "a  saga", ""}, "position": {"1", "2", "3"},
+	})
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "already listed") ||
+		!strings.Contains(body, "Enter a series name") || !strings.Contains(body, `value="3"`) {
+		t.Errorf("missing row errors or draft: %s", body)
+	}
+	_, page := f.get(t, "/ui/books/"+id, f.cookie)
+	if !strings.Contains(page, "Foundation #1") {
+		t.Fatal("an invalid list changed the book")
 	}
 }
 
@@ -365,6 +380,52 @@ func TestSeriesSharedLayerNeedsAdmin(t *testing.T) {
 	if !strings.Contains(page, "Everyone&#39;s Series") &&
 		!strings.Contains(page, "Everyone's Series") {
 		t.Errorf("the shared claim did not reach another reader:\n%s", page)
+	}
+}
+
+func TestSeriesRestorePreviewsSharedDefault(t *testing.T) {
+	f := newBooksFixture(t)
+	id := seriesBook(t, f, "one", "Foundation", 1)
+	path := "/ui/books/" + id + "/series"
+	if err := f.st.SetUserAdmin(t.Context(), "u1", true); err != nil {
+		t.Fatal(err)
+	}
+	admin := f.login(t, "alice")
+	_, editor := f.getFragment(t, path, admin)
+	csrf := csrfFrom(t, editor)
+	f.postFragment(t, path, admin, url.Values{"csrf": {csrf}, "name": {"My shelf"}})
+	_, header := f.postFragment(t, path, admin, url.Values{
+		"csrf": {csrf}, "scope": {"shared"}, "name": {"Shared shelf"}, "position": {"2.5"},
+	})
+	if !strings.Contains(header, "My shelf") || !strings.Contains(header, "Shared series saved") {
+		t.Errorf("sharing should leave a personal choice in effect: %s", header)
+	}
+	_, editor = f.getFragment(t, path, admin)
+	if !strings.Contains(editor, "Shared series: Shared shelf #2.5") || strings.Contains(editor, "From folder:") {
+		t.Errorf("reset should preview the shared assignment: %s", editor)
+	}
+	_, header = f.postFragment(t, path+"/reset", admin, url.Values{"csrf": {csrf}})
+	if !strings.Contains(header, "Shared shelf #2.5") {
+		t.Errorf("reset did not show the shared assignment: %s", header)
+	}
+	_, editor = f.getFragment(t, path, admin)
+	if !strings.Contains(editor, "Restore shared defaults") || !strings.Contains(editor, "From folder: Foundation #1") ||
+		strings.Contains(editor, `value="shared" checked`) {
+		t.Errorf("editing a shared choice should still default to personal: %s", editor)
+	}
+}
+
+func TestSeriesPositionEditKeepsRenamedShelf(t *testing.T) {
+	f := newBooksFixture(t)
+	bookID := seriesBook(t, f, "one", "Foundation", 1)
+	id := seriesIDFor(t, f, "Foundation")
+	path := "/ui/books/" + bookID + "/series"
+	_, form := f.getFragment(t, path, f.cookie)
+	csrf := csrfFrom(t, form)
+	f.postFragment(t, "/ui/entities/series/"+id+"/name", f.cookie, url.Values{"csrf": {csrf}, "name": {"Saga"}})
+	_, header := f.postFragment(t, path, f.cookie, url.Values{"csrf": {csrf}, "name": {"Saga"}, "position": {"1.5"}})
+	if !strings.Contains(header, "entities/series/"+id) || !strings.Contains(header, "Saga #1.5") {
+		t.Errorf("changing a number moved the book to another shelf: %s", header)
 	}
 }
 
@@ -463,8 +524,8 @@ func TestSeriesAssignWorksWithoutScripting(t *testing.T) {
 	if !strings.Contains(page, `id="series-assign"`) {
 		t.Error("the page does not have the dialog open")
 	}
-	if strings.Contains(page, "Change this book's series") {
-		t.Error("the page shows the placeholder link as well as the dialog")
+	if !strings.Contains(page, `id="series-assign-form"`) || !strings.Contains(page, "Clear a name") {
+		t.Error("missing the editor or its no-script removal instructions")
 	}
 
 	// Saving redirects back to the book page rather than answering with

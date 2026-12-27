@@ -257,9 +257,68 @@ check(await evalIn(`document.querySelector('.libraryshelf .cover-thumb').closest
   document.querySelector('.libraryshelf td:nth-child(2) a').href + '/read'`),
   'the list cover should open the reader');
 await evalIn(`document.querySelector('.libraryshelf td:nth-child(2) a').click()`);
-await waitFor(`document.querySelector('.bookorganization') && document.readyState === 'complete'`,
+await waitFor(`document.querySelector('.series-edit') && document.readyState === 'complete'`,
   'book details');
 await checkWidth('Book details');
-await evalIn(`document.querySelector('.bookorganization').open = true`);
+await evalIn(`document.querySelector('.book-information').open = true`);
 await checkWidth('Expanded book details');
+
+const click = selector => evalIn(`document.querySelector('${selector}').click()`);
+const edit = async () => {
+  await click('.series-edit');
+  await waitFor(`document.activeElement.matches('.assignrow input[name=name]')`, 'series name focus');
+};
+const saved = async () => {
+  await waitFor(`!document.querySelector('#series-assign-form') &&
+    document.activeElement.matches('.series-edit')`, 'series editor to close');
+  check(await evalIn(`document.querySelector('.book-information').open`),
+    'editing a series should leave other sections open');
+};
+const save = () => click('#series-assign-form [type=submit]');
+await edit();
+await checkWidth('Series editor');
+await evalIn(`document.querySelector('.assignrow input').value = 'First series'`);
+await click('.series-add');
+await evalIn(`document.activeElement.value = 'Another series';
+  document.querySelector('.assignrow:last-of-type [name=position]').value = 'invalid'`);
+await save();
+await waitFor(`document.activeElement.matches('[aria-invalid=true]')`, 'invalid number focus');
+check(await evalIn(`document.querySelectorAll('.assignrow [name=name]')[1].value === 'Another series'`),
+  'validation should preserve the draft');
+await evalIn(`document.activeElement.value = '1.5'`);
+await save();
+await saved();
+check(await evalIn(`document.querySelectorAll('#book-series a[href*="entities/series/"]').length === 2 &&
+  document.querySelector('#book-series').textContent.includes('Another series #1.5')`),
+  'saving should immediately show both linked series and the corrected number');
+await checkWidth('Series links');
+
+await S('Emulation.setDeviceMetricsOverride', {
+  width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
+});
+await edit();
+await click('.series-remove');
+await click('.series-add');
+await evalIn(`document.activeElement.value = 'First';
+  document.activeElement.dispatchEvent(new Event('input', { bubbles: true }))`);
+await waitFor(`document.querySelector('#series-names option')?.value === 'First series'`,
+  'suggestions on an added row');
+await click('.series-cancel');
+await saved();
+await edit();
+check(await evalIn(`document.querySelectorAll('.assignrow').length === 2 &&
+    document.querySelector('.assignrow input').value === 'Another series'`),
+  'cancel should discard the removal');
+await click('.series-remove');
+await click('.series-remove');
+await save();
+await saved();
+check(await evalIn(`document.querySelector('.series-edit').textContent.includes('Add to series')`),
+  'removing the final series should offer to add one');
+await edit();
+await click('#series-reset-form button');
+await saved();
+await edit();
+check(await evalIn(`!document.querySelector('#series-reset-form')`),
+  'restoring defaults should leave no override');
 process.exit(0);

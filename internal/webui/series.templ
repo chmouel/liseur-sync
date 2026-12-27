@@ -309,119 +309,158 @@ templ seriesVolumeRow(prefix, csrf string, vol SeriesVolume) {
 	</li>
 }
 
-// -------------------------------------------------------------------
-// The assign dialog
-// -------------------------------------------------------------------
-
-// seriesAssignForm is an htmx fragment that replaces itself, so saving
-// leaves the reader on the book page with the dialog showing what was
-// saved. Everything in it works without scripting too: the form posts
-// normally and the server answers with the same fragment.
-templ seriesAssignForm(prefix, csrf string, v SeriesAssignView) {
-	<div id="series-assign" class="book-organization-section">
-		<h2>Series</h2>
-		if v.Problem != "" {
-			<p class="error" role="alert">{ v.Problem }</p>
+// A successful post clears the editor and replaces the series links above
+// the title in the same response.
+templ bookSeries(prefix string, v SeriesAssignView, notice string) {
+	<div class="book-series" id="book-series"
+		if notice != "" {
+			hx-swap-oob="true"
 		}
-		<p class="muted">{ seriesSourceSentence(v.Source) }</p>
-		<form
-			id="series-assign-form"
-			method="post"
-			action={ prefix + "books/" + v.BookID + "/series" }
-			hx-post={ prefix + "books/" + v.BookID + "/series" }
+	>
+		for _, row := range v.Current {
+			<a href={ prefix + uiEntity("series", row.SeriesID) }>
+				{ row.Name }
+				if row.Position != "" {
+					{ "#" + row.Position }
+				}
+			</a>
+		}
+		<a
+			class="series-edit"
+			href={ prefix + "books/" + v.BookID + "/series" }
+			hx-get={ prefix + "books/" + v.BookID + "/series" }
 			hx-target="#series-assign"
-			hx-swap="outerHTML"
+			aria-controls="series-assign"
+			if v.Source == "personal" {
+				title="Only you see this series choice"
+			} else if v.Source == "shared" {
+				title="Shared with all readers"
+			}
 		>
-			<input type="hidden" name="csrf" value={ csrf }/>
-			<datalist id="series-names"></datalist>
-			<div class="assignhead" aria-hidden="true">
-				<span>Series</span>
-				<span>Book no.</span>
-			</div>
-			<div class="assignrows">
-				for _, row := range v.Current {
-					@seriesAssignRowFields(prefix, row)
-				}
-				// Always one blank row, so adding a series takes no
-				// clicking about first.
-				@seriesAssignRowFields(prefix, SeriesAssignRow{})
-			</div>
-			<p class="muted">
-				Clear a name to take the book out of that series. Clear them
-				all to say it is in none.
-			</p>
-			if v.CanShare {
-				<label title="Share these series assignments with other readers. Leave unchecked to organize only your own shelves." class="check">
-					<input type="checkbox" name="scope" value="shared" checked?={ v.Shared }/>
-					Everybody sees this
-				</label>
+			if len(v.Current) == 0 && v.Source != "" {
+				<span aria-hidden="true">+</span> Add to series
+			} else {
+				<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 21l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L4 16zM14 6l4 4"/></svg>
+				Edit series
 			}
-			if v.CanReset {
-				<p class="muted">{ seriesFolderNote(v.Folder) }</p>
-			}
-			<div class="assignactions">
-				<button class="btn primary" type="submit">Save</button>
-				if v.CanReset {
-					// The undo button sits here so it reads as the other
-					// half of one decision, and names the form below it.
-					<button class="btn" type="submit" form="series-reset-form">
-						if v.Shared {
-							Undo the shared arrangement
-						} else {
-							Back to what the folder says
-						}
-					</button>
-				}
-			</div>
-		</form>
-		if v.CanReset {
-			<form
-				id="series-reset-form"
-				method="post"
-				action={ prefix + "books/" + v.BookID + "/series/reset" }
-				hx-post={ prefix + "books/" + v.BookID + "/series/reset" }
-				hx-target="#series-assign"
-				hx-swap="outerHTML"
-			>
-				<input type="hidden" name="csrf" value={ csrf }/>
-				if v.Shared && v.CanShare {
-					<input type="hidden" name="scope" value="shared"/>
-				}
-			</form>
+		</a>
+		if notice != "" {
+			<span class="series-notice" role="status">{ notice }</span>
 		}
 	</div>
 }
 
-// seriesAssignRowFields is one row: a series and this book's number in
-// it. The placeholders are a reminder, not the label — they vanish as
-// soon as there is anything to read, so the fields carry a name of their
-// own for anybody not looking at the column headings.
+templ seriesAssignForm(prefix, csrf string, v SeriesAssignView, fullPage bool) {
+	<form
+		id="series-assign-form"
+		method="post"
+		action={ prefix + "books/" + v.BookID + "/series" }
+		hx-post={ prefix + "books/" + v.BookID + "/series" }
+		hx-target="#series-assign"
+		hx-disabled-elt="#series-assign button, #series-assign input"
+	>
+		<input type="hidden" name="csrf" value={ csrf }/>
+		if v.Problem != "" {
+			<p class="error" role="alert">{ v.Problem }</p>
+		}
+		<datalist id="series-names"></datalist>
+		<div class="assignhead" aria-hidden="true">
+			<span>Series name</span>
+			<span>Book no.</span>
+		</div>
+		<div class="assignrows">
+			for _, row := range v.Current {
+				@seriesAssignRowFields(prefix, row)
+			}
+			if len(v.Current) == 0 {
+				@seriesAssignRowFields(prefix, SeriesAssignRow{})
+			} else if fullPage {
+				<noscript>
+					@seriesAssignRowFields(prefix, SeriesAssignRow{})
+					Clear a name to remove the book from that series.
+				</noscript>
+			}
+		</div>
+		<template>@seriesAssignRowFields(prefix, SeriesAssignRow{})</template>
+		<p class="series-empty muted">This book will have no series.</p>
+		<button class="series-add" type="button">+ Add another series</button>
+		if v.CanShare {
+			<label class="check">
+				<input type="checkbox" name="scope" value="shared" checked?={ v.Share }/>
+				Share with all readers
+			</label>
+			if v.Source == "personal" {
+				<p class="series-share-note muted">Your personal series will still appear here.</p>
+			}
+		}
+		<div class="assignactions">
+			<button class="btn primary" type="submit">Save changes</button>
+			<a class="btn series-cancel" href={ prefix + "books/" + v.BookID }>Cancel</a>
+			<span class="htmx-indicator muted" role="status">Saving…</span>
+		</div>
+	</form>
+	if v.RestorePreview != "" {
+		<form
+			id="series-reset-form"
+			method="post"
+			action={ prefix + "books/" + v.BookID + "/series/reset" }
+			hx-post={ prefix + "books/" + v.BookID + "/series/reset" }
+			hx-target="#series-assign"
+			hx-disabled-elt="#series-assign button, #series-assign input"
+		>
+			<input type="hidden" name="csrf" value={ csrf }/>
+			if v.ResetShared {
+				<input type="hidden" name="scope" value="shared"/>
+				<button type="submit">Restore shared defaults</button>
+			} else {
+				<button type="submit">Restore defaults</button>
+			}
+			<span class="muted">{ v.RestorePreview }</span>
+			<span class="htmx-indicator muted" role="status">Restoring…</span>
+		</form>
+	}
+}
+
 templ seriesAssignRowFields(prefix string, row SeriesAssignRow) {
-	<p class="assignrow">
-		<input title="Enter a series name or choose a suggestion. Clear the name to remove the book from this series."
+	<div class="assignrow">
+		<input
 			type="text"
 			name="name"
 			value={ row.Name }
-			placeholder="Series"
+			placeholder="Series name"
 			aria-label="Series name"
+			if row.NameError != "" {
+				aria-invalid="true"
+			}
 			list="series-names"
 			autocomplete="off"
 			hx-get={ prefix + "entities/series/suggest" }
 			hx-trigger="input changed delay:300ms"
 			hx-target="#series-names"
 			hx-swap="innerHTML"
-			hx-sync="this:replace"
+			hx-sync="#series-names:replace"
+			hx-disabled-elt="unset"
 		/>
-		<input title="The book’s place in the series. Use a decimal such as 1.5 for a story between volumes."
+		<input
 			type="text"
 			name="position"
 			value={ row.Position }
-			placeholder="#"
+			placeholder="—"
 			aria-label="Number in the series"
+			if row.PositionError != "" {
+				aria-invalid="true"
+			}
 			inputmode="decimal"
 			size="4"
 		/>
-	</p>
+		<button class="series-remove" type="button" aria-label="Remove series" title="Remove series">×</button>
+		if row.NameError != "" {
+			<span class="series-error" role="alert">{ row.NameError }</span>
+		}
+		if row.PositionError != "" {
+			<span class="series-error" role="alert">{ row.PositionError }</span>
+		}
+	</div>
 }
 
 // seriesSuggestions fills the shared datalist. One list for every field

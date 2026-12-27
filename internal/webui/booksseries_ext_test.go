@@ -13,103 +13,51 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
-// The book page's Library organization card (ADR-0018). It used to be a
-// heading and a button, so the only way to learn which series a book was
-// in was to open the editor, and a reader whose own claim sat on top of
-// what the folder said could not see that it did.
-
-// organizationCard is the series part of that card, cut out so an
-// assertion about it cannot be satisfied by the chips in the hero.
-func organizationCard(t *testing.T, page string) string {
-	t.Helper()
-	start := strings.Index(page, `id="series-assign"`)
-	if start < 0 {
-		t.Fatalf("no series section on the book page:\n%s", page)
-	}
-	card := page[start:]
-	if end := strings.Index(card, "<h2>File</h2>"); end >= 0 {
-		card = card[:end]
-	}
-	return card
-}
-
 func TestBookPageNamesTheSeriesWithoutOpeningTheEditor(t *testing.T) {
 	f := newBooksFixture(t)
 	bookID := seriesBook(t, f, "first", "Foundation", 1)
 
-	resp, page := f.get(t, "/ui/books/"+bookID, f.cookie)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("book page: %d", resp.StatusCode)
+	_, page := f.get(t, "/ui/books/"+bookID, f.cookie)
+	head, _, ok := strings.Cut(page, "<h1>")
+	if !ok || !strings.Contains(head, "Foundation #1") || !strings.Contains(head, "Edit series") {
+		t.Fatal("expected series, number and edit action above the title")
 	}
-	card := organizationCard(t, page)
-	if !strings.Contains(card, "Foundation") {
-		t.Errorf("the card does not name the series:\n%s", card)
-	}
-	if !strings.Contains(card, "#1") {
-		t.Errorf("the card does not say where the book sits:\n%s", card)
-	}
-	if !strings.Contains(card, "This is what the folder says.") {
-		t.Errorf("the card does not say which layer it is reading:\n%s", card)
-	}
-	// The folder is the layer in force, so repeating it underneath
-	// would say the same thing twice.
-	if strings.Contains(card, "The folder says:") {
-		t.Errorf("the card quotes the folder against itself:\n%s", card)
-	}
-	// The editor is still a click away rather than rendered into every
-	// book page.
-	if !strings.Contains(card, "Change this book's series") {
-		t.Errorf("the card no longer offers the editor:\n%s", card)
+	if strings.Count(page, "Foundation #1") != 1 || strings.Contains(page, "Library organization") {
+		t.Fatal("duplicate series display on book page")
 	}
 }
 
-func TestBookPageSaysWhatTheFolderSaidUnderneathAClaim(t *testing.T) {
+func TestBookPageSeriesPreviewIsPersonal(t *testing.T) {
 	f := newBooksFixture(t)
 	bookID := seriesBook(t, f, "first", "Foundation", 1)
-
-	_, form := f.getFragment(t, "/ui/books/"+bookID+"/series", f.cookie)
-	resp, _ := f.postFragment(t, "/ui/books/"+bookID+"/series", f.cookie,
-		url.Values{
-			"csrf": {csrfFrom(t, form)},
-			"name": {"Second Foundation"}, "position": {""},
-		})
+	book := "/ui/books/" + bookID
+	_, form := f.getFragment(t, book+"/series", f.cookie)
+	resp, _ := f.postFragment(t, book+"/series", f.cookie, url.Values{
+		"csrf": {csrfFrom(t, form)}, "name": {"Second Foundation"},
+	})
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("claiming a series: %d", resp.StatusCode)
 	}
-
-	_, page := f.get(t, "/ui/books/"+bookID, f.cookie)
-	card := organizationCard(t, page)
-	if !strings.Contains(card, "Second Foundation") {
-		t.Errorf("the card does not name the claimed series:\n%s", card)
+	_, page := f.get(t, book, f.cookie)
+	_, editor := f.getFragment(t, book+"/series", f.cookie)
+	if !strings.Contains(page, "Second Foundation") || !strings.Contains(editor, "From folder: Foundation #1") {
+		t.Error("expected the personal series and a preview of the folder default")
 	}
-	if !strings.Contains(card, "You arranged this. Only you see it.") {
-		t.Errorf("the card does not say whose arrangement this is:\n%s", card)
-	}
-	if !strings.Contains(card, "The folder says: Foundation #1.") {
-		t.Errorf("the card does not say what the claim covers up:\n%s", card)
-	}
-
-	// A claim is one reader's. Another account sees the folder's answer
-	// and is told nothing about the claim or that one exists.
 	bob := f.login(t, "bob")
-	_, theirs := f.get(t, "/ui/books/"+bookID, bob)
-	theirCard := organizationCard(t, theirs)
-	if strings.Contains(theirCard, "Second Foundation") {
-		t.Errorf("one reader's claim is on another reader's book page:\n%s", theirCard)
-	}
-	if !strings.Contains(theirCard, "This is what the folder says.") {
-		t.Errorf("the folder's answer is not what a stranger sees:\n%s", theirCard)
+	_, theirs := f.get(t, book, bob)
+	_, theirEditor := f.getFragment(t, book+"/series", bob)
+	if !strings.Contains(theirs, "Foundation #1") || strings.Contains(theirs+theirEditor, "Second Foundation") ||
+		strings.Contains(theirEditor, "Restore defaults") {
+		t.Error("another reader should only see the folder series")
 	}
 }
 
-func TestBookPageSaysWhenABookIsInNoSeries(t *testing.T) {
+func TestBookPageOffersToAddAStandaloneBook(t *testing.T) {
 	f := newBooksFixture(t)
 	bookID := f.addBook(t, "loner", []byte(strings.Repeat("web-epub", 50)))
-
 	_, page := f.get(t, "/ui/books/"+bookID, f.cookie)
-	card := organizationCard(t, page)
-	if !strings.Contains(card, "This book is in no series.") {
-		t.Errorf("the card says nothing about a book in no series:\n%s", card)
+	if !strings.Contains(page, "Add to series") {
+		t.Error("a standalone book should offer to add a series")
 	}
 }
 
@@ -136,11 +84,6 @@ func TestSeriesDialogFieldsAreNamed(t *testing.T) {
 	}
 }
 
-// TestSeriesResetWorksWithoutScripting is the guard on splitting the two
-// buttons apart. Save and undo submit different forms, and putting them
-// on one line means the undo button sits inside the form it does not
-// belong to and names its own. That is only correct if a browser with no
-// scripting still resets from it.
 func TestSeriesResetWorksWithoutScripting(t *testing.T) {
 	f := newBooksFixture(t)
 	bookID := seriesBook(t, f, "first", "Foundation", 1)
@@ -159,11 +102,8 @@ func TestSeriesResetWorksWithoutScripting(t *testing.T) {
 	}
 
 	_, withClaim := f.get(t, "/ui/books/"+bookID+"/series", f.cookie)
-	if !strings.Contains(withClaim, `form="series-reset-form"`) {
-		t.Errorf("the undo button does not name the form it submits:\n%s", withClaim)
-	}
 	if !strings.Contains(withClaim, `id="series-reset-form"`) {
-		t.Errorf("the form the undo button names is not on the page:\n%s", withClaim)
+		t.Errorf("missing reset form:\n%s", withClaim)
 	}
 
 	if resp := f.postForm(t, "/ui/books/"+bookID+"/series/reset", f.cookie,
@@ -173,44 +113,30 @@ func TestSeriesResetWorksWithoutScripting(t *testing.T) {
 	}
 
 	_, back := f.get(t, "/ui/books/"+bookID, f.cookie)
-	card := organizationCard(t, back)
-	if strings.Contains(card, "Second Foundation") {
-		t.Errorf("the claim survived the undo:\n%s", card)
-	}
-	if !strings.Contains(card, "This is what the folder says.") {
-		t.Errorf("the book did not go back to the folder's answer:\n%s", card)
+	if strings.Contains(back, "Second Foundation") || !strings.Contains(back, "Foundation #1") {
+		t.Error("restoring defaults did not bring back the folder series")
 	}
 }
 
-// seriesLayersUnreadable is a store whose series layers never come back.
-// The card reads them separately from the chips in the hero, so it is
-// the one part of the page that can lose them on its own.
-type seriesLayersUnreadable struct{ store.Store }
+type bookRelationsUnreadable struct{ store.Store }
 
-func (seriesLayersUnreadable) BookSeriesLayers(
-	context.Context, string, string,
-) (store.BookSeriesLayers, error) {
-	return store.BookSeriesLayers{}, errors.New("the layers did not come back")
+func (bookRelationsUnreadable) CatalogBookRelationsForBooks(
+	context.Context, string, []string,
+) (store.CatalogBookRelations, error) {
+	return store.CatalogBookRelations{}, errors.New("could not load relations")
 }
 
 func TestBookPageDoesNotClaimNoSeriesWhenItCouldNotLook(t *testing.T) {
 	f := newBooksFixture(t)
 	bookID := seriesBook(t, f, "first", "Foundation", 1)
 
-	f.ui.St = seriesLayersUnreadable{f.ui.St}
+	f.ui.St = bookRelationsUnreadable{f.ui.St}
 
 	resp, page := f.get(t, "/ui/books/"+bookID, f.cookie)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("book page: %d", resp.StatusCode)
 	}
-	card := organizationCard(t, page)
-	// Saying nothing is the honest answer. Saying "in no series" would
-	// be a read failure dressed up as a fact about the book, and the
-	// book is in Foundation.
-	if strings.Contains(card, "This book is in no series.") {
-		t.Errorf("a failed read told the reader the book is in no series:\n%s", card)
-	}
-	if !strings.Contains(card, "Change this book's series") {
-		t.Errorf("the card stopped offering the editor:\n%s", card)
+	if strings.Contains(page, "Add to series") || !strings.Contains(page, "Edit series") {
+		t.Error("a failed series read should still offer editing without reporting an empty shelf")
 	}
 }

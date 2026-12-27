@@ -259,7 +259,7 @@ func (s *Server) handleLanguages(w http.ResponseWriter, r *http.Request, a store
 	v.Open = true
 	w.Header().Set("HX-Retarget", "#languages")
 	_ = languagesCard(prefix, csrfFor(a), v).Render(r.Context(), w)
-	_ = editionDownload(prefix, v, true).Render(r.Context(), w)
+	_ = bookDownload(prefix, id, current, true).Render(r.Context(), w)
 	_ = editionLink(prefix, csrfFor(a), v, true).Render(r.Context(), w)
 }
 

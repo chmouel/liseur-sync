@@ -602,33 +602,21 @@ func splitProblem(err error) string {
 // Assigning
 // -------------------------------------------------------------------
 
-// SeriesAssignView is the dialog on a book page: what the folder said,
-// what has been claimed over it, and what this reader may write.
 type SeriesAssignView struct {
-	BookID string
-	Title  string
-	// Current is the effective membership, which is what the form is
-	// prefilled from.
-	Current []SeriesAssignRow
-	// Folder is what the last pass observed, shown so a reader can see
-	// what a reset would restore.
-	Folder []SeriesAssignRow
-	// Source names the layer in force.
-	Source string
-	// CanReset is false when there is nothing claimed to reset.
-	CanReset bool
-	// CanShare is an admin: only they write the layer everybody sees.
-	CanShare bool
-	// Shared is true when the claim in force is the shared one, which a
-	// non-admin can see but not change.
-	Shared  bool
-	Problem string
+	BookID          string
+	Current         []SeriesAssignRow
+	Source          string
+	CanShare, Share bool
+	ResetShared     bool
+	RestorePreview  string
+	Problem         string
 }
 
 type SeriesAssignRow struct {
-	SeriesID string
-	Name     string
-	Position string
+	SeriesID                 string
+	Name                     string
+	Position                 string
+	NameError, PositionError string
 }
 
 func assignRows(list []store.BookSeries) []SeriesAssignRow {
@@ -662,7 +650,7 @@ func (s *Server) handleSeriesAssignForm(
 		return
 	}
 	fragmentHTML(w)
-	seriesAssignForm(bookPagePrefix(v.BookID), csrfFor(a), v).Render(r.Context(), w)
+	seriesAssignForm(seriesPrefix(r, v.BookID), csrfFor(a), v, false).Render(r.Context(), w)
 }
 
 // bookPageWithDialog draws the whole book page with the series dialog
@@ -684,8 +672,8 @@ func (s *Server) bookPageWithDialog(
 		http.NotFound(w, r)
 		return
 	}
-	page.SeriesAssign = &v
-	if v.Problem != "" {
+	page.SeriesEditor = &v
+	if r.Method == http.MethodPost || v.Problem != "" {
 		w.WriteHeader(http.StatusBadRequest)
 	}
 	bookPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), page).
@@ -695,84 +683,129 @@ func (s *Server) bookPageWithDialog(
 func (s *Server) assignView(
 	r *http.Request, u *store.User, bookID string,
 ) (SeriesAssignView, bool) {
-	book, err := s.St.CatalogBookByID(r.Context(), u.ID, bookID)
-	if err != nil {
-		return SeriesAssignView{}, false
-	}
-	layers, err := s.St.BookSeriesLayers(r.Context(), readerID(u), bookID)
+	layers, err := s.St.BookSeriesLayers(r.Context(), u.ID, bookID)
 	if err != nil {
 		return SeriesAssignView{}, false
 	}
 	v := SeriesAssignView{
-		BookID: book.ID, Title: book.Title,
+		BookID:   bookID,
 		Current:  assignRows(layers.Effective),
-		Folder:   assignRows(layers.Folder),
 		Source:   string(layers.Source),
-		CanShare: u != nil && u.IsAdmin,
-		Shared:   layers.Source == store.SeriesSourceShared,
+		CanShare: u.IsAdmin,
 	}
-	// A reader can undo their own claim always, and the shared one only
-	// if they are the admin who could have written it.
-	v.CanReset = layers.Personal != nil ||
-		(layers.Shared != nil && v.CanShare)
+	v.ResetShared = layers.Source == store.SeriesSourceShared && u.IsAdmin
+	if layers.Source == store.SeriesSourcePersonal && layers.Shared != nil {
+		v.RestorePreview = "Shared series: " + seriesList(assignRows(layers.Shared))
+	} else if layers.Source == store.SeriesSourcePersonal || v.ResetShared {
+		v.RestorePreview = "From folder: " + seriesList(assignRows(layers.Folder))
+	}
 	return v, true
 }
 
-// handleSeriesAssign takes the form. The whole form is the claim: the
-// rows left in it are the book's series, and clearing them all says the
-// book is in none.
+func (v SeriesAssignView) scope() store.SeriesSource {
+	if v.Share {
+		return store.SeriesSourceShared
+	}
+	return store.SeriesSourcePersonal
+}
+
+func (s *Server) seriesEdit(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) (SeriesAssignView, bool) {
+	if !s.checkCSRF(r, a) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return SeriesAssignView{}, false
+	}
+	v, ok := s.assignView(r, u, r.PathValue("id"))
+	if !ok {
+		http.NotFound(w, r)
+		return SeriesAssignView{}, false
+	}
+	v.Share = r.FormValue("scope") == string(store.SeriesSourceShared)
+	if v.Share && !v.CanShare {
+		s.assignProblem(w, r, a, u, v, "Only an administrator changes what everybody sees.")
+		return SeriesAssignView{}, false
+	}
+	return v, true
+}
+
+// The submitted rows replace the entire membership, including an empty list.
 func (s *Server) handleSeriesAssign(
 	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
 ) {
-	if !s.checkCSRF(r, a) {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	v, ok := s.seriesEdit(w, r, a, u)
+	if !ok {
 		return
 	}
-	bookID := r.PathValue("id")
-	scope := store.SeriesSourcePersonal
-	if r.FormValue("scope") == string(store.SeriesSourceShared) {
-		if u == nil || !u.IsAdmin {
-			s.assignProblem(w, r, u, a, bookID,
-				"Only an administrator changes what everybody sees.")
-			return
-		}
-		scope = store.SeriesSourceShared
+	items, valid := v.assignmentItems(r)
+	if !valid {
+		s.assignProblem(w, r, a, u, v, "")
+		return
 	}
+	if _, err := s.St.SetBookSeriesOverride(
+		r.Context(), u.ID, v.BookID, v.scope(), items,
+		store.SeriesClaimMutation{At: time.Now().UTC()},
+	); err != nil {
+		s.assignProblem(w, r, a, u, v, "That could not be saved.")
+		return
+	}
+	notice := "Series saved"
+	if v.Share {
+		notice = "Shared series saved"
+		if v.Source == string(store.SeriesSourcePersonal) {
+			notice += ". Your personal series still applies."
+		}
+	}
+	s.renderAssign(w, r, u, v.BookID, notice)
+}
 
-	names := r.Form["name"]
-	positions := r.Form["position"]
+func (v *SeriesAssignView) assignmentItems(r *http.Request) ([]store.SeriesClaimItem, bool) {
+	// A renamed shelf keeps its original fold key. Reuse its id when
+	// only the number changed so the displayed name cannot create a new shelf.
+	existing := make(map[string]string, len(v.Current))
+	for _, row := range v.Current {
+		existing[metadata.NormalizeName(row.Name)] = row.SeriesID
+	}
+	names, positions := r.Form["name"], r.Form["position"]
+	v.Current = make([]SeriesAssignRow, 0, len(names))
 	items := make([]store.SeriesClaimItem, 0, len(names))
+	seen := make(map[string]bool)
+	valid := true
 	for i, name := range names {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			// A blank row is how the form says "remove this one", so it
-			// is dropped rather than refused.
+		key := metadata.NormalizeName(name)
+		// The plain form includes a spare row and removes a series by
+		// clearing its name. Only the inline editor has a remove button.
+		if key == "" && !isHTMXRequest(r) {
 			continue
 		}
-		item := store.SeriesClaimItem{Name: name}
+		v.Current = append(v.Current, SeriesAssignRow{Name: name})
+		row := &v.Current[len(v.Current)-1]
 		if i < len(positions) {
-			raw := strings.TrimSpace(positions[i])
-			if raw != "" {
-				p, err := strconv.ParseFloat(raw, 64)
-				if err != nil || math.IsNaN(p) || math.IsInf(p, 0) {
-					s.assignProblem(w, r, u, a, bookID,
-						"A position has to be a number, like 3 or 1.5.")
-					return
-				}
+			row.Position = positions[i]
+		}
+		if key == "" {
+			row.NameError = "Enter a series name or remove this row."
+			valid = false
+			continue
+		}
+		if seen[key] {
+			row.NameError = "This series is already listed."
+			valid = false
+		}
+		seen[key] = true
+		item := store.SeriesClaimItem{SeriesID: existing[key], Name: strings.TrimSpace(name)}
+		if raw := strings.TrimSpace(row.Position); raw != "" {
+			p, err := strconv.ParseFloat(strings.Replace(raw, ",", ".", 1), 64)
+			if err != nil || math.IsNaN(p) || math.IsInf(p, 0) {
+				row.PositionError = "Enter a book number such as 2 or 1.5."
+				valid = false
+			} else {
 				item.Position = &p
 			}
 		}
 		items = append(items, item)
 	}
-
-	if _, err := s.St.SetBookSeriesOverride(
-		r.Context(), readerID(u), bookID, scope, items,
-		store.SeriesClaimMutation{At: time.Now().UTC()},
-	); err != nil {
-		s.assignProblem(w, r, u, a, bookID, "That could not be saved.")
-		return
-	}
-	s.renderAssign(w, r, u, a, bookID, "series saved")
+	return items, valid
 }
 
 // handleSeriesReset drops a claim so the book goes back to what the
@@ -780,39 +813,24 @@ func (s *Server) handleSeriesAssign(
 func (s *Server) handleSeriesReset(
 	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
 ) {
-	if !s.checkCSRF(r, a) {
-		http.Error(w, "forbidden", http.StatusForbidden)
+	v, ok := s.seriesEdit(w, r, a, u)
+	if !ok {
 		return
-	}
-	bookID := r.PathValue("id")
-	scope := store.SeriesSourcePersonal
-	if r.FormValue("scope") == string(store.SeriesSourceShared) {
-		if u == nil || !u.IsAdmin {
-			s.assignProblem(w, r, u, a, bookID,
-				"Only an administrator changes what everybody sees.")
-			return
-		}
-		scope = store.SeriesSourceShared
 	}
 	if _, err := s.St.ClearBookSeriesOverride(
-		r.Context(), readerID(u), bookID, scope,
+		r.Context(), u.ID, v.BookID, v.scope(),
 		store.SeriesClaimMutation{At: time.Now().UTC()},
 	); err != nil {
-		s.assignProblem(w, r, u, a, bookID, "That could not be undone.")
+		s.assignProblem(w, r, a, u, v, "Could not restore the series. Try again.")
 		return
 	}
-	s.renderAssign(w, r, u, a, bookID, "back to what the folder says")
+	s.renderAssign(w, r, u, v.BookID, "Defaults restored")
 }
 
 func (s *Server) renderAssign(
 	w http.ResponseWriter, r *http.Request,
-	u *store.User, a store.AuthSession, bookID, notice string,
+	u *store.User, bookID, notice string,
 ) {
-	v, ok := s.assignView(r, u, bookID)
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
 	if !isHTMXRequest(r) {
 		// A plain form post, so a plain redirect back to the book page:
 		// the reader gets a whole page, and reloading it does not save
@@ -823,22 +841,30 @@ func (s *Server) renderAssign(
 			http.StatusSeeOther)
 		return
 	}
-	fragmentHTML(w)
-	seriesAssignForm(bookPagePrefix(bookID), csrfFor(a), v).Render(r.Context(), w)
-}
-
-// assignProblem re-renders the dialog carrying its complaint, rather
-// than replacing the page with an error: the reader's typing is still
-// on screen and they are one correction away from being done.
-func (s *Server) assignProblem(
-	w http.ResponseWriter, r *http.Request,
-	u *store.User, a store.AuthSession, bookID, problem string,
-) {
 	v, ok := s.assignView(r, u, bookID)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
+	fragmentHTML(w)
+	bookSeries(seriesPrefix(r, bookID), v, notice).Render(r.Context(), w)
+}
+
+// A direct visit to the editor leaves the browser one level deeper
+// than the usual book page, including for subsequent htmx requests.
+func seriesPrefix(r *http.Request, bookID string) string {
+	prefix := bookPagePrefix(bookID)
+	if current, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil &&
+		strings.HasSuffix(current.Path, "/books/"+bookID+"/series") {
+		return "../" + prefix
+	}
+	return prefix
+}
+
+func (s *Server) assignProblem(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+	v SeriesAssignView, problem string,
+) {
 	v.Problem = problem
 	if !isHTMXRequest(r) {
 		s.bookPageWithDialog(w, r, a, u, v)
@@ -846,7 +872,7 @@ func (s *Server) assignProblem(
 	}
 	fragmentHTML(w)
 	w.WriteHeader(http.StatusBadRequest)
-	seriesAssignForm(bookPagePrefix(bookID), csrfFor(a), v).Render(r.Context(), w)
+	seriesAssignForm(seriesPrefix(r, v.BookID), csrfFor(a), v, false).Render(r.Context(), w)
 }
 
 // handleSeriesSuggest is the typeahead behind the name field. It offers
@@ -896,8 +922,10 @@ func gapsSentence(gaps []string) string {
 	return "Books " + joinWithAnd(gaps) + " are not in the library."
 }
 
-// folderSeriesSentence says what a reset would restore.
-func folderSeriesSentence(rows []SeriesAssignRow) string {
+func seriesList(rows []SeriesAssignRow) string {
+	if len(rows) == 0 {
+		return "No series"
+	}
 	out := make([]string, 0, len(rows))
 	for _, r := range rows {
 		if r.Position != "" {
@@ -907,31 +935,6 @@ func folderSeriesSentence(rows []SeriesAssignRow) string {
 		out = append(out, r.Name)
 	}
 	return joinWithAnd(out)
-}
-
-// seriesFolderNote is what the folder says about a book. It is worth
-// saying only where a claim is in force over it, otherwise it repeats
-// what the reader is already looking at.
-func seriesFolderNote(folder []SeriesAssignRow) string {
-	if len(folder) == 0 {
-		return "The folder puts this book in no series."
-	}
-	return "The folder says: " + folderSeriesSentence(folder) + "."
-}
-
-// seriesSourceSentence names the layer a book's series came from
-// (ADR-0018). The book page and the dialog say it the same way, so a
-// reader who opens the editor is not told something new.
-func seriesSourceSentence(source string) string {
-	switch source {
-	case string(store.SeriesSourceFolder):
-		return "This is what the folder says."
-	case string(store.SeriesSourceShared):
-		return "An administrator arranged this. It is what everybody sees."
-	case string(store.SeriesSourcePersonal):
-		return "You arranged this. Only you see it."
-	}
-	return ""
 }
 
 func joinWithAnd(items []string) string {

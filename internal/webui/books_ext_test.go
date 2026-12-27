@@ -810,7 +810,7 @@ func TestBookPageCredits(t *testing.T) {
 		},
 	})
 	_, page := f.get(t, "/ui/books/"+id, f.cookie)
-	hero, info, ok := strings.Cut(page, "<summary>Book information</summary>")
+	hero, info, ok := strings.Cut(page, "<h2>Book information</h2>")
 	if !ok || !strings.Contains(hero, "Stories #2") || !strings.Contains(hero, ">Ann Author</a>") || strings.Contains(hero, "Sam Editor") {
 		t.Fatal("expected series and linked author above the metadata")
 	}

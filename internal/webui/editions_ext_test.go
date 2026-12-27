@@ -157,6 +157,32 @@ func (f editionFixture) BookEdition(context.Context, string, string, bool) (narr
 	return f.edition, true, nil
 }
 
+func TestBookMenuDownloadsAvailableEdition(t *testing.T) {
+	f := newBooksFixture(t)
+	id := f.addBook(t, "sample", browserTestEPUB(t))
+	path := "/ui/books/" + id
+	for _, tc := range []struct {
+		edition narrate.Edition
+		target  string
+	}{
+		{narrate.Edition{Job: "pending"}, "/download"},
+		{narrate.Edition{Revision: "saved", Languages: []string{"en", "fr"}}, "/languages/download"},
+	} {
+		f.ui.Downloads = editionFixture{f.api, tc.edition}
+		_, page := f.get(t, path, f.cookie)
+		_, menu, _ := strings.Cut(page, `<details class="bookmenu">`)
+		menu, _, _ = strings.Cut(menu, "</details>")
+		want := `href="../books/` + id + tc.target + `"`
+		if strings.Count(menu, "/download") != 1 || !strings.Contains(menu, want+`>Download</a>`) {
+			t.Errorf("expected a single Download action for %s, got %s", tc.target, menu)
+		}
+		_, refresh := f.getFragment(t, path+"/languages?version=previous", f.cookie)
+		if !strings.Contains(refresh, `id="edition-download" `+want+` hx-swap-oob="true">Download</a>`) {
+			t.Errorf("language refresh did not update Download to %s", tc.target)
+		}
+	}
+}
+
 func TestEditionConversionNotice(t *testing.T) {
 	f := newBooksFixture(t)
 	older := f.addBook(t, "older", browserTestEPUBVersion(t, "2.0"))

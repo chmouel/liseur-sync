@@ -82,25 +82,10 @@ type BookView struct {
 	Deletable bool
 	Notice    string
 	Problem   string
-	// SeriesAssign is the assign dialog rendered into the page rather
-	// than fetched. It is nil in the ordinary case: with scripting on,
-	// htmx swaps the dialog in where the section sits. It is set when
-	// the fragment route is reached without htmx, which is what that
-	// section's plain link does.
-	SeriesAssign *SeriesAssignView
-	// Chips are the book's entities as links: the fastest way from one
-	// book to the rest of its author or its series.
 	Authors, Contributors []ChipLink
-	Series []BookSeriesLine
-	// SeriesNow is what the organization card states before anybody
-	// opens the editor, with this book's number in each series.
-	SeriesNow []BookSeriesLine
-	// SeriesSource names the layer SeriesNow came from (ADR-0018).
-	SeriesSource string
-	// SeriesFolderNote is what the folder says, and is set only when a
-	// claim is in force over it: a reader who arranged their own shelf
-	// should be able to see what they arranged it away from.
-	SeriesFolderNote string
+	Series SeriesAssignView
+	// SeriesEditor is set on a direct visit to the editor without htmx.
+	SeriesEditor *SeriesAssignView
 	// Byline is the authors as one line, for the audio player.
 	Byline string
 	// Audio is the audiobook paired with this book, nil when there is
@@ -116,14 +101,6 @@ type BookView struct {
 	// ActiveAudioTab is the initially selected tab in the Audiobook section.
 	ActiveAudioTab string
 	AudioOpen bool
-}
-
-// BookSeriesLine is one series the organization card names: the shelf it
-// links to and where this book sits on it.
-type BookSeriesLine struct {
-	Name     string
-	Position string
-	URL      string
 }
 
 templ bookPage(prefix string, u userCtx, csrf string, b BookView) {
@@ -149,18 +126,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 		</div>
 		<div class="facts">
 			<header class="book-head">
-				if len(b.Series) > 0 {
-					<div class="book-series">
-						for _, series := range b.Series {
-							<a href={ prefix + series.URL }>
-								{ series.Name }
-								if series.Position != "" {
-									{ "#" + series.Position }
-								}
-							</a>
-						}
-					</div>
-				}
+				@bookSeries(prefix, b.Series, "")
 				<h1>{ orPlaceholder(b.Title) }</h1>
 				if b.Subtitle != "" {
 					<p class="subtitle">{ b.Subtitle }</p>
@@ -180,6 +146,11 @@ templ bookBody(prefix, csrf string, b BookView) {
 					</p>
 				}
 			</header>
+			<div id="series-assign">
+				if b.SeriesEditor != nil {
+					@seriesAssignForm(prefix, csrf, *b.SeriesEditor, true)
+				}
+			</div>
 			<div class="reading-state">
 				<form class="reading-status-picker" method="post" action={ prefix + "books/" + b.ID + "/reading-status" }>
 					<input type="hidden" name="csrf" value={ csrf }/>
@@ -242,10 +213,7 @@ templ bookBody(prefix, csrf string, b BookView) {
 					<details class="bookmenu">
 						<summary aria-label="More book actions" title="More book actions"><span aria-hidden="true">⋯</span></summary>
 						<div class="menu">
-							<a href={ prefix + "books/" + b.ID + "/download" }>Download</a>
-							if b.Edition!=nil {
-								@editionDownload(prefix, *b.Edition, false)
-							}
+							@bookDownload(prefix, b.ID, b.Edition, false)
 							if b.Offline {
 								<button class="linkish" type="button" data-offline-book={ b.ID } data-offline-digest={ b.SHA256 }>Save offline</button>
 							}
@@ -298,8 +266,13 @@ templ bookBody(prefix, csrf string, b BookView) {
 	if b.Edition!=nil {
 		@languagesCard(prefix, csrf, *b.Edition)
 	}
-	<details class="card book-information">
-		<summary>Book information</summary>
+	<details class="card fold book-information">
+		<summary>
+			<h2>Book information</h2>
+			if isEPUB(b.MediaType) {
+				<span class="fold-count muted">EPUB</span>
+			}
+		</summary>
 		<dl class="kv book-facts">
 			if b.Publisher != "" {
 				<div class="kv-item"><dt>Publisher</dt><dd>{ b.Publisher }</dd></div>
@@ -329,106 +302,55 @@ templ bookBody(prefix, csrf string, b BookView) {
 			}
 		</dl>
 	</details>
-	<details class="card bookorganization" open?={ b.SeriesAssign != nil }>
-		<summary>Library organization</summary>
-		// The editor is fetched rather than rendered: it is a store read
-		// a reader who is not editing does not need, and htmx swaps it in
-		// where this section sits. What the section says without it comes
-		// from the page's own read, so the current series is legible
-		// before anybody decides to change it. With scripting off the
-		// link is a plain link that comes back here with the editor
-		// already open.
-		if b.SeriesAssign != nil {
-			@seriesAssignForm(prefix, csrf, *b.SeriesAssign)
-		} else {
-			<div id="series-assign" class="book-organization-section">
-				<h2>Series</h2>
-				if len(b.SeriesNow) > 0 {
-					<p class="seriesnow">
-						for _, s := range b.SeriesNow {
-							<a class="chip" href={ prefix + s.URL }>
-								{ s.Name }
-								if s.Position != "" {
-									<span class="num">{ " #" + s.Position }</span>
-								}
-							</a>
-						}
-					</p>
-				} else if b.SeriesSource != "" {
-					// Only a read that succeeded can say a book is in no
-					// series. SeriesSource is set on every success, so an
-					// unset one means the layers did not come back, and
-					// the section says nothing rather than something
-					// false about somebody's shelf.
-					<p>This book is in no series.</p>
-				}
-				if b.SeriesSource != "" {
-					<p class="muted">{ seriesSourceSentence(b.SeriesSource) }</p>
-				}
-				if b.SeriesFolderNote != "" {
-					<p class="muted">{ b.SeriesFolderNote }</p>
-				}
-				<p>
-					<a
-						class="btn"
-						href={ prefix + "books/" + b.ID + "/series" }
-						hx-get={ prefix + "books/" + b.ID + "/series" }
-						hx-target="#series-assign"
-						hx-swap="outerHTML"
-					>Change this book's series</a>
+	if !b.Present || b.Deletable {
+		<details class="card fold book-files">
+			<summary>File management</summary>
+			if !b.Present {
+				<p class="muted">
+					The last look through this folder could not find this book's
+					file. Nothing has been deleted — it comes back on its own if
+					the file does.
 				</p>
-			</div>
-		}
-		if !b.Present || b.Deletable {
-			<div class="book-organization-section">
-				<h2>File</h2>
-				if !b.Present {
-					<p class="muted">
-						The last look through this folder could not find this book's
-						file. Nothing has been deleted — it comes back on its own if
-						the file does.
-					</p>
-					if b.Retirable {
-						<form
-							class="book-danger-form"
-							method="post"
-							action={ prefix + "books/" + b.ID + "/delete" }
-							hx-confirm="Remove this book from the catalog? Readers keep what they read, and the file on disk is untouched."
-						>
-							<input type="hidden" name="csrf" value={ csrf }/>
-							<button class="danger" type="submit">Remove from the catalog</button>
-							<span class="muted">
-								For a file that is not coming back. Anyone who read it keeps
-								their reading, as an entry only they can remove.
-							</span>
-						</form>
-					}
-				} else {
+				if b.Retirable {
 					<form
 						class="book-danger-form"
 						method="post"
-						action={ prefix + "books/" + b.ID + "/destroy" }
-						hx-confirm="Delete this book from the server? The file itself is deleted, for every device. This cannot be undone."
+						action={ prefix + "books/" + b.ID + "/delete" }
+						hx-confirm="Remove this book from the catalog? Readers keep what they read, and the file on disk is untouched."
 					>
 						<input type="hidden" name="csrf" value={ csrf }/>
-						<div class="book-danger-controls">
-							<button class="danger" type="submit">Delete this book</button>
-							<label title="Remove your own saved reading history as well as deleting the shared file. Other readers keep their history." class="check muted">
-								<input type="checkbox" name="forget_reading" value="true"/>
-								Also delete my reading history for it
-							</label>
-						</div>
+						<button class="danger" type="submit">Remove from the catalog</button>
 						<span class="muted">
-							The file is deleted from this server's disk. There is no
-							trash to take it back out of. Everybody's reading survives
-							unless they remove it themselves; the box above removes
-							yours.
+							For a file that is not coming back. Anyone who read it keeps
+							their reading, as an entry only they can remove.
 						</span>
 					</form>
 				}
-			</div>
-		}
-	</details>
+			} else {
+				<form
+					class="book-danger-form"
+					method="post"
+					action={ prefix + "books/" + b.ID + "/destroy" }
+					hx-confirm="Delete this book from the server? The file itself is deleted, for every device. This cannot be undone."
+				>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<div class="book-danger-controls">
+						<button class="danger" type="submit">Delete this book</button>
+						<label title="Remove your own saved reading history as well as deleting the shared file. Other readers keep their history." class="check muted">
+							<input type="checkbox" name="forget_reading" value="true"/>
+							Also delete my reading history for it
+						</label>
+					</div>
+					<span class="muted">
+						The file is deleted from this server's disk. There is no
+						trash to take it back out of. Everybody's reading survives
+						unless they remove it themselves; the box above removes
+						yours.
+					</span>
+				</form>
+			}
+		</details>
+	}
 }
 
 templ markBookForm(prefix, csrf, bookID string, finished bool) {

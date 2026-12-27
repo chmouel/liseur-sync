@@ -236,34 +236,10 @@ func (s *Server) bookView(r *http.Request, u *store.User, bookID string) (BookVi
 			languages = append(languages, formatAudioLanguage(lang))
 		}
 		v.Language = strings.Join(languages, ", ")
-		for _, ser := range rel.Series[book.ID] {
-			v.Series = append(v.Series, BookSeriesLine{
-				Position: formatSeriesPosition(ser.Position),
-				Name:     ser.Name,
-				URL:      uiEntity("series", ser.SeriesID),
-			})
-		}
+		v.Series.Current = assignRows(rel.Series[book.ID])
+		v.Series.Source = string(rel.SeriesSource[book.ID])
 	}
-	// The organization card states the book's series rather than making
-	// a reader open the editor to find out. The layers are read here
-	// rather than taken from the relations above because the card also
-	// says which layer is in force, and what the folder said underneath
-	// a claim (ADR-0018) — neither of which survives into a chip.
-	if layers, err := s.St.BookSeriesLayers(
-		r.Context(), readerID(u), book.ID,
-	); err == nil {
-		v.SeriesSource = string(layers.Source)
-		for _, ser := range layers.Effective {
-			v.SeriesNow = append(v.SeriesNow, BookSeriesLine{
-				Name:     ser.Name,
-				Position: formatSeriesPosition(ser.Position),
-				URL:      uiEntity("series", ser.SeriesID),
-			})
-		}
-		if layers.Source != store.SeriesSourceFolder {
-			v.SeriesFolderNote = seriesFolderNote(assignRows(layers.Folder))
-		}
-	}
+	v.Series.BookID = book.ID
 	return v, true
 }
 

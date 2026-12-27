@@ -52,15 +52,18 @@ templ editionStatusLink(v editionView, oob bool) {
 	</a>
 }
 
-templ editionDownload(prefix string, v editionView, oob bool) {
+templ bookDownload(prefix, id string, edition *editionView, oob bool) {
 	<a
 		id="edition-download"
-		href={ prefix + "books/" + v.ID + "/languages/download" }
-		hidden?={ v.Revision=="" }
+		if edition != nil && edition.Revision != "" {
+			href={ prefix + "books/" + id + "/languages/download" }
+		} else {
+			href={ prefix + "books/" + id + "/download" }
+		}
 		if oob {
 			hx-swap-oob="true"
 		}
-	>Download multilingual EPUB</a>
+	>Download</a>
 }
 
 templ editionFields(csrf, action string, v editionView) {
@@ -187,7 +190,7 @@ templ languagesCard(prefix, csrf string, v editionView) {
 			</div>
 			<div class="edition-actions">
 				if v.Revision!="" {
-					<a class="btn primary" href={ path + "/download" }>Download multilingual EPUB</a>
+					<a class="btn primary" href={ path + "/download" }>Download</a>
 				}
 				if v.Available && v.State!="cancelling" && v.State!="submitting" {
 					@editionPicker(path, csrf, v)

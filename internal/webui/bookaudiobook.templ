@@ -17,7 +17,12 @@ templ checkIcon() {
 // details page with tabs for Audiobookshelf, Local audio, and Spotify.
 templ bookAudiobookSection(prefix, csrf string, b BookView) {
 	<details id="audiobook" class="card fold book-audiobook" open?={ b.AudioOpen }>
-		<summary><h2>Audiobook</h2></summary>
+		<summary>
+			<h2>Audiobook</h2>
+			if b.Audio != nil && !b.Audio.Split {
+				<span class="fold-count muted">Local M4B</span>
+			}
+		</summary>
 		<script type="module" src={ prefix + "static/book-upload.js" }></script>
 		<div class="audiobook-tabs" role="tablist" aria-label="Audiobook providers">
 			if b.Audiobookshelf != nil {

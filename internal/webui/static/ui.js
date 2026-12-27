@@ -600,6 +600,50 @@
     });
   })();
 
+  const series = document.getElementById('series-assign');
+  if (series) {
+    function focusSeries() {
+      const field = series.querySelector('[aria-invalid]') || series.querySelector('input[name="name"]');
+      (field || document.querySelector('.series-edit')).focus({ preventScroll: true });
+    }
+
+    // Only the series editor returns a complete, correctable form on 400.
+    series.addEventListener('htmx:beforeSwap', function (e) {
+      if (e.detail.target === series && e.detail.xhr.status === 400) {
+        e.detail.shouldSwap = true;
+        e.detail.isError = false;
+      }
+    });
+    series.addEventListener('htmx:afterSettle', function (e) {
+      if (e.detail.target !== series) return;
+      focusSeries();
+      const notice = document.querySelector('.series-notice');
+      if (notice) setTimeout(() => notice.remove(), 4000);
+    });
+
+    series.addEventListener('click', function (e) {
+      if (e.target.closest('.series-cancel')) {
+        e.preventDefault();
+        if (series.querySelector('form.htmx-request')) return;
+        series.replaceChildren();
+        focusSeries();
+      } else if (e.target.closest('.series-add')) {
+        const row = series.querySelector('template').content.firstElementChild.cloneNode(true);
+        series.querySelector('.assignrows').append(row);
+        htmx.process(row);
+        row.querySelector('input').focus();
+      } else if (e.target.closest('.series-remove')) {
+        const row = e.target.closest('.assignrow');
+        const next = row.nextElementSibling?.querySelector('input') || row.previousElementSibling?.querySelector('input');
+        row.remove();
+        (next || series.querySelector('.series-add')).focus();
+      }
+    });
+    series.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') series.querySelector('.series-cancel')?.click();
+    });
+  }
+
   // Book page: unified Audiobook tabs and inline panel toggles.
   (function () {
     function selectAudiobookTab(section, name, moveFocus) {

@@ -1441,7 +1441,10 @@ button.linkish:hover, button.linkish:focus-visible {
 .book-hero { align-items: center; }
 .book-hero .art { box-shadow: var(--book-shadow); flex-basis: clamp(11rem, 19vw, 14rem); }
 .book-head { margin-bottom: 1.4rem; }
-.book-series { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-bottom: .45rem; font-size: .88rem; font-weight: 500; }
+.book-series {
+	display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .85rem;
+	min-height: 2rem; margin-bottom: .45rem; font-size: .88rem; font-weight: 500;
+}
 .book-head a, .book-audio-links a { text-decoration: none; }
 .book-head a:hover, .book-audio-links a:hover { text-decoration: underline; }
 .hero .facts h1 {
@@ -1492,7 +1495,7 @@ button.linkish:hover, button.linkish:focus-visible {
 .book-audio-links a { margin-top: .85rem; font-size: .875rem; }
 .book-audio-links span { color: var(--ink-dim); }
 /* Personal multilingual editions on the book page. */
-#edition-download[hidden], .edition-form [hidden] { display: none; }
+.edition-form [hidden] { display: none; }
 .edition-link a { display: inline-block; margin-top: .85rem; font-size: .875rem; text-decoration: none; }
 .edition-link a:hover { text-decoration: underline; }
 .reading-language { margin: .85rem 0 0; }
@@ -1568,11 +1571,11 @@ button.linkish:hover, button.linkish:focus-visible {
 }
 .kv.book-facts dd { margin: 0; color: var(--ink); }
 
-.bookorganization { margin-top: 1.5rem; }
-.book-organization-section { padding: .9rem 0; border-top: 1px solid var(--line-soft); }
-.book-organization-section:first-of-type { border-top: 0; padding-top: .4rem; }
-.book-organization-section:last-child { padding-bottom: 0; }
-.book-organization-section > h2 { margin-bottom: .45rem; }
+.page:has(> .book-hero) > details.card {
+	padding: 1.1rem 1.45rem;
+	margin-bottom: .8rem;
+}
+.page:has(> .book-hero) > details.card > summary { gap: .8rem; }
 .book-danger-form { display: grid; gap: .5rem; margin-top: .9rem; justify-items: start; }
 .book-danger-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
 .book-danger-controls label.check { margin: 0; font-size: .85rem; }
@@ -1680,7 +1683,7 @@ button.linkish:hover, button.linkish:focus-visible {
 	.book-hero .byline, .book-hero .subtitle { font-size: .9rem; }
 	.book-hero .cta .btn, .book-hero .bookmenu summary { min-height: 2.75rem; }
 	.book-hero .cta .btn.primary { flex: 1; padding-inline: .5rem; }
-	.book-hero .cta:has(.listen-btn) .btn.primary { flex-basis: 100%; }
+	.book-hero .cta:has(.listen-btn) .btn.primary { flex: 1 1 auto; padding-inline: .6rem; }
 	.book-hero .cta .btn.listen-btn { flex: 1; padding-inline: .5rem; }
 	.book-hero .cta .offline-status:empty, .book-audio-links:not(:has(a:not([hidden]))) { display: none; }
 	.book-audio-links a { margin: 0; }
@@ -2541,40 +2544,59 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	.volactions { flex-basis: 100%; }
 }
 
-/* The assign dialog. Each row is a name and a position, and the position
-   stays narrow so the name gets the width it needs.
-   The row selector is doubled on purpose. A row is a <p> inside a card
-   form, so `.card form p` matches it, and that rule stacks a label over
-   its field with `flex-direction: column`. Being more specific than one
-   class it won, and a flex-basis written to mean "5rem wide" was read as
-   "5rem tall". Hence two classes here, and widths rather than a basis on
-   the fields, so no surrounding direction can flip them again. */
-.assignrows { display: flex; flex-direction: column; gap: .4rem; margin: .2rem 0 .8rem; }
-.assignrows .assignrow {
-	display: flex; flex-direction: row; align-items: center;
-	gap: .5rem; margin: 0; max-width: 40rem;
+/* Book series editor */
+.series-edit, .series-add, #series-reset-form button {
+	display: inline-flex; gap: .35rem; align-items: center;
+	background: none; border: 0; padding: 0; min-height: 2.1rem;
+	color: var(--primary); font-size: .86rem; font-weight: 500;
 }
-.assignrows .assignrow > input[type="text"] { min-width: 0; }
-.assignrows .assignrow > input[name="name"] { flex: 1 1 auto; width: auto; }
-.assignrows .assignrow > input[name="position"] { flex: 0 0 auto; width: 5rem; }
-
-/* The headings for those two columns, held to the same two widths. */
-.assignhead {
-	display: flex; gap: .5rem; max-width: 40rem; margin: .8rem 0 0;
-	font-size: .8rem; color: var(--muted);
+.book-series > a + .series-edit { color: var(--ink-dim); font-size: .82rem; }
+.series-add:hover, #series-reset-form button:hover { background: none; text-decoration: underline; }
+.series-notice { color: var(--ok); font-size: .83rem; }
+#series-assign:not(:has(form)), .book-hero:has(#series-assign-form) .series-edit,
+.book-hero:has(#series-assign-form) .series-notice,
+.book-hero:has(#series-assign-form) .book-series:has(.series-edit:first-child) { display: none; }
+.book-hero:has(#series-assign-form) { align-items: flex-start; }
+#series-assign {
+	margin-bottom: 1.3rem; padding: 1rem 0; border-block: 1px solid var(--line);
+	font-size: .875rem;
 }
-.assignhead > :first-child { flex: 1 1 auto; min-width: 0; }
-.assignhead > :last-child { flex: 0 0 auto; width: 5rem; }
-
-/* Saving and undoing are two forms, so left alone they stack into a pile
-   of buttons. The undo button sits in the first form and names the
-   second one, which is what the form attribute is for. */
-.assignactions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .8rem 0 0; }
-
-/* The series a book is in, stated on the book page before the editor is
-   opened. */
-.seriesnow { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0 0 .4rem; }
-.seriesnow .num { color: var(--muted); }
+.assignhead, .assignrow {
+	display: grid; grid-template-columns: minmax(0, 1fr) 6rem 2.5rem;
+	gap: .5rem; align-items: center;
+}
+.assignhead { margin-bottom: .3rem; color: var(--ink-dim); font-size: .83rem; font-weight: 500; }
+.assignrow + .assignrow { margin-top: .65rem; }
+.assignrow input { min-width: 0; width: 100%; height: 2.6rem; font-size: 1rem; }
+.assignrow input[aria-invalid] { border-color: var(--danger); }
+.series-error { grid-column: 1 / -1; color: var(--danger); }
+.series-remove { height: 2.6rem; padding: 0; border: 0; background: none; color: var(--muted); font-size: 1.35rem; }
+.series-remove:hover { color: var(--danger); background: var(--surface-2); }
+.series-add { margin: .35rem 0; }
+#series-assign .check { margin: .5rem 0; font-size: .85rem; }
+.series-empty, .series-share-note { margin: 0; }
+.assignrows:has(.assignrow) ~ .series-empty, #series-assign-form:not(:has(.assignrow)) .assignhead,
+#series-assign-form:not(:has([name="scope"]:checked)) .series-share-note { display: none; }
+.assignactions, #series-reset-form {
+	display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .85rem;
+}
+#series-reset-form { border-top: 1px solid var(--line-soft); padding-top: .7rem; gap: .2rem .8rem; }
+#series-assign form:not(.htmx-request) .htmx-indicator { display: none; }
+#series-assign:has(form.htmx-request) .series-cancel { pointer-events: none; opacity: .5; }
+@media (scripting: none) {
+	.series-remove, .series-add { display: none; }
+	.assignhead, .assignrow { grid-template-columns: minmax(0, 1fr) 6rem; }
+}
+@media (max-width: 46em) {
+	.page:has(> .book-hero) > details.card { padding: .95rem; }
+	.book-hero:has(#series-assign-form) { align-items: center; }
+	#series-assign { margin: 0; }
+	.book-series { gap: 0 .6rem; }
+	.book-series .series-edit { font-size: .78rem; }
+	.assignhead, .assignrow { grid-template-columns: minmax(0, 1fr) 4.7rem 2.5rem; gap: .35rem; }
+	.assignrow input { padding: .45rem; }
+	#series-assign button, #series-assign .btn { min-height: 2.75rem; }
+}
 
 /* The names a merge or a split made lead to a shelf (ADR-0021). Each is
    a statement and the button that takes it back, so they sit on one
@@ -3200,12 +3222,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 		width: 2.75rem; height: 2.75rem; margin: -.6rem -.425rem -.65rem 0;
 	}
 	.bookcard .bookmenu summary { padding-bottom: .3rem; }
-	.bookrelations .chip,
-	.seriesnow .chip { min-height: 44px; padding: .35rem .75rem; }
-	.bookorganization td a {
-		display: inline-flex; align-items: center;
-		min-height: 44px; padding-inline: .5rem; margin-block: -.5rem;
-	}
+	.bookrelations .chip { min-height: 44px; padding: .35rem .75rem; }
 
 	/* The footer lives in the margin under the text, and its height is
 	   that margin (#1a2fe33 kept it from covering a line). Growing the
