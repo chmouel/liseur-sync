@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/chmouel/liseur-sync/internal/narrate/audio"
@@ -62,15 +63,44 @@ func decode(ctx context.Context, wav []byte) ([]byte, error) {
 
 func packageBook(ctx context.Context, dir string, b *book, ends []int64) error {
 	var meta strings.Builder
-	escape := strings.NewReplacer("\\", "\\\\", ";", "\\;", "#", "\\#", "=", "\\=", "\r", " ", "\n", " ")
-	fmt.Fprintf(&meta, ";FFMETADATA1\ntitle=%s\nartist=%s\ndescription=AI-generated audiobook narration.\n", escape.Replace(strings.TrimSpace(b.Title)), escape.Replace(strings.TrimSpace(b.Author)))
+	escape := strings.NewReplacer("\\", "\\\\", ";", "\\;", "#", "\\#", "=", "\\=", "\r", " ", "\n", "\\\n")
+	meta.WriteString(";FFMETADATA1\n")
+	tag := func(key, value string) {
+		if value = strings.TrimSpace(value); value != "" {
+			// FFmpeg continues a line even after a doubled trailing backslash.
+			// Terminate its C string before the newline in that case.
+			if strings.HasSuffix(value, "\\") {
+				value += "\x00"
+			}
+			fmt.Fprintf(&meta, "%s=%s\n", key, escape.Replace(value))
+		}
+	}
+	tag("title", b.Title)
+	tag("album", b.Title)
+	tag("artist", b.Author)
+	tag("album_artist", b.Author)
+	tag("description", b.Description)
+	tag("synopsis", b.Description)
+	tag("date", b.PublishedDate)
+	tag("genre", strings.Join(b.Subjects, ", "))
+	var groups []string
+	for _, series := range b.Series {
+		group := series.Name
+		if series.Position != nil {
+			group += " #" + strconv.FormatFloat(*series.Position, 'f', -1, 64)
+		}
+		groups = append(groups, group)
+	}
+	tag("grouping", strings.Join(groups, ", "))
+	tag("comment", "AI-generated audiobook narration.")
 	var start int64
 	for i, title := range b.titles {
 		end := ends[i] / bytesPerMS
 		if end <= start {
 			return fmt.Errorf("empty chapter %d", i+1)
 		}
-		fmt.Fprintf(&meta, "[CHAPTER]\nTIMEBASE=1/1000\nSTART=%d\nEND=%d\ntitle=%s\n", start, end, escape.Replace(title))
+		fmt.Fprintf(&meta, "[CHAPTER]\nTIMEBASE=1/1000\nSTART=%d\nEND=%d\n", start, end)
+		tag("title", title)
 		start = end
 	}
 	if err := os.WriteFile(filepath.Join(dir, "chapters.txt"), []byte(meta.String()), 0600); err != nil {

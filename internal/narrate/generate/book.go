@@ -2,6 +2,7 @@ package generate
 
 import (
 	"bytes"
+	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -11,18 +12,23 @@ import (
 	"strings"
 	"unicode/utf16"
 
+	catalog "github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/narrate/epub"
 	"golang.org/x/net/html"
 )
 
 type book struct {
-	Title     string   `xml:"-"`
-	Author    string   `xml:"-"`
-	Language  string   `xml:"-"`
-	Titles    []string `xml:"metadata>title"`
-	Authors   []string `xml:"metadata>creator"`
-	Languages []string `xml:"metadata>language"`
-	Meta      []struct {
+	Title         string           `xml:"-"`
+	Author        string           `xml:"-"`
+	Language      string           `xml:"-"`
+	Description   string           `xml:"-"`
+	PublishedDate string           `xml:"-"`
+	Subjects      []string         `xml:"-"`
+	Series        []catalog.Series `xml:"-"`
+	Titles        []string         `xml:"metadata>title"`
+	Authors       []string         `xml:"metadata>creator"`
+	Languages     []string         `xml:"metadata>language"`
+	Meta          []struct {
 		Name    string `xml:"name,attr"`
 		Content string `xml:"content,attr"`
 	} `xml:"metadata>meta"`
@@ -44,7 +50,7 @@ type paragraph struct {
 	href            string
 }
 
-func readBook(file string, preview bool) (*book, error) {
+func readBook(ctx context.Context, file string, preview bool) (*book, error) {
 	a, err := epub.OpenArchive(file)
 	if err != nil {
 		return nil, err
@@ -58,12 +64,30 @@ func readBook(file string, preview bool) (*book, error) {
 	if err := xml.Unmarshal(raw, &b); err != nil {
 		return nil, err
 	}
-	b.Title = firstNonempty(b.Titles)
+	// Keep the basic credits for OPFs without namespaces or beyond catalog limits.
+	metadata, _ := catalog.ParseMetadataDocument(ctx, raw, catalog.DefaultLimits())
+	b.Title = metadata.Title
+	if b.Title == "" {
+		b.Title = firstNonempty(b.Titles)
+	}
 	b.Language = firstNonempty(b.Languages)
+	b.PublishedDate = metadata.PublishedDate
+	b.Subjects = metadata.Subjects
+	b.Series = metadata.Series
+	if metadata.Description != "" {
+		b.Description, _ = epub.ChapterText([]byte(metadata.Description))
+	}
 	var authors []string
-	for _, author := range b.Authors {
-		if author = strings.TrimSpace(author); author != "" {
-			authors = append(authors, author)
+	for _, c := range metadata.Contributors {
+		if c.Role == "author" {
+			authors = append(authors, c.Name)
+		}
+	}
+	if len(metadata.Contributors) == 0 {
+		for _, author := range b.Authors {
+			if author = strings.TrimSpace(author); author != "" {
+				authors = append(authors, author)
+			}
 		}
 	}
 	b.Author = strings.Join(authors, ", ")

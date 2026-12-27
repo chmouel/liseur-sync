@@ -134,7 +134,7 @@ func (c Client) Run(ctx context.Context, dir string, opts Options, fallback stri
 			return err
 		}
 	}
-	b, err := readBook(filepath.Join(dir, "book.epub"), opts.Preview)
+	b, err := readBook(ctx, filepath.Join(dir, "book.epub"), opts.Preview)
 	if err != nil {
 		return err
 	}

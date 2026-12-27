@@ -16,9 +16,12 @@ import (
 )
 
 func TestTranslationRoundTrip(t *testing.T) {
-	path := testEPUBWithNavigation(t, `<title>Rain</title><creator>Jane</creator><language>en</language>`,
+	path := testEPUBWithAssets(t, `<dc:title>Rain</dc:title><dc:creator>Jane</dc:creator><dc:language>en</dc:language>
+		<dc:description>A rainy day.</dc:description><dc:subject>Weather</dc:subject><dc:subject>Poetry</dc:subject>
+		<dc:publisher>Cloud Press</dc:publisher><dc:date>2024</dc:date>
+		<meta name="calibre:series" content="Seasons"/><meta name="calibre:series_index" content="2"/>`,
 		`<p xml:lang="en" id="start">A <em>quiet</em> day.</p><code>skip</code><span translate="no">Jane</span>`,
-		`<html lang='en'><nav><a href='ch.xhtml#start'>One</a></nav></html>`)
+		`<html lang='en'><nav><a href='ch.xhtml#start'>One</a></nav></html>`, nil)
 	a, err := epub.OpenArchive(path)
 	if err != nil {
 		t.Fatal(err)
@@ -28,14 +31,20 @@ func TestTranslationRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b.Paragraphs) != 3 || b.Paragraphs[1].Text != "A ⟦1⟧quiet⟦2⟧ day." {
+	original := []string{"Rain", "A rainy day.", "Weather", "Poetry", "A ⟦1⟧quiet⟦2⟧ day.", "One"}
+	if len(b.Paragraphs) != len(original) {
 		t.Fatalf("%+v", b.Paragraphs)
 	}
-	lines := []string{"Pluie & <vent>", "Une journée calme.", "Un"}
+	for i, want := range original {
+		if got := b.Paragraphs[i].Text; got != want {
+			t.Fatalf("block %d = %q, want %q", i, got, want)
+		}
+	}
+	lines := []string{"Pluie & <vent>", "Un jour de pluie.", "Météo", "Poésie", "Une journée calme.", "Un"}
 	if b.Write(a, io.Discard, lines) == nil {
 		t.Fatal("accepted missing emphasis")
 	}
-	lines[1] = "Une journée ⟦1⟧calme⟦2⟧."
+	lines[4] = "Une journée ⟦1⟧calme⟦2⟧."
 	var out bytes.Buffer
 	if err := b.Write(a, &out, lines); err != nil {
 		t.Fatal(err)
@@ -50,15 +59,28 @@ func TestTranslationRoundTrip(t *testing.T) {
 	}
 	defer func() { _ = translated.Close() }()
 	for file, want := range map[string]string{
-		"package.opf": `<title>Pluie &amp; &lt;vent&gt;</title><creator>Jane</creator><language>fr</language>`,
-		"ch.xhtml":    `<p xml:lang="fr" id="start">Une journée <em>calme</em>.</p><code>skip</code><span translate="no">Jane</span>`,
-		"nav.xhtml":   `<html lang='fr'><nav><a href='ch.xhtml#start'>Un</a>`,
+		"package.opf": `<dc:title>Pluie &amp; &lt;vent&gt;</dc:title><dc:creator>Jane</dc:creator><dc:language>fr</dc:language>
+		<dc:description>Un jour de pluie.</dc:description><dc:subject>Météo</dc:subject><dc:subject>Poésie</dc:subject>
+		<dc:publisher>Cloud Press</dc:publisher><dc:date>2024</dc:date>`,
+		"ch.xhtml":  `<p xml:lang="fr" id="start">Une journée <em>calme</em>.</p><code>skip</code><span translate="no">Jane</span>`,
+		"nav.xhtml": `<html lang='fr'><nav><a href='ch.xhtml#start'>Un</a>`,
 	} {
 		got, err := translated.Read(file)
 		if err != nil || !strings.Contains(string(got), want) {
 			t.Fatalf("%s: %s (%v)", file, got, err)
 		}
 	}
+	t.Run("M4B", func(t *testing.T) {
+		tags := probeBook(t, dest, "Un", false)
+		for key, want := range map[string]string{
+			"title": "Pluie & <vent>", "artist": "Jane", "description": "Un jour de pluie.",
+			"genre": "Météo, Poésie", "date": "2024", "grouping": "Seasons #2",
+		} {
+			if got := tags[key]; got != want {
+				t.Errorf("%s = %q, want %q", key, got, want)
+			}
+		}
+	})
 }
 
 func TestTranslateReviewResume(t *testing.T) {
@@ -185,7 +207,8 @@ func TestTranslatePreview(t *testing.T) {
 }
 
 func TestAddRenditions(t *testing.T) {
-	src := testEPUBWithNavigation(t, "<language>en</language>", `<p id="one">Hello</p><p>Again</p>`, `<html><body><a href="ch.xhtml#one">Hello</a></body></html>`)
+	const metadata = `<dc:language>en</dc:language><dc:title>Rain</dc:title><dc:description>A rainy day.</dc:description><dc:subject>Weather</dc:subject>`
+	src := testEPUBWithAssets(t, metadata, `<p id="one">Hello</p><p>Again</p>`, `<html><body><a href="ch.xhtml#one">Hello</a></body></html>`, nil)
 	for _, lang := range []string{"fr", "es"} {
 		a, err := epub.OpenArchive(src)
 		if err != nil {
@@ -215,7 +238,7 @@ func TestAddRenditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
-	for file, want := range map[string]string{"ch.xhtml": `id="one">Hello`, "liseur-fr-ch.xhtml": "frHello", "liseur-es-ch.xhtml": "esHello", "liseur-es-nav.xhtml": "liseur-es-ch.xhtml#one", "liseur-fr-package.opf": "liseur-fr-ch.xhtml", "liseur-renditions.xhtml": "liseur-es-ch.xhtml#liseur-p2"} {
+	for file, want := range map[string]string{"package.opf": metadata, "ch.xhtml": `id="one">Hello`, "liseur-fr-ch.xhtml": "frHello", "liseur-es-ch.xhtml": "esHello", "liseur-es-nav.xhtml": "liseur-es-ch.xhtml#one", "liseur-fr-package.opf": "liseur-fr-ch.xhtml", "liseur-renditions.xhtml": "liseur-es-ch.xhtml#liseur-p2"} {
 		raw, err := a.Read(file)
 		if err != nil || !strings.Contains(string(raw), want) {
 			t.Fatalf("%s: %s %v", file, raw, err)

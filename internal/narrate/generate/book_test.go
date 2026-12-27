@@ -14,16 +14,16 @@ import (
 	"strings"
 	"testing"
 
-	catalog "github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/config"
+	catalog "github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/narrate/epub"
 )
 
 func testEPUB(t *testing.T, metadata, chapter string) string {
-	return testEPUBWithNavigation(t, metadata, chapter, "")
+	return testEPUBWithAssets(t, metadata, chapter, "", nil)
 }
 
-func testEPUBWithNavigation(t *testing.T, metadata, chapter, nav string) string {
+func testEPUBWithAssets(t *testing.T, metadata, chapter, nav string, cover []byte) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "book.epub")
 	file, err := os.Create(path)
@@ -47,12 +47,16 @@ func testEPUBWithNavigation(t *testing.T, metadata, chapter, nav string) string 
 	}
 	_, _ = io.WriteString(mime, "application/epub+zip")
 	add("META-INF/container.xml", "<container><rootfiles><rootfile full-path='package.opf'/></rootfiles></container>")
-	navManifest := ""
+	extraManifest := ""
 	if nav != "" {
-		navManifest = "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+		extraManifest = "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
 		add("nav.xhtml", nav)
 	}
-	add("package.opf", "<package version='3.0'><metadata>"+metadata+"</metadata><manifest><item id='c' href='ch.xhtml' media-type='application/xhtml+xml'/>"+navManifest+"</manifest><spine><itemref idref='c'/></spine></package>")
+	if cover != nil {
+		extraManifest += `<item id="cover" href="cover.png" properties="cover-image" media-type="image/png"/>`
+		add("cover.png", string(cover))
+	}
+	add("package.opf", `<package version="3.0" xmlns="http://www.idpf.org/2007/opf" xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata>`+metadata+"</metadata><manifest><item id='c' href='ch.xhtml' media-type='application/xhtml+xml'/>"+extraManifest+"</manifest><spine><itemref idref='c'/></spine></package>")
 	add("ch.xhtml", "<html><body>"+chapter+"</body></html>")
 	if err := z.Close(); err != nil {
 		t.Fatal(err)
@@ -107,7 +111,7 @@ func TestLegacyOPFBookPreparation(t *testing.T) {
 		}
 	})
 	t.Run("speech", func(t *testing.T) {
-		b, err := readBook(path, false)
+		b, err := readBook(t.Context(), path, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -136,8 +140,8 @@ func TestLegacyOPFBookPreparation(t *testing.T) {
 
 func TestReadBookDeepNavigationFallsBackToHeading(t *testing.T) {
 	nav := "<nav>" + strings.Repeat("<div>", 600) + "<a href='ch.xhtml'>Broken navigation</a>" + strings.Repeat("</div>", 600) + "</nav>"
-	path := testEPUBWithNavigation(t, "<title>Test</title><language>en</language>", "<h1>Chapter heading</h1><p>Text.</p>", nav)
-	book, err := readBook(path, false)
+	path := testEPUBWithAssets(t, "<title>Test</title><language>en</language>", "<h1>Chapter heading</h1><p>Text.</p>", nav, nil)
+	book, err := readBook(t.Context(), path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,14 +154,14 @@ func TestReadBookPreviewLimitAndRepeatedMetadata(t *testing.T) {
 	path := testEPUB(t,
 		"<title>Main title</title><title>Subtitle</title><creator>Alice</creator><creator>Bob</creator><language>fr-FR</language><language>en-GB</language>",
 		"<p>"+strings.Repeat("語", 3500)+"</p>")
-	full, err := readBook(path, false)
+	full, err := readBook(t.Context(), path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if full.Title != "Main title" || full.Author != "Alice, Bob" || full.Language != "fr-FR" {
 		t.Fatalf("unexpected metadata title=%q author=%q language=%q", full.Title, full.Author, full.Language)
 	}
-	preview, err := readBook(path, true)
+	preview, err := readBook(t.Context(), path, true)
 	if err != nil {
 		t.Fatal(err)
 	}
