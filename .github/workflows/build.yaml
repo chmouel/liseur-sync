@@ -85,6 +85,8 @@ jobs:
           docker pull "$IMAGE"
           docker run --rm --entrypoint sh "$IMAGE" -ec '
             test "$(id -u)" = 65532
+            test "$(stat -c %a /tmp)" = 1777
+            mktemp /tmp/liseur-sync.XXXXXX
             ffmpeg -version
             ffprobe -version
           '
