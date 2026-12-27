@@ -292,6 +292,16 @@ check(await evalIn(`document.querySelectorAll('#book-series a[href*="entities/se
   document.querySelector('#book-series').textContent.includes('Another series #1.5')`),
   'saving should immediately show both linked series and the corrected number');
 await checkWidth('Series links');
+await edit();
+await click('.series-browse');
+check(await evalIn(`document.querySelectorAll('#series-choices [role=option]:not([hidden])').length === 2`),
+  'the picker should offer existing series without typing');
+await checkWidth('Open series picker');
+await click('#series-choices [role=option]:nth-child(2)');
+check(await evalIn(`document.activeElement.value === 'First series' && document.querySelector('#series-choices').hidden`),
+  'choosing a series should fill the focused field and close the list');
+await click('.series-cancel');
+await saved();
 
 await S('Emulation.setDeviceMetricsOverride', {
   width: 1280, height: 900, deviceScaleFactor: 1, mobile: false,
@@ -299,10 +309,13 @@ await S('Emulation.setDeviceMetricsOverride', {
 await edit();
 await click('.series-remove');
 await click('.series-add');
-await evalIn(`document.activeElement.value = 'First';
+await evalIn(`document.activeElement.value = 'Anoth';
   document.activeElement.dispatchEvent(new Event('input', { bubbles: true }))`);
-await waitFor(`document.querySelector('#series-names option')?.value === 'First series'`,
-  'suggestions on an added row');
+await S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 });
+await S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+check(await evalIn(`document.activeElement.value === 'Another series' &&
+  document.querySelector('.assignrow input').value === 'First series'`),
+  'keyboard selection should update only the added row');
 await click('.series-cancel');
 await saved();
 await edit();

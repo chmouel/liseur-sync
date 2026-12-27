@@ -363,25 +363,48 @@ templ seriesAssignForm(prefix, csrf string, v SeriesAssignView, fullPage bool) {
 		if v.Problem != "" {
 			<p class="error" role="alert">{ v.Problem }</p>
 		}
-		<datalist id="series-names"></datalist>
+		{{ canPick := len(v.Choices) > 0 }}
+		if canPick {
+			<div id="series-choices" role="listbox" aria-label="Series in your library" hidden>
+				for i, choice := range v.Choices {
+					<div role="option" id={ "series-choice-" + i2s(i) } aria-selected="false">
+						<span>{ choice.Name }</span>
+						<small>{ plural(choice.BookCount, "book") }</small>
+					</div>
+				}
+				<div role="option" id="series-create" aria-selected="false" hidden>
+					<span></span>
+					<small>New series</small>
+				</div>
+			</div>
+			if fullPage {
+				<noscript>
+					<datalist id="series-names">
+						for _, choice := range v.Choices {
+							<option value={ choice.Name }></option>
+						}
+					</datalist>
+				</noscript>
+			}
+		}
 		<div class="assignhead" aria-hidden="true">
 			<span>Series name</span>
 			<span>Book no.</span>
 		</div>
 		<div class="assignrows">
 			for _, row := range v.Current {
-				@seriesAssignRowFields(prefix, row)
+				@seriesAssignRowFields(row, canPick)
 			}
 			if len(v.Current) == 0 {
-				@seriesAssignRowFields(prefix, SeriesAssignRow{})
+				@seriesAssignRowFields(SeriesAssignRow{}, canPick)
 			} else if fullPage {
 				<noscript>
-					@seriesAssignRowFields(prefix, SeriesAssignRow{})
+					@seriesAssignRowFields(SeriesAssignRow{}, canPick)
 					Clear a name to remove the book from that series.
 				</noscript>
 			}
 		</div>
-		<template>@seriesAssignRowFields(prefix, SeriesAssignRow{})</template>
+		<template>@seriesAssignRowFields(SeriesAssignRow{}, canPick)</template>
 		<p class="series-empty muted">This book will have no series.</p>
 		<button class="series-add" type="button">+ Add another series</button>
 		if v.CanShare {
@@ -421,26 +444,35 @@ templ seriesAssignForm(prefix, csrf string, v SeriesAssignView, fullPage bool) {
 	}
 }
 
-templ seriesAssignRowFields(prefix string, row SeriesAssignRow) {
+templ seriesAssignRowFields(row SeriesAssignRow, canPick bool) {
 	<div class="assignrow">
-		<input
-			type="text"
-			name="name"
-			value={ row.Name }
-			placeholder="Series name"
-			aria-label="Series name"
-			if row.NameError != "" {
-				aria-invalid="true"
+		<div class="series-picker">
+			<input
+				type="text"
+				name="name"
+				value={ row.Name }
+				aria-label="Series name"
+				if canPick {
+					placeholder="Choose…"
+					role="combobox"
+					aria-controls="series-choices"
+					aria-autocomplete="list"
+					aria-expanded="false"
+					list="series-names"
+				} else {
+					placeholder="New series"
+				}
+				if row.NameError != "" {
+					aria-invalid="true"
+				}
+				autocomplete="off"
+			/>
+			if canPick {
+				<button class="series-browse" type="button" aria-label="Choose a series" tabindex="-1">
+					<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+				</button>
 			}
-			list="series-names"
-			autocomplete="off"
-			hx-get={ prefix + "entities/series/suggest" }
-			hx-trigger="input changed delay:300ms"
-			hx-target="#series-names"
-			hx-swap="innerHTML"
-			hx-sync="#series-names:replace"
-			hx-disabled-elt="unset"
-		/>
+		</div>
 		<input
 			type="text"
 			name="position"
@@ -463,9 +495,7 @@ templ seriesAssignRowFields(prefix string, row SeriesAssignRow) {
 	</div>
 }
 
-// seriesSuggestions fills the shared datalist. One list for every field
-// is deliberate: a datalist is only ever consulted by the field being
-// typed into, and one element is cheaper than one per row.
+// seriesSuggestions fills the merge form’s datalist.
 templ seriesSuggestions(names []string) {
 	for _, name := range names {
 		<option value={ name }></option>

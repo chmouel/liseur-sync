@@ -223,8 +223,7 @@ func TestSeriesAssignAddsAndResets(t *testing.T) {
 // /ui/books/{id}/series/reset, one and two segments deeper than the
 // /ui/books/{id} page it is swapped into. A browser resolves the URLs
 // inside it against that page, so rendering them at the fragment's own
-// depth put one ../ too many in every one of them: the typeahead and
-// the save both climbed past the UI root and 404'd.
+// depth put one ../ too many in every one of them.
 func TestSeriesDialogURLsResolveFromTheBookPage(t *testing.T) {
 	f := newBooksFixture(t)
 	bookID := seriesBook(t, f, "one", "Foundation", 1)
@@ -233,7 +232,6 @@ func TestSeriesDialogURLsResolveFromTheBookPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	served := map[string]bool{
-		"/ui/entities/series/suggest":           true,
 		"/ui/books/" + bookID + "/series":       true,
 		"/ui/books/" + bookID + "/series/reset": true,
 	}
@@ -264,9 +262,6 @@ func TestSeriesDialogURLsResolveFromTheBookPage(t *testing.T) {
 
 	_, form := f.getFragment(t, "/ui/books/"+bookID+"/series", f.cookie)
 	seen := resolves("the dialog", form)
-	if !seen["/ui/entities/series/suggest"] {
-		t.Error("the dialog offers no typeahead")
-	}
 	if !seen["/ui/books/"+bookID+"/series"] {
 		t.Error("the dialog has nowhere to save to")
 	}
@@ -412,6 +407,30 @@ func TestSeriesRestorePreviewsSharedDefault(t *testing.T) {
 	if !strings.Contains(editor, "Restore shared defaults") || !strings.Contains(editor, "From folder: Foundation #1") ||
 		strings.Contains(editor, `value="shared" checked`) {
 		t.Errorf("editing a shared choice should still default to personal: %s", editor)
+	}
+}
+
+func TestSeriesPickerJoinsRenamedShelf(t *testing.T) {
+	f := newBooksFixture(t)
+	seriesBook(t, f, "one", "Foundation", 1)
+	id := seriesIDFor(t, f, "Foundation")
+	book := seriesBook(t, f, "two", "Other books", 1)
+	path := "/ui/books/" + book + "/series"
+	if err := f.st.SetSeriesName(t.Context(), "u1", id, store.SeriesSourcePersonal, "My saga", time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+
+	_, form := f.getFragment(t, path, f.cookie)
+	_, other := f.getFragment(t, path, f.login(t, "bob"))
+	if !strings.Contains(form, "My saga") || strings.Contains(form, "Foundation") ||
+		strings.Contains(other, "My saga") || !strings.Contains(other, "Foundation") {
+		t.Fatal("the picker should show each reader's own series names")
+	}
+	_, header := f.postFragment(t, path, f.cookie, url.Values{
+		"csrf": {csrfFrom(t, form)}, "name": {"My saga"}, "position": {"2"},
+	})
+	if !strings.Contains(header, "entities/series/"+id) || !strings.Contains(header, "My saga #2") {
+		t.Errorf("choosing a renamed series should join the existing shelf: %s", header)
 	}
 }
 

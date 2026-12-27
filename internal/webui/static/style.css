@@ -2566,8 +2566,34 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	gap: .5rem; align-items: center;
 }
 .assignhead { margin-bottom: .3rem; color: var(--ink-dim); font-size: .83rem; font-weight: 500; }
+.assignrow, .series-picker { position: relative; }
 .assignrow + .assignrow { margin-top: .65rem; }
 .assignrow input { min-width: 0; width: 100%; height: 2.6rem; font-size: 1rem; }
+.assignrow .series-picker [role="combobox"] { padding-right: 2.6rem; }
+.series-browse {
+	position: absolute; inset: 1px 1px 1px auto; width: 2.5rem; padding: 0;
+	border: 0; background: transparent; color: var(--ink-dim);
+}
+.series-browse:hover, .series-picker:has([aria-expanded="true"]) .series-browse {
+	background: var(--surface-2); color: var(--primary);
+}
+[aria-expanded="true"] + .series-browse svg { transform: rotate(180deg); }
+#series-choices {
+	position: absolute; z-index: 5; top: 2.9rem; left: 0; grid-column: 1 / 2; width: 100%;
+	max-height: min(17.25rem, 40vh); overflow-y: auto; overscroll-behavior: contain;
+	padding: .25rem; border: 1px solid var(--line); border-radius: var(--radius);
+	background: var(--surface); box-shadow: var(--shadow);
+}
+#series-choices [role="option"]:not([hidden]) {
+	display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+	min-height: 2.75rem; padding: .5rem .7rem; border-radius: var(--radius-sm);
+	cursor: pointer; font-size: .95rem;
+}
+#series-choices small { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+#series-choices [role="option"]:hover { background: var(--surface-2); }
+#series-choices [aria-selected="true"] { background: var(--c1); color: var(--primary); }
+#series-create { color: var(--primary); }
+#series-create:not(:first-child) { border-top: 1px solid var(--line-soft); }
 .assignrow input[aria-invalid] { border-color: var(--danger); }
 .series-error { grid-column: 1 / -1; color: var(--danger); }
 .series-remove { height: 2.6rem; padding: 0; border: 0; background: none; color: var(--muted); font-size: 1.35rem; }
@@ -2584,7 +2610,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 #series-assign form:not(.htmx-request) .htmx-indicator { display: none; }
 #series-assign:has(form.htmx-request) .series-cancel { pointer-events: none; opacity: .5; }
 @media (scripting: none) {
-	.series-remove, .series-add { display: none; }
+	.series-remove, .series-add, .series-browse { display: none; }
 	.assignhead, .assignrow { grid-template-columns: minmax(0, 1fr) 6rem; }
 }
 @media (max-width: 46em) {
@@ -2594,7 +2620,8 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	.book-series { gap: 0 .6rem; }
 	.book-series .series-edit { font-size: .78rem; }
 	.assignhead, .assignrow { grid-template-columns: minmax(0, 1fr) 4.7rem 2.5rem; gap: .35rem; }
-	.assignrow input { padding: .45rem; }
+	.assignrow input { padding: .45rem; height: 2.875rem; }
+	#series-choices { grid-column: 1 / -1; top: 3.125rem; }
 	#series-assign button, #series-assign .btn { min-height: 2.75rem; }
 }
 

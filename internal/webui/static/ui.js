@@ -607,6 +607,65 @@
       (field || document.querySelector('.series-edit')).focus({ preventScroll: true });
     }
 
+    // All rows share the same list, including rows added after the form loaded.
+    function closeChoices() {
+      const field = series.querySelector('[aria-expanded="true"]');
+      if (!field) return;
+      const list = series.querySelector('#series-choices');
+      field.setAttribute('aria-expanded', 'false');
+      field.removeAttribute('aria-activedescendant');
+      list.hidden = true;
+      field.form.append(list);
+    }
+
+    function highlight(field, option) {
+      const list = series.querySelector('#series-choices');
+      list.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected', 'false');
+      field.removeAttribute('aria-activedescendant');
+      if (!option) return;
+      option.setAttribute('aria-selected', 'true');
+      field.setAttribute('aria-activedescendant', option.id);
+      option.scrollIntoView({ block: 'nearest' });
+    }
+
+    function showChoices(field, filter) {
+      const list = series.querySelector('#series-choices');
+      const name = field.value.trim().replace(/\s+/g, ' ');
+      const key = name.toLowerCase();
+      const create = list.querySelector('#series-create');
+      let selected;
+      for (const option of list.children) {
+        if (option === create) continue;
+        const label = option.firstElementChild.textContent.trim().replace(/\s+/g, ' ').toLowerCase();
+        option.hidden = filter && !label.includes(key);
+        if (label === key) selected = option;
+      }
+      create.hidden = !name || !!selected;
+      create.firstElementChild.textContent = name;
+      if (list.hidden) field.closest('.assignrow').append(list);
+      field.setAttribute('aria-expanded', 'true');
+      list.hidden = false;
+      list.scrollTop = 0;
+      highlight(field, selected);
+    }
+
+    function chooseSeries(option) {
+      const field = series.querySelector('[aria-expanded="true"]');
+      field.value = option.firstElementChild.textContent;
+      closeChoices();
+      field.focus();
+    }
+
+    series.addEventListener('input', function (e) {
+      if (e.target.matches('[role=combobox]')) showChoices(e.target, true);
+    });
+    series.addEventListener('mousedown', function (e) {
+      if (e.target.closest('.series-browse, #series-choices')) e.preventDefault();
+    });
+    series.addEventListener('focusout', function (e) {
+      if (e.target.name === 'name') closeChoices();
+    });
+
     // Only the series editor returns a complete, correctable form on 400.
     series.addEventListener('htmx:beforeSwap', function (e) {
       if (e.detail.target === series && e.detail.xhr.status === 400) {
@@ -622,7 +681,18 @@
     });
 
     series.addEventListener('click', function (e) {
-      if (e.target.closest('.series-cancel')) {
+      const field = e.target.closest('.series-picker')?.querySelector('[role=combobox]');
+      const option = e.target.closest('[role="option"]');
+      if (option) {
+        chooseSeries(option);
+      } else if (field) {
+        if (field.getAttribute('aria-expanded') === 'true' && e.target.closest('button')) {
+          closeChoices();
+        } else {
+          field.focus();
+          showChoices(field, false);
+        }
+      } else if (e.target.closest('.series-cancel')) {
         e.preventDefault();
         if (series.querySelector('form.htmx-request')) return;
         series.replaceChildren();
@@ -630,9 +700,9 @@
       } else if (e.target.closest('.series-add')) {
         const row = series.querySelector('template').content.firstElementChild.cloneNode(true);
         series.querySelector('.assignrows').append(row);
-        htmx.process(row);
         row.querySelector('input').focus();
       } else if (e.target.closest('.series-remove')) {
+        closeChoices();
         const row = e.target.closest('.assignrow');
         const next = row.nextElementSibling?.querySelector('input') || row.previousElementSibling?.querySelector('input');
         row.remove();
@@ -640,7 +710,26 @@
       }
     });
     series.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') series.querySelector('.series-cancel')?.click();
+      const field = e.target;
+      const list = series.querySelector('#series-choices');
+      if (e.isComposing) return;
+      if (e.key === 'Escape') {
+        if (!list || list.hidden) series.querySelector('.series-cancel')?.click();
+        else closeChoices();
+      } else if (!field.matches('[role=combobox]')) {
+        return;
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (list.hidden) showChoices(field, false);
+        const options = [...list.querySelectorAll('[role="option"]:not([hidden])')];
+        const i = options.indexOf(list.querySelector('[aria-selected="true"]'));
+        const next = e.key === 'ArrowDown' ? options[i + 1] || options[0] : options[i - 1] || options.at(-1);
+        highlight(field, next);
+      } else if (e.key === 'Enter' && !list.hidden) {
+        e.preventDefault();
+        const option = list.querySelector('[aria-selected="true"]') || list.querySelector('#series-create');
+        if (!option.hidden) chooseSeries(option);
+      }
     });
   }
 

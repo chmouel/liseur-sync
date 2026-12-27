@@ -605,6 +605,7 @@ func splitProblem(err error) string {
 type SeriesAssignView struct {
 	BookID          string
 	Current         []SeriesAssignRow
+	Choices         []store.CatalogEntity
 	Source          string
 	CanShare, Share bool
 	ResetShared     bool
@@ -641,6 +642,11 @@ func (s *Server) handleSeriesAssignForm(
 		return
 	}
 	v.Problem = r.URL.Query().Get("problem")
+	choices, err := s.seriesChoices(r, u.ID)
+	if err != nil {
+		v.Problem = "Could not load the series. Try again."
+	}
+	v.Choices = choices
 	if !isHTMXRequest(r) {
 		// The placeholder's plain link, followed with scripting off.
 		// Answering it with the bare fragment would make an unstyled
@@ -702,6 +708,28 @@ func (s *Server) assignView(
 	return v, true
 }
 
+// The picker and the save must resolve the same reader-visible names,
+// including personal renames beyond the first page of the catalog.
+func (s *Server) seriesChoices(r *http.Request, userID string) ([]store.CatalogEntity, error) {
+	var choices []store.CatalogEntity
+	after := ""
+	for {
+		page, err := s.St.ListCatalogEntities(r.Context(), userID, store.EntitySeries, after, store.MaxEntityListLimit)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range page {
+			if row.BookCount > 0 {
+				choices = append(choices, row)
+			}
+		}
+		if len(page) < store.MaxEntityListLimit {
+			return choices, nil
+		}
+		after = page[len(page)-1].NormalizedName
+	}
+}
+
 func (v SeriesAssignView) scope() store.SeriesSource {
 	if v.Share {
 		return store.SeriesSourceShared
@@ -737,7 +765,13 @@ func (s *Server) handleSeriesAssign(
 	if !ok {
 		return
 	}
+	choices, err := s.seriesChoices(r, u.ID)
+	v.Choices = choices
 	items, valid := v.assignmentItems(r)
+	if err != nil {
+		s.assignProblem(w, r, a, u, v, "Could not load the series. Try again.")
+		return
+	}
 	if !valid {
 		s.assignProblem(w, r, a, u, v, "")
 		return
@@ -760,9 +794,12 @@ func (s *Server) handleSeriesAssign(
 }
 
 func (v *SeriesAssignView) assignmentItems(r *http.Request) ([]store.SeriesClaimItem, bool) {
-	// A renamed shelf keeps its original fold key. Reuse its id when
-	// only the number changed so the displayed name cannot create a new shelf.
-	existing := make(map[string]string, len(v.Current))
+	// A renamed shelf keeps its original fold key. Resolve the displayed
+	// name to its id so choosing it cannot create a second shelf.
+	existing := make(map[string]string, len(v.Choices))
+	for _, choice := range v.Choices {
+		existing[choice.NormalizedName] = choice.ID
+	}
 	for _, row := range v.Current {
 		existing[metadata.NormalizeName(row.Name)] = row.SeriesID
 	}
