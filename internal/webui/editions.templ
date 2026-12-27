@@ -129,7 +129,7 @@ templ editionPicker(path, csrf string, v editionView) {
 				<output class="edition-selected"></output>
 			}
 			if v.Upgrade {
-				<p>Narrate will convert a copy to EPUB 3. The original EPUB 2 file stays unchanged.</p>
+				<p>Sync will convert a copy to EPUB 3. The original EPUB 2 file stays unchanged.</p>
 			}
 			<fieldset class="edition-quality">
 				<legend title="Extra review passes check consistency and style and may cost more.">Translation quality</legend>
@@ -199,13 +199,13 @@ templ languagesCard(prefix, csrf string, v editionView) {
 		</div>
 		<p class="muted">Everyone with access to this book shares its translations and queue.</p>
 		if !v.Available {
-			<p class="muted">Narrate is unavailable.</p>
+			<p class="muted">Translation is unavailable.</p>
 		}
 		if v.active() {
 			<div class="edition-job">
 				@editionProgress(prefix, v)
 				<div class="edition-line">
-					<p class="muted">You can keep reading while Narrate translates the book.</p>
+					<p class="muted">You can keep reading while the book is being translated.</p>
 					if v.Job!="" && v.State!="cancelling" {
 						<details class="edition-cancel">
 							<summary class="btn">Cancel translation</summary>
