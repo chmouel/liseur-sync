@@ -1528,12 +1528,7 @@ button.linkish:hover, button.linkish:focus-visible {
 .reading-log {
 	display: inline-flex; gap: .4rem; align-items: center; margin-top: 1rem; font-size: .88rem;
 }
-.reading-log .ui-icon, .book-information .ui-icon { width: 1rem; height: 1rem; }
-.book-audio-links:has(a:not([hidden])) {
-	display: flex; gap: .5rem 1.2rem; flex-wrap: wrap; font-size: .9rem;
-	margin-top: 1.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line);
-}
-.book-audio-links span { color: var(--ink-dim); }
+.reading-log .ui-icon, .book-information summary .ui-icon { width: 1rem; height: 1rem; }
 
 /* Personal multilingual editions on the book page. */
 .edition-form [hidden] { display: none; }
@@ -1601,9 +1596,15 @@ button.linkish:hover, button.linkish:focus-visible {
 }
 .book-information summary { cursor: pointer; list-style: none; min-height: 2.1rem; }
 .book-information summary::-webkit-details-marker { display: none; }
-.book-information[open] .ui-icon { transform: rotate(180deg); }
+.book-information[open] summary .ui-icon { transform: rotate(180deg); }
 .book-facts { display: grid; gap: .9rem; margin: 1rem 0 0; font-size: .9rem; }
 .book-facts dd { margin: .08rem 0 0; }
+.book-format { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.book-format a:not([hidden]) {
+	display: grid; place-items: center; width: 2rem; height: 2rem; margin-block: -.3rem;
+	border-radius: var(--radius);
+}
+.book-format a:hover, .book-format a:focus-visible { background: var(--surface-2); }
 
 .book-discovery {
 	display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem;
@@ -1745,8 +1746,6 @@ button.linkish:hover, button.linkish:focus-visible {
 	.reading-state { order: 3; padding-top: 1rem; }
 	.reading-status-picker label { min-height: 2.75rem; }
 	.book-activity { display: grid; grid-template-columns: 1fr 1fr; }
-	.book-audio-links:has(a:not([hidden])) { order: 4; margin: 0; padding-top: 1rem; }
-	.book-audio-links:not(:has(a:not([hidden]))) { display: none; }
 	.book-synopsis { order: 5; }
 	.description.collapsed { -webkit-line-clamp: 4; }
 	.book-information { order: 6; }

@@ -199,6 +199,11 @@ func TestBookPageUnifiedAudiobookSectionAndAudiobookshelfFlow(t *testing.T) {
 	if aboutIdx == -1 || audioIdx == -1 || aboutIdx > audioIdx {
 		t.Fatalf("expected synopsis before Audiobook section (about=%d audio=%d)", aboutIdx, audioIdx)
 	}
+	_, info, _ := strings.Cut(body, "<h2>Book information</h2>")
+	facts, _, _ := strings.Cut(info, "</dl>")
+	if !strings.Contains(facts, `data-audiobook-select="audiobookshelf"`) || !strings.Contains(facts, "<svg") {
+		t.Fatal("expected an Audiobookshelf shortcut icon in the book information")
+	}
 	for _, want := range []string{
 		`id="audiobook-tab-audiobookshelf"`,
 		`aria-selected="true"`,

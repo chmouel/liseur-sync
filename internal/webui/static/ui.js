@@ -820,7 +820,7 @@
 
     // Mirror the same recording and narration fragments the tabs receive.
     function updateAudioLinks() {
-      document.querySelectorAll('.book-audio-links a').forEach(link => {
+      document.querySelectorAll('[data-audio-label]').forEach(link => {
         const panel = document.getElementById('audiobook-panel-' + link.dataset.audiobookSelect);
         const recording = panel.querySelector('.audiobook-recording-info');
         link.hidden = !recording;
@@ -835,7 +835,8 @@
         } else if (panel.querySelector('.transcript-count')) {
           summary += ' · Transcript ready';
         }
-        link.querySelector('span').textContent = ' · ' + summary;
+        link.title = link.dataset.audioLabel + ' · ' + summary;
+        link.setAttribute('aria-label', link.title);
       });
     }
     updateAudioLinks();

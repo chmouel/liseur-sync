@@ -160,16 +160,6 @@ templ bookBody(prefix, csrf string, b BookView) {
 				</div>
 			}
 			@bookReading(prefix, csrf, b)
-			if b.hasAudiobookSection() {
-				<div class="book-audio-links">
-					if b.Audiobookshelf != nil {
-						<a href="#audiobook" data-audiobook-select="audiobookshelf" hidden>Audiobookshelf<span></span></a>
-					}
-					if b.Audio != nil {
-						<a href="#audiobook" data-audiobook-select="local" hidden>Local M4B<span></span></a>
-					}
-				</div>
-			}
 		</div>
 		@bookInformation(prefix, b)
 	</section>
@@ -374,11 +364,17 @@ templ bookInformation(prefix string, b BookView) {
 			if b.MediaType != "" {
 				<div>
 					<dt>Format</dt>
-					<dd>
+					<dd class="book-format">
 						if isEPUB(b.MediaType) {
 							EPUB
 						} else {
 							{ b.MediaType }
+						}
+						if b.Audiobookshelf != nil {
+							<a href="#audiobook" data-audiobook-select="audiobookshelf" data-audio-label="Audiobookshelf" hidden>@uiIcon("Audiobookshelf")</a>
+						}
+						if b.Audio != nil {
+							<a href="#audiobook" data-audiobook-select="local" data-audio-label="Local M4B" hidden>@uiIcon("Waveform")</a>
 						}
 					</dd>
 				</div>
