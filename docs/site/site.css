@@ -134,6 +134,18 @@ header.top nav a[aria-current] { color: var(--ink); font-weight: 600; }
 .browser.crop img { aspect-ratio: 3 / 2; object-fit: cover; object-position: top; }
 .browser figcaption { padding: 10px 14px; font-size: 0.9rem; color: var(--ink-soft); border-top: 1px solid var(--rule); background: #fff; }
 
+/* multilingual EPUB sample */
+.language-sample fieldset { border: 0; margin: 24px 6% 0; padding: 0; min-width: 0; font-size: 1rem; }
+.language-sample legend { padding: 0; font-weight: 600; }
+.language-sample label { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px 8px 0; cursor: pointer; }
+.language-sample input { margin: 0; accent-color: var(--accent); }
+.language-sample div { display: grid; margin: 8px 6% 32px; border-top: 1px solid var(--rule); padding-top: 24px; }
+.language-sample p { grid-area: 1 / 1; visibility: hidden; margin: 0; font: 1.5rem/1.5 var(--serif); }
+.language-sample p::first-letter { float: left; font-size: 3em; line-height: 1; padding-right: 6px; color: var(--accent); }
+.language-sample:has([value="en"]:checked) [lang="en"],
+.language-sample:has([value="fr"]:checked) [lang="fr"],
+.language-sample:has([value="es"]:checked) [lang="es"] { visibility: visible; }
+
 .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 64px; margin-top: 34px; }
 .features article { padding: 26px 0; border-top: 1px solid var(--rule); }
 .features h3 { font: 600 1.35rem/1.25 var(--serif); margin: 0 0 8px; }

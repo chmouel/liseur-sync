@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Make a multilingual EPUB · LiseurSync</title>
+<meta name="description" content="Translate a book into one or more languages, keep them together in one EPUB and switch languages as you read in LiseurSync.">
+<link rel="icon" href="../img/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#start">Skip to instructions</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../img/icon.svg" width="28" height="28" alt="">Liseur<small>sync</small></a>
+    <nav aria-label="Page sections">
+      <a href="../#integrations">Integrations</a>
+      <a href="#start">Translate a book</a>
+      <a href="#read">Read or download</a>
+      <a href="#setup">Server setup</a>
+    </nav>
+  </div>
+</header>
+<main>
+<section class="hero">
+  <div class="wrap">
+    <div>
+      <h1>One book, several languages</h1>
+      <p class="lede">Read a chapter in French and switch back to English when a sentence trips you up.</p>
+      <p>LiseurSync makes a new EPUB with the original text and the translations you choose. Everyone with access to the book can pick a language. Your original file stays untouched.</p>
+      <div class="actions">
+        <a class="button" href="#start">Translate a book</a>
+        <a class="button ghost" href="#setup">Set up translations</a>
+      </div>
+    </div>
+    <figure class="browser language-sample">
+      <span class="bar">Pride and Prejudice · Jane Austen</span>
+      <fieldset>
+        <legend>Switch languages to try it</legend>
+        <label><input type="radio" name="sample" value="en" checked> English</label>
+        <label><input type="radio" name="sample" value="fr"> French</label>
+        <label><input type="radio" name="sample" value="es"> Spanish</label>
+      </fieldset>
+      <div aria-live="polite">
+        <p lang="en">It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.</p>
+        <p lang="fr">Il est universellement reconnu qu’un célibataire à la tête d’une belle fortune doit être en quête d’une épouse.</p>
+        <p lang="es">Es una verdad universalmente reconocida que todo soltero dueño de una gran fortuna ha de estar en busca de esposa.</p>
+      </div>
+    </figure>
+  </div>
+</section>
+<section class="block" id="start" aria-labelledby="start-title">
+  <div class="wrap connect">
+    <div>
+      <h2 id="start-title">Make a multilingual EPUB</h2>
+      <p>Start with an EPUB in your library. If you don’t see <b>Languages</b> on the book’s page, ask whoever runs your server to <a href="#setup">set up translations</a>.</p>
+      <ol class="steps">
+        <li>
+          <h3>Choose the languages</h3>
+          <p>Open <b>Languages</b> and choose <b>Add languages</b>. Pick one or more. For the example above, start with the English edition and tick French and Spanish.</p>
+        </li>
+        <li>
+          <h3>Pick a translation quality</h3>
+          <p><b>Fast</b> costs the least. <b>Standard</b> checks that names and terms stay consistent. <b>Literary</b> also reviews tone and phrasing and costs more.</p>
+        </li>
+        <li>
+          <h3>Approve the charges</h3>
+          <p>OpenAI receives the full text and bills the server’s account for each language. Tick the box if you agree. Choose <b>Start translation</b> for one language or <b>Queue 2 languages</b> for French and Spanish together.</p>
+        </li>
+      </ol>
+      <p>LiseurSync adds one language at a time. You can close the page, keep reading and check progress under <b>Languages</b>.</p>
+    </div>
+    <figure class="browser">
+      <img src="../img/translations/languages.png" loading="lazy" width="816" height="1167" alt="The Add languages form with French, Spanish and Standard selected, ready to queue both translations.">
+    </figure>
+  </div>
+</section>
+<section class="block" id="read" aria-labelledby="read-title">
+  <div class="wrap">
+    <h2 id="read-title">Once a language is ready</h2>
+    <div class="features">
+      <article>
+        <h3>Switch as you read</h3>
+        <p>Use <b>Read in</b> on the book’s page or under <b>Aa</b> in the web reader. LiseurSync remembers your choice for this book. Other readers keep theirs.</p>
+      </article>
+      <article>
+        <h3>Download the book</h3>
+        <p>Choose <b>Download</b> to get one EPUB with the original and all finished translations. If you add another language later, download the book again to get it.</p>
+      </article>
+    </div>
+    <details>
+      <summary>Can I make a copy just for myself?</summary>
+      <p>Yes. On the book’s page, open <b>Create a recording or translation</b> and choose <b>Translate a private copy</b>. Enter a language code such as <code>fr</code> for French. Tick <b>Keep the original in the full EPUB</b> for both languages, then choose <b>Translate full book</b>.</p>
+      <p>Only you can download this copy. OpenAI still charges for the translation, including any preview you request.</p>
+    </details>
+  </div>
+</section>
+<section class="band" id="setup" aria-labelledby="setup-title">
+  <div class="wrap">
+    <div>
+      <h2 id="setup-title">If you run the server</h2>
+      <p>You’ll need an OpenAI API key with billing set up. Anyone who can open a book will be able to request a paid translation using your account.</p>
+      <a class="button" href="https://github.com/chmouel/liseur-sync/blob/main/docs/deployment.md#narration-server">Deployment guide</a>
+    </div>
+    <div>
+      <h3>Set up translations once</h3>
+      <p>In <b>Settings → Administration</b>, make sure <b>Narration</b> is on. Then open <b>Translation</b>, choose <b>Add OpenAI key</b>, paste your key and choose <b>Save</b>.</p>
+      <p>If you already added a key for <a href="../narrate/">audiobooks</a> on this server, translations use the same one.</p>
+    </div>
+  </div>
+</section>
+</main>
+<footer>
+  <div class="wrap"><p><a href="../">LiseurSync</a> · <a href="../narrate/">Read along with your audiobook</a> · <a href="https://github.com/chmouel/liseur-sync">LiseurSync on GitHub</a></p></div>
+</footer>
+</body>
+</html>
