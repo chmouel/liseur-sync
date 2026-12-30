@@ -20,6 +20,7 @@ type character struct {
 }
 
 type segment struct {
+	Delivery  string `json:"delivery,omitempty"`
 	ID        int    `json:"id"`
 	Chapter   int    `json:"chapter"`
 	Href      string `json:"href"`
@@ -30,6 +31,8 @@ type segment struct {
 }
 
 type plan struct {
+	// Plans without directions must keep their original, paid speech requests.
+	Directed bool        `json:"directed,omitempty"`
 	Cast     []character `json:"cast"`
 	Segments []segment   `json:"segments"`
 	Warnings []string    `json:"warnings,omitempty"`
@@ -44,6 +47,7 @@ type analysis struct {
 	Characters []character
 	Paragraphs []struct {
 		ID        int
+		Delivery  string
 		Fragments []fragment
 	}
 }
@@ -58,6 +62,8 @@ func (c Client) prepare(ctx context.Context, dir string, paragraphs []paragraph,
 		}
 	} else if !os.IsNotExist(err) {
 		return nil, err
+	} else {
+		pl.Directed = true
 	}
 	p.Warnings = pl.Warnings
 	next, err := pl.checkpoint(paragraphs)
@@ -88,14 +94,15 @@ func (c Client) prepare(ctx context.Context, dir string, paragraphs []paragraph,
 			if err := report("analyzing", o.Language, *p); err != nil {
 				return nil, err
 			}
-			var preceding string
-			if next > 0 {
+			var preceding, delivery string
+			if next > 0 && paragraphs[next-1].chapter == first.chapter {
+				delivery = pl.Segments[len(pl.Segments)-1].Delivery
 				r := []rune(paragraphs[next-1].Text)
 				preceding = string(r[max(0, len(r)-500):])
 			}
 			// A pathological single paragraph can exceed the structured output limit.
 			if size <= 32000 {
-				result, err = c.analyze(ctx, o.Language, preceding, pl.Cast, block, &p.Usage)
+				result, err = c.analyze(ctx, o.Language, preceding, delivery, pl.Cast, block, &p.Usage)
 				if err != nil {
 					_ = report("analyzing", o.Language, *p)
 					return nil, err
@@ -207,14 +214,16 @@ func (pl *plan) appendBlock(block []paragraph, a *analysis) {
 		known = pl.updateCast(a.Characters)
 	}
 	for i, para := range block {
+		var delivery string
 		frags := []fragment{{"narrator", para.Text}}
 		if a != nil {
 			frags = a.Paragraphs[i].Fragments
+			delivery = a.Paragraphs[i].Delivery
 		}
 		pos := para.offset
 		for _, f := range frags {
 			speaker := pl.Cast[known[strings.ToLower(f.Speaker)]].ID
-			pl.Segments = append(pl.Segments, segment{len(pl.Segments) + 1, para.chapter, para.href, para.ID, pos, speaker, f.Text})
+			pl.Segments = append(pl.Segments, segment{delivery, len(pl.Segments) + 1, para.chapter, para.href, para.ID, pos, speaker, f.Text})
 			pos += utf16Length(f.Text)
 		}
 	}

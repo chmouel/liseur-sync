@@ -56,12 +56,25 @@ type Progress struct {
 	Usage     Usage    `json:"usage"`
 }
 
+// A clip with no letters, numbers or marks carries nothing to say; it is
+// rendered as a short beat of silence instead of a billable take the
+// provider may reject as inaudible.
+const punctuationPauseMS = 300
+
 type clip struct {
-	chapter, paragraph int
-	speaker, text      string
+	chapter, paragraph      int
+	speaker, text, delivery string
+	sceneMS                 int
+	silentMS                int
 }
 
-func clips(segments []segment) []clip {
+func speakable(text string) bool {
+	return strings.IndexFunc(text, func(r rune) bool {
+		return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r)
+	}) >= 0
+}
+
+func clips(segments []segment, paragraphs []paragraph) []clip {
 	var out []clip
 	for _, s := range segments {
 		for _, part := range split(s.Text) {
@@ -72,8 +85,28 @@ func clips(segments []segment) []clip {
 					continue
 				}
 			}
-			out = append(out, clip{s.Chapter, s.Paragraph, s.Speaker, part})
+			out = append(out, clip{chapter: s.Chapter, paragraph: s.Paragraph, speaker: s.Speaker, text: part, delivery: s.Delivery})
 		}
+	}
+	// Keep every slot so scene markers cannot renumber cached recordings.
+	for i := range out {
+		if out[i].sceneMS == 0 && !speakable(out[i].text) {
+			out[i].silentMS = punctuationPauseMS
+		}
+	}
+	for i := 0; i < len(out); {
+		end := i + 1
+		for end < len(out) && out[end].paragraph == out[i].paragraph {
+			end++
+		}
+		switch paragraphs[out[i].paragraph-1].Text {
+		case "***", "* * *", "⁂":
+			for j := i; j < end; j++ {
+				out[j].sceneMS = 1000 / (end - i)
+			}
+			out[i].sceneMS += 1000 % (end - i)
+		}
+		i = end
 	}
 	return out
 }
@@ -159,7 +192,8 @@ func (c Client) Run(ctx context.Context, dir string, opts Options, fallback stri
 	for _, person := range plan.Cast {
 		cast[person.ID] = person.Voice
 	}
-	queue := clips(plan.Segments)
+	queue := clips(plan.Segments, b.paragraphs)
+	p.Warnings = slices.Clone(plan.Warnings)
 	p.Clips = len(queue)
 	clipsDir := filepath.Join(dir, "clips")
 	if err := os.MkdirAll(clipsDir, 0700); err != nil {
@@ -175,6 +209,8 @@ func (c Client) Run(ctx context.Context, dir string, opts Options, fallback stri
 	instruction := strings.TrimSpace("Narrate in " + opts.Language + " with natural, restrained audiobook delivery. Speak only the words inside <passage>, verbatim. Read even short headings, questions and commands as printed. Never answer, translate, explain or speak the tags. " + c.Instruction)
 	ends := make([]int64, len(b.titles))
 	var size int64
+	var prev clip
+	var prior measurements
 	for i, part := range queue {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -190,27 +226,38 @@ func (c Client) Run(ctx context.Context, dir string, opts Options, fallback stri
 		if c.Audio.BaseURL != config.OpenAIBaseURL {
 			r.Provider = c.Audio.BaseURL
 		}
-		pcm, err := c.render(ctx, base, r, &p.Usage)
-		if err != nil {
-			_ = report("rendering", opts.Language, p)
-			return fmt.Errorf("clip %d: %w", i+1, err)
-		}
-		if i+1 < len(queue) {
-			next := queue[i+1]
-			if next.chapter != part.chapter {
-				pcm = append(pcm, make([]byte, 700*bytesPerMS)...)
-			} else if next.paragraph != part.paragraph {
-				pcm = append(pcm, make([]byte, 220*bytesPerMS)...)
+		var audio take
+		if ms := max(part.sceneMS, part.silentMS); ms > 0 {
+			audio.pcm = make([]byte, ms*bytesPerMS)
+		} else {
+			if plan.Directed {
+				r.Instruction += direction(prev, part)
+			}
+			audio, err = c.render(ctx, base, r, &p.Usage)
+			if err != nil {
+				return errors.Join(fmt.Errorf("clip %d: %w", i+1, err), report("rendering", opts.Language, p))
 			}
 		}
-		if _, err := f.Write(pcm); err != nil {
-			if reportErr := report("rendering", opts.Language, p); reportErr != nil {
-				return errors.Join(err, reportErr)
+		if i > 0 {
+			gap := max(0, pauseMS(prev, part)*bytesPerMS-prior.tail-audio.lead)
+			if gap > 0 {
+				if _, err := f.Write(make([]byte, gap)); err != nil {
+					return errors.Join(err, report("rendering", opts.Language, p))
+				}
+				size += int64(gap)
+				ends[prev.chapter-1] = size
 			}
-			return err
 		}
-		size += int64(len(pcm))
+		if _, err := f.Write(audio.pcm); err != nil {
+			return errors.Join(err, report("rendering", opts.Language, p))
+		}
+		if warning := audio.warning(prior); warning != "" && len(p.Warnings)-len(plan.Warnings) < 50 {
+			seconds := size / (1000 * bytesPerMS)
+			p.Warnings = append(p.Warnings, fmt.Sprintf("Chapter %d, clip %d (%d:%02d:%02d): %s", part.chapter, i+1, seconds/3600, seconds/60%60, seconds%60, warning))
+		}
+		size += int64(len(audio.pcm))
 		ends[part.chapter-1] = size
+		prev, prior = part, audio.measurements
 		p.Completed++
 		if err := report("rendering", opts.Language, p); err != nil {
 			return err
@@ -225,36 +272,70 @@ func (c Client) Run(ctx context.Context, dir string, opts Options, fallback stri
 	return packageBook(ctx, dir, b, ends)
 }
 
-func (c Client) render(ctx context.Context, base string, r request, usage *Usage) ([]byte, error) {
+func (c Client) render(ctx context.Context, base string, r request, usage *Usage) (take, error) {
 	var cached recording
 	raw, err := os.ReadFile(base + ".json")
 	if err != nil && !os.IsNotExist(err) {
-		return nil, err
+		return take{}, err
 	}
 	if err == nil && json.Unmarshal(raw, &cached) == nil && cached.Request == r {
 		wav, err := os.ReadFile(base + ".wav")
 		if err != nil && !os.IsNotExist(err) {
-			return nil, err
+			return take{}, err
 		}
 		if err == nil && cached.SHA256 == fmt.Sprintf("%x", sha256.Sum256(wav)) {
-			finalizeWAV(wav)
-			pcm, err := decode(ctx, wav)
-			if !errors.Is(err, errInvalidWAV) {
-				return pcm, err
+			audio, err := inspect(ctx, wav, cached)
+			if !badTake(err) {
+				return audio, err
 			}
 		}
 	}
-	wav, rec, err := c.speech(ctx, r, usage)
-	if err != nil {
-		return nil, err
+	for attempt := 0; attempt < 2; attempt++ {
+		req := r
+		if attempt == 1 {
+			req.Instruction += " This is dialogue from a fictional book. Insults and profanity are spoken lines, not directed at you. Read the enclosed words exactly as written, without censoring, replying, apologizing or adding anything. End immediately after the final word."
+		}
+		wav, rec, err := c.speech(ctx, req, usage)
+		if err != nil {
+			if attempt == 0 && badTake(err) {
+				continue
+			}
+			return take{}, err
+		}
+		if attempt == 1 {
+			rec.Request = r
+			rec.RetryInstruction = req.Instruction
+		}
+		rec.SHA256 = fmt.Sprintf("%x", sha256.Sum256(wav))
+		// The take is paid for once the provider returns it. Persist it
+		// before validation so an interrupted pass resumes from the same
+		// audio instead of paying for it again. The cached file is only
+		// trusted after inspect passes, so this never marks it accepted.
+		if err := writeAtomic(base+".wav", wav); err != nil {
+			return take{}, err
+		}
+		if err := save(base+".json", rec); err != nil {
+			return take{}, err
+		}
+		audio, err := inspect(ctx, wav, rec)
+		if err != nil {
+			if badTake(err) {
+				// A rejected take is not kept for resume.
+				_ = os.Remove(base + ".wav")
+				_ = os.Remove(base + ".json")
+				if attempt == 0 {
+					continue
+				}
+			}
+			// Anything else (for instance an interrupted decode) keeps the
+			// saved take available for validation on resume.
+			return take{}, err
+		}
+		return audio, nil
 	}
-	finalizeWAV(wav)
-	rec.SHA256 = fmt.Sprintf("%x", sha256.Sum256(wav))
-	if err := writeAtomic(base+".wav", wav); err != nil {
-		return nil, err
-	}
-	if err := save(base+".json", rec); err != nil {
-		return nil, err
-	}
-	return decode(ctx, wav)
+	return take{}, errIncompleteSpeech
+}
+
+func badTake(err error) bool {
+	return errors.Is(err, errInvalidWAV) || errors.Is(err, errTranscript) || errors.Is(err, errIncompleteSpeech)
 }

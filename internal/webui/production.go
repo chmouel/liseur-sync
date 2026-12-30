@@ -403,6 +403,13 @@ func jobSummary(j jobs.Snapshot) string {
 	if j.ProgressPercent != nil {
 		text += " · " + jobPercent(*j.ProgressPercent) + "%"
 	}
+	if g := j.Generation; j.State == jobs.StateDone && g != nil && len(g.Warnings) > 0 {
+		shown := min(3, len(g.Warnings))
+		text += " · " + strings.Join(g.Warnings[:shown], " · ")
+		if shown < len(g.Warnings) {
+			text += fmt.Sprintf(" · %d more", len(g.Warnings)-shown)
+		}
+	}
 	return text
 }
 

@@ -55,7 +55,7 @@ func TestSeparateChatProviders(t *testing.T) {
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}
 	})
 	var usage Usage
-	result, err := c.analyze(t.Context(), "en", "", nil, []paragraph{{ID: 1, Text: "Hello"}}, &usage)
+	result, err := c.analyze(t.Context(), "en", "", "", nil, []paragraph{{ID: 1, Text: "Hello"}}, &usage)
 	if err != nil || result == nil || usage.Input != 3 {
 		t.Fatal("dialogue analysis failed", err)
 	}

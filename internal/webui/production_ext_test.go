@@ -44,7 +44,7 @@ func TestProductionRemoteAudiobook(t *testing.T) {
 		}
 	}
 	path := filepath.Join(t.TempDir(), "clip.wav")
-	if err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "1", path).Run(); err != nil {
+	if err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=24000", "-t", "0.1", path).Run(); err != nil {
 		t.Fatal(err)
 	}
 	wav, err := os.ReadFile(path)

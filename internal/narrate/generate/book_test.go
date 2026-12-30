@@ -180,6 +180,9 @@ func (f responseTransport) RoundTrip(r *http.Request) (*http.Response, error) { 
 
 func testWAV() []byte {
 	data := make([]byte, 2400*2)
+	for i := 0; i < len(data); i += 2 {
+		binary.LittleEndian.PutUint16(data[i:], uint16((i%96-48)*200))
+	}
 	wav := new(bytes.Buffer)
 	wav.WriteString("RIFF")
 	_ = binary.Write(wav, binary.LittleEndian, uint32(36+len(data)))
