@@ -20,6 +20,7 @@ import (
 
 	"github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/chmouel/liseur-sync/internal/store/sqlitetest"
 	"github.com/chmouel/liseur-sync/internal/workident"
 )
 
@@ -96,12 +97,17 @@ func (c *fakeCatalog) ReconcileFolder(
 				}
 				continue
 			}
+			embeddedOnly := o.EmbeddedSeriesOnly
+			if o.Unchanged {
+				embeddedOnly = priorByPath[o.RelativePath].EmbeddedSeriesOnly
+			}
 			books = append(books, store.KnownBook{
-				ID:            folderID + "-" + o.RelativePath,
-				RelativePath:  o.RelativePath,
-				SizeBytes:     o.SizeBytes,
-				MTime:         o.MTime,
-				ContentSHA256: o.ContentSHA256,
+				EmbeddedSeriesOnly: embeddedOnly,
+				ID:                 folderID + "-" + o.RelativePath,
+				RelativePath:       o.RelativePath,
+				SizeBytes:          o.SizeBytes,
+				MTime:              o.MTime,
+				ContentSHA256:      o.ContentSHA256,
 				// Filled where it was absent and never overwritten,
 				// which is the rule the real store enforces.
 				PartialMD5: fingerprintAfter(priorByPath[o.RelativePath].PartialMD5, o.PartialMD5),
@@ -175,6 +181,11 @@ func testReconciler(catalog Catalog) *Reconciler {
 // a pass reads real metadata rather than falling back to the filename.
 func makeTestEPUB(t *testing.T, title string) []byte {
 	t.Helper()
+	return makeTestEPUBWithMetadata(t, title, "")
+}
+
+func makeTestEPUBWithMetadata(t *testing.T, title, metadata string) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
 	entries := []struct {
@@ -188,7 +199,7 @@ func makeTestEPUB(t *testing.T, title string) []byte {
  media-type="application/oebps-package+xml"/></rootfiles></container>`, zip.Deflate},
 		{"OPS/book.opf", `<package xmlns="http://www.idpf.org/2007/opf">` +
 			`<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">` +
-			`<dc:title>` + title + `</dc:title></metadata>` +
+			`<dc:title>` + title + `</dc:title>` + metadata + `</metadata>` +
 			`<manifest><item href="nav.xhtml" media-type="application/xhtml+xml"` +
 			` properties="nav"/></manifest></package>`, zip.Deflate},
 		{"OPS/nav.xhtml", `<html xmlns="http://www.w3.org/1999/xhtml">` +
@@ -423,6 +434,81 @@ func TestChangedBytesAtAPathAreANewBook(t *testing.T) {
 	}
 	if observed[0].Title != "Something Else Entirely" {
 		t.Fatalf("replacement metadata: %+v", observed[0])
+	}
+}
+
+func TestSeriesSettingOnlyReopensAffectedBooks(t *testing.T) {
+	folder := plainFolder(t)
+	writeBook(t, folder.RootPath, "one.epub", "One")
+	writeBook(t, folder.RootPath, "Shelf/two.epub", "Two")
+	catalog := newFakeCatalog()
+	r := testReconciler(catalog)
+	for i, only := range []bool{false, true, true, false} {
+		r.limits.EmbeddedSeriesOnly = only
+		if _, err := r.Reconcile(t.Context(), folder); err != nil {
+			t.Fatal(err)
+		}
+		_, observed, complete := catalog.snapshot()
+		if !complete || len(observed) != 2 {
+			t.Fatalf("pass %d: %+v", i, observed)
+		}
+		for _, o := range observed {
+			wantUnchanged := i == 2 || (i > 0 && o.RelativePath == "one.epub")
+			if o.Unchanged != wantUnchanged {
+				t.Errorf("pass %d: %s unchanged = %v", i, o.RelativePath, o.Unchanged)
+			}
+		}
+	}
+}
+
+func TestEmbeddedSeriesOnlyReshelvesUnchangedBooks(t *testing.T) {
+	ctx := t.Context()
+	st := sqlitetest.New(t)
+	folder := plainFolder(t)
+	folder.CreatedAt, folder.UpdatedAt = time.Now(), time.Now()
+	if err := st.CreateFolder(ctx, folder); err != nil {
+		t.Fatal(err)
+	}
+	writeBook(t, folder.RootPath, "Shelf/02.epub", "Two")
+	epubData := makeTestEPUBWithMetadata(t, "One",
+		`<meta name="calibre:series" content="Saga"/><meta name="calibre:series_index" content="3"/>`)
+	if err := os.WriteFile(filepath.Join(folder.RootPath, "Shelf/01.epub"), epubData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var firstID string
+	for _, only := range []bool{false, true, true, false} {
+		r := testReconciler(st)
+		r.limits.EmbeddedSeriesOnly = only
+		if _, err := r.Reconcile(ctx, folder); err != nil {
+			t.Fatal(err)
+		}
+		books, err := st.BooksInFolder(ctx, folder.ID)
+		if err != nil || len(books) != 2 {
+			t.Fatalf("books: %+v, %v", books, err)
+		}
+		if firstID == "" {
+			firstID = books[0].ID
+		}
+		if books[0].ID != firstID || books[0].EmbeddedSeriesOnly != only {
+			t.Fatalf("unexpected identity or cached policy: %+v", books[0])
+		}
+		rel, err := st.CatalogBookRelationsForBooks(ctx, "", []string{firstID, books[1].ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 1
+		if only {
+			want = 0
+		}
+		if len(rel.Series[firstID]) != want+1 || len(rel.Series[books[1].ID]) != want {
+			t.Fatalf("embedded only %v: %+v", only, rel.Series)
+		}
+		if only {
+			series := rel.Series[firstID][0]
+			if series.Name != "Saga" || series.Position == nil || *series.Position != 3 {
+				t.Fatalf("lost embedded series: %+v", series)
+			}
+		}
 	}
 }
 

@@ -123,6 +123,24 @@ func testReconcileIdempotency(t *testing.T, open OpenFunc) {
 	if len(books) != 1 {
 		t.Fatalf("want one book after second pass, got %d: %+v", len(books), books)
 	}
+
+	obs.RelativePath = "shelf/book.epub"
+	obs.EmbeddedSeriesOnly = true
+	doReconcile(t, s, folder.ID, []store.ObservedBook{obs}, false, now)
+	checkPolicy := func(want bool) {
+		t.Helper()
+		book, ok := knownByPath(t, s, folder.ID)[obs.RelativePath]
+		if !ok || book.EmbeddedSeriesOnly != want {
+			t.Fatalf("want embedded series only %v, got %+v", want, book)
+		}
+	}
+	checkPolicy(true)
+	unchangedObs.RelativePath = obs.RelativePath
+	doReconcile(t, s, folder.ID, []store.ObservedBook{unchangedObs}, false, now)
+	checkPolicy(true)
+	obs.EmbeddedSeriesOnly = false
+	doReconcile(t, s, folder.ID, []store.ObservedBook{obs}, false, now)
+	checkPolicy(false)
 }
 
 // testReconcileMissingAndReturning covers rule 1's other half: a

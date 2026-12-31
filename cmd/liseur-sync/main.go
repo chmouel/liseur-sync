@@ -245,8 +245,9 @@ func cmdServe(args []string) error {
 	// hands its bytes straight to a pass (ADR-0023), and the watcher
 	// wraps the same reconciler rather than a second one.
 	reconciler := content.NewReconciler(st, content.ScanLimits{
-		MaxFiles: cfg.Content.ScanMaxFiles,
-		MaxDepth: cfg.Content.ScanMaxDepth,
+		MaxFiles:           cfg.Content.ScanMaxFiles,
+		MaxDepth:           cfg.Content.ScanMaxDepth,
+		EmbeddedSeriesOnly: cfg.Content.EmbeddedSeriesOnly,
 	}, cfg.EPUBLimits(), slog.Default())
 
 	// One Ingester is both halves of ADR-0023 and ADR-0025: it is the
@@ -639,8 +640,9 @@ func cmdScan(cfg config.Config, st store.Store, invocation string, args []string
 
 	isTerm := term.IsTerminal(int(os.Stdout.Fd())) && os.Getenv("TERM") != "dumb"
 	reconciler := content.NewReconciler(st, content.ScanLimits{
-		MaxFiles: cfg.Content.ScanMaxFiles,
-		MaxDepth: cfg.Content.ScanMaxDepth,
+		MaxFiles:           cfg.Content.ScanMaxFiles,
+		MaxDepth:           cfg.Content.ScanMaxDepth,
+		EmbeddedSeriesOnly: cfg.Content.EmbeddedSeriesOnly,
 	}, cfg.EPUBLimits(), slog.Default())
 
 	start := time.Now()

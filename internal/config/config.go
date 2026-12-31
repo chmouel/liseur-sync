@@ -51,8 +51,9 @@ type Config struct {
 		// anything missing — so raising them is how an operator with a
 		// very large folder keeps absence detection working, rather than
 		// a tuning knob.
-		ScanMaxFiles int `toml:"scan_max_files"`
-		ScanMaxDepth int `toml:"scan_max_depth"`
+		ScanMaxFiles       int  `toml:"scan_max_files"`
+		ScanMaxDepth       int  `toml:"scan_max_depth"`
+		EmbeddedSeriesOnly bool `toml:"embedded_series_only"`
 
 		// MaxUploadBytes bounds one uploaded publication (ADR-0023).
 		// It is not a quota: there is no quota, and nothing counts what

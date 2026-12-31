@@ -39,10 +39,11 @@ const (
 	cueExtension         = ".cue"
 )
 
-// ScanLimits bound one traversal.
+// ScanLimits controls a watched folder traversal.
 type ScanLimits struct {
-	MaxFiles int
-	MaxDepth int
+	MaxFiles           int
+	MaxDepth           int
+	EmbeddedSeriesOnly bool
 }
 
 func (l ScanLimits) withDefaults() ScanLimits {

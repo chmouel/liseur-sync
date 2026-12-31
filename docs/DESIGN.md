@@ -942,10 +942,11 @@ A plain folder is keyed by relative path. Size and modification time are
 the cheap change gate. A changed stat causes a re-read; an unchanged
 stat records that the book was seen without overwriting its metadata.
 
-The directory tree is the organisation. A subdirectory containing EPUBs
-is a series named after that directory, and the files in it are volumes.
-A number read from the filename wins; otherwise sorted order is the
-fallback. Files at the root are not in a series.
+Plain folders keep series from EPUB metadata. By default a subdirectory
+containing EPUBs adds a series named after that directory. A number in
+the filename gives its position, with sorted order as the fallback.
+`content.embedded_series_only` disables the additional series. A change
+to this setting makes the next pass re-read books in subdirectories.
 
 What the directory tree says is not the last word: a reader can restate
 a book's series over it, for themselves or, as an admin, for everyone

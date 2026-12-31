@@ -1252,6 +1252,8 @@ CREATE TRIGGER catalog_audio_shelf_update AFTER UPDATE OF book_id, edition_sha, 
     EXECUTE FUNCTION record_catalog_audio_change();
 `
 
+const embeddedSeriesOnly = `ALTER TABLE books ADD COLUMN embedded_series_only BOOLEAN NOT NULL DEFAULT FALSE;`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1288,6 +1290,7 @@ var migrations = []string{
 	store.NarratePairingSchema,
 	store.RecordingRevisionSchema,
 	store.ReadingLanguageSchema,
+	embeddedSeriesOnly,
 }
 
 // migrationsThrough returns the migrations up to but not including the
@@ -1327,6 +1330,7 @@ func migrationsThrough(name string) ([]string, bool) {
 		"catalogChanges":           catalogChanges,
 		"recordingRevision":        store.RecordingRevisionSchema,
 		"readingLanguage":          store.ReadingLanguageSchema,
+		"embeddedSeriesOnly":       embeddedSeriesOnly,
 		"catalogAudioChanges":      catalogAudioChanges,
 		"workEvaluations":          workEvaluations,
 		"spotifyAudiobooks":        spotifyAudiobooks,

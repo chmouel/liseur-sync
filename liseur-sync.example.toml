@@ -80,6 +80,10 @@ epub_max_xml_depth = 128
 scan_max_files = 200000
 scan_max_depth = 32
 
+# In plain folders, use only the series named inside each EPUB.
+# Leave false to also create a series for each subdirectory of books.
+embedded_series_only = false
+
 # Where the admin panel may point a folder.
 #
 # Adding one names a path on this machine, which is a privilege beyond

@@ -997,6 +997,7 @@ type SearchFacet struct {
 // the whole set to ReconcileFolder; there is no intermediate job, no
 // staging state and nothing persisted between the two.
 type ObservedBook struct {
+	EmbeddedSeriesOnly bool // directory series were excluded on the last metadata read
 	// RelativePath and CalibreID are the two identity keys. Exactly one
 	// of them is used, decided by the folder's kind — path for a plain
 	// folder, Calibre id for a Calibre one.
@@ -1166,12 +1167,13 @@ func (f BookFacts) DiffersFrom(obs ObservedBook) bool {
 // one book, which is all a diff needs: enough to decide unchanged,
 // changed or gone without reading a file.
 type KnownBook struct {
-	ID            string
-	Status        BookStatus
-	RelativePath  string
-	SizeBytes     int64
-	MTime         time.Time
-	ContentSHA256 string
+	EmbeddedSeriesOnly bool // directory series were excluded on the last metadata read
+	ID                 string
+	Status             BookStatus
+	RelativePath       string
+	SizeBytes          int64
+	MTime              time.Time
+	ContentSHA256      string
 	// PartialMD5 is empty for a book catalogued before the pass
 	// computed it. A backfill fills those in; a pass on its own will
 	// not, because it recognises an unchanged file by its stat and

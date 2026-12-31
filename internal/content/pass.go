@@ -98,7 +98,10 @@ func (r *Reconciler) reconcilePlain(
 		byPath[b.RelativePath] = b
 	}
 
-	series := inferSeries(report.Files)
+	var series map[string]store.ObservedSeries
+	if !r.limits.EmbeddedSeriesOnly {
+		series = inferSeries(report.Files)
+	}
 	observed := make([]store.ObservedBook, 0, len(report.Files))
 	complete := report.Complete
 
@@ -107,7 +110,10 @@ func (r *Reconciler) reconcilePlain(
 			return store.ReconcileResult{}, err
 		}
 		prior, hadPrior := byPath[file.RelativePath]
-		if hadPrior && unchanged(prior, file) {
+		// A change of shelving policy invalidates cached metadata even
+		// when the file itself has not changed.
+		embeddedOnly := r.limits.EmbeddedSeriesOnly && path.Dir(file.RelativePath) != "."
+		if hadPrior && prior.EmbeddedSeriesOnly == embeddedOnly && unchanged(prior, file) {
 			// The file has not moved and its stat has not changed, so
 			// re-reading it would produce the metadata already stored.
 			// The observation is still recorded, because being seen is
@@ -117,7 +123,7 @@ func (r *Reconciler) reconcilePlain(
 			continue
 		}
 		shelved, inSeries := series[file.RelativePath]
-		obs, err := r.readBook(ctx, folder.RootPath, file, inSeries)
+		obs, err := r.readBook(ctx, folder.RootPath, file)
 		if err != nil {
 			// One unreadable or unparseable file is not a reason to
 			// forget the rest of the folder — but it does mean this pass
@@ -131,6 +137,7 @@ func (r *Reconciler) reconcilePlain(
 		// Rule 4: bytes that changed at a path are a different book, not
 		// the same book with new contents.
 		obs.Replaces = hadPrior && prior.ContentSHA256 != obs.ContentSHA256
+		obs.EmbeddedSeriesOnly = embeddedOnly
 		if inSeries {
 			obs.Series = append(obs.Series, shelved)
 		}
@@ -230,7 +237,7 @@ func (r *Reconciler) fingerprintIfMissing(
 // digest, embedded metadata, and whatever the filename says that the
 // file itself did not.
 func (r *Reconciler) readBook(
-	ctx context.Context, rootPath string, file ScannedFile, inSeries bool,
+	ctx context.Context, rootPath string, file ScannedFile,
 ) (store.ObservedBook, error) {
 	root, err := os.OpenRoot(rootPath)
 	if err != nil {
@@ -282,11 +289,11 @@ func (r *Reconciler) readBook(
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			return store.ObservedBook{}, err
 		}
-		applyFilename(&obs, file.RelativePath, inSeries)
+		applyFilename(&obs, file.RelativePath)
 		return obs, nil
 	}
 	applyEPUB(&obs, result.Metadata)
-	applyFilename(&obs, file.RelativePath, inSeries)
+	applyFilename(&obs, file.RelativePath)
 	return obs, nil
 }
 
@@ -320,13 +327,10 @@ func applyEPUB(obs *store.ObservedBook, m epub.Metadata) {
 // applyFilename fills only what the file itself did not say. A
 // publication's own metadata is better evidence than a guess from a
 // path, so the path is a fallback and never an override.
-func applyFilename(obs *store.ObservedBook, relative string, inSeries bool) {
-	// A file in a subdirectory of a plain folder has already been read as
-	// a volume of a series named after that directory, so the directory
-	// is not also an author. Only the file's own name is left to read.
-	if inSeries {
-		relative = path.Base(relative)
-	}
+func applyFilename(obs *store.ObservedBook, relative string) {
+	// A directory name is never an author, even when directory
+	// shelving is disabled.
+	relative = path.Base(relative)
 	candidate := metadata.ParsePath(relative, metadata.DefaultPathPatterns())
 	if obs.Title == "" {
 		obs.Title = candidate.Title
@@ -345,11 +349,6 @@ func applyFilename(obs *store.ObservedBook, relative string, inSeries bool) {
 // inferSeries reads the directory tree as shelving, which is the one
 // piece of organisation a plain folder already carries: a subdirectory
 // holding EPUBs is a series, and the files in it are its volumes.
-//
-// Nothing about this is configurable and nothing asks a person to
-// confirm it. Rename the directory and the series is renamed on the next
-// pass. Files sitting loose at the root belong to no series, so a folder
-// with everything at the top level behaves exactly as it did before.
 func inferSeries(files []ScannedFile) map[string]store.ObservedSeries {
 	byDirectory := map[string][]ScannedFile{}
 	for _, f := range files {

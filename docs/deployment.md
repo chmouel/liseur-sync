@@ -538,9 +538,13 @@ Raise them only when the folder is that large.
 ### Plain folders
 
 A plain folder is keyed by relative path. Size and modification time
-decide whether metadata needs to be read again. A subdirectory of EPUBs
-is a series named after that directory, and the files in it are the
-volumes. Files at the root belong to no series.
+decide whether metadata needs to be read again. By default, each
+subdirectory of EPUBs adds a series alongside any named inside the books.
+
+To use only the series in EPUB metadata, set `embedded_series_only = true`
+under `[content]`. Changing this setting in either direction makes the next
+scan re-read books in subdirectories of all plain folders. Reader and
+administrator overrides still take precedence. Calibre folders are unaffected.
 
 If bytes change at a path, the next pass treats that as a new catalog
 book rather than as identity transfer. Reading state belongs to a user's

@@ -15,7 +15,7 @@ import (
 func (s *Store) BooksInFolder(ctx context.Context, folderID string) ([]store.KnownBook, error) {
 	rows, err := s.db.QueryContext(ctx, q(
 		`SELECT id, status, relative_path, size_bytes, mtime,
-		        content_sha256, partial_md5, calibre_id, cover_sha256
+		        content_sha256, partial_md5, calibre_id, cover_sha256, embedded_series_only
 		 FROM books WHERE folder_id = ? ORDER BY relative_path`), folderID)
 	if err != nil {
 		return nil, err
@@ -30,7 +30,7 @@ func (s *Store) BooksInFolder(ctx context.Context, folderID string) ([]store.Kno
 			coverSHA  sql.NullString
 		)
 		if err := rows.Scan(&b.ID, &status, &b.RelativePath, &b.SizeBytes,
-			&b.MTime, &b.ContentSHA256, &b.PartialMD5, &calibreID, &coverSHA); err != nil {
+			&b.MTime, &b.ContentSHA256, &b.PartialMD5, &calibreID, &coverSHA, &b.EmbeddedSeriesOnly); err != nil {
 			return nil, err
 		}
 		b.Status = store.BookStatus(status)
@@ -392,15 +392,15 @@ func insertBookTx(
 	_, err := tx.ExecContext(ctx, q(
 		`INSERT INTO books (
 			id, folder_id, status,
-			relative_path, size_bytes, mtime, content_sha256, partial_md5,
+			relative_path, size_bytes, mtime, content_sha256, partial_md5, embedded_series_only,
 			original_filename, media_type, calibre_id,
 			cover_relative_path, cover_sha256,
 			title, subtitle, description, publisher, published_date,
 			created_at, updated_at, seen_at, absent_at)
-		 VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`),
+		 VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`),
 		bookID, folderID,
 		obs.RelativePath, obs.SizeBytes, obs.MTime.UTC(), obs.ContentSHA256,
-		obs.PartialMD5,
+		obs.PartialMD5, obs.EmbeddedSeriesOnly,
 		obs.OriginalFilename, mediaTypeOf(obs), nullInt64(obs.CalibreID),
 		nullStr(obs.CoverRelativePath), obs.CoverSHA256,
 		obs.Title, obs.Subtitle, obs.Description, obs.Publisher, obs.PublishedDate,
@@ -425,14 +425,14 @@ func updateBookTx(
 		`UPDATE books SET
 			status = 'active',
 			relative_path = ?, size_bytes = ?, mtime = ?, content_sha256 = ?,
-			partial_md5 = ?,
+			partial_md5 = ?, embedded_series_only = ?,
 			original_filename = ?, media_type = ?, calibre_id = ?,
 			cover_relative_path = ?, cover_sha256 = ?,
 			title = ?, subtitle = ?, description = ?, publisher = ?,
 			published_date = ?, seen_at = ?, absent_at = NULL
 		 WHERE id = ? AND folder_id = ?`),
 		obs.RelativePath, obs.SizeBytes, obs.MTime.UTC(), obs.ContentSHA256,
-		obs.PartialMD5,
+		obs.PartialMD5, obs.EmbeddedSeriesOnly,
 		obs.OriginalFilename, mediaTypeOf(obs), nullInt64(obs.CalibreID),
 		nullStr(obs.CoverRelativePath), obs.CoverSHA256,
 		obs.Title, obs.Subtitle, obs.Description, obs.Publisher, obs.PublishedDate,

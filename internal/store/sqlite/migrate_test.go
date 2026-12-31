@@ -49,8 +49,19 @@ func TestMigrateUpgradesAnOlderDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO books
+		(id, folder_id, status, relative_path, size_bytes, mtime, content_sha256, created_at, updated_at)
+		VALUES ('old-book', 'old-folder', 'active', 'a/b.epub', 1, ?, 'sha', ?, ?)`, created, created, created); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatalf("migrating an older database: %v", err)
+	}
+
+	books, err := s.BooksInFolder(ctx, "old-folder")
+	if err != nil || len(books) != 1 || books[0].ID != "old-book" || books[0].EmbeddedSeriesOnly {
+		t.Fatalf("directory series must remain enabled on upgrade: %+v, %v", books, err)
 	}
 
 	for _, column := range []string{"deleted_at", "client_ts", "request_hash"} {
