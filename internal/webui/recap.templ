@@ -44,10 +44,10 @@ templ recapBody(prefix string, v recapView) {
 					<p class="recap-dates">{ v.Dates }</p>
 					<h1>{ v.Title }</h1>
 				</header>
-				if len(v.Books) == 0 {
+				if v.ActiveDays == 0 && len(v.Books) == 0 {
 					<p class="recap-empty">No reading activity for these dates. Try a longer span or sync your reader.</p>
 				} else {
-					@recapHighlights(prefix, v)
+					@recapHighlights(v)
 					if len(v.Rhythm.Bars) > 0 {
 						<section class="recap-rhythm" aria-labelledby="recap-rhythm-heading">
 							<h2 id="recap-rhythm-heading">Reading rhythm</h2>
@@ -61,7 +61,10 @@ templ recapBody(prefix string, v recapView) {
 							</div>
 						</section>
 					}
-					<section class="recap-shelf" aria-labelledby="recap-shelf-heading">
+					<p class="recap-empty" hidden?={ len(v.Books) > 0 }>No books to show for these dates.</p>
+				}
+				if len(v.Books) > 0 {
+					<section class="recap-shelf" aria-labelledby="recap-shelf-heading" hidden>
 						<div class="recap-shelf-heading">
 							<h2 id="recap-shelf-heading">The bookshelf</h2>
 							<p>Most time spent first</p>
@@ -70,13 +73,20 @@ templ recapBody(prefix string, v recapView) {
 							for _, book := range v.Books {
 								<li>
 									<a class="recap-book" href={ prefix + book.Href }>
-										@recapCover(prefix, book, false)
+										<span class="recap-cover" aria-hidden="true">
+											<img src={ prefix + book.Cover } alt="" width="120" height="180" decoding="async"/>
+										</span>
 										<span class="recap-book-title">{ book.Title }</span>
 										if book.Author != "" {
 											<span class="recap-book-author">{ book.Author }</span>
 										}
 										if book.Time != "" {
 											<span class="recap-book-time">{ book.Time }</span>
+										}
+										if book.Finished {
+											<span class="recap-book-status finished">Finished</span>
+										} else {
+											<span class="recap-book-status">Unfinished</span>
 										}
 									</a>
 								</li>
@@ -90,40 +100,36 @@ templ recapBody(prefix string, v recapView) {
 	</div>
 }
 
-templ recapHighlights(prefix string, v recapView) {
+templ recapHighlights(v recapView) {
 	<section class="recap-highlights" aria-label="Reading highlights">
 		<dl class="recap-totals">
 			if v.Time != "" {
 				<div><dt>Time spent</dt><dd>{ v.Time }</dd></div>
 			}
-			<div><dt>Books read</dt><dd>{ i2s(len(v.Books)) }</dd></div>
+			<div>
+				<dt>Books read</dt>
+				<dd data-recap-count>
+					if len(v.Books) == 0 {
+						0
+					} else {
+						—
+					}
+				</dd>
+			</div>
 			<div><dt>Reading days</dt><dd>{ i2s(v.ActiveDays) }</dd></div>
 			if v.Streak > 1 {
 				<div><dt>Longest streak</dt><dd>{ plural(v.Streak, "day") }</dd></div>
 			}
 		</dl>
-		if v.Books[0].Time != "" {
-			<a class="recap-feature" href={ prefix + v.Books[0].Href }>
-				@recapCover(prefix, v.Books[0], true)
+		if len(v.Books) > 0 {
+			<a class="recap-feature" hidden>
+				<span class="recap-cover" aria-hidden="true"></span>
 				<div>
 					<span class="recap-feature-label">Most time spent</span>
-					<strong>{ v.Books[0].Title }</strong>
-					<span>{ v.Books[0].Time }</span>
+					<strong></strong>
+					<span class="recap-feature-time"></span>
 				</div>
 			</a>
 		}
 	</section>
-}
-
-templ recapCover(prefix string, book recapBook, featured bool) {
-	<span class="recap-cover" data-jacket={ book.Jacket } aria-hidden="true">
-		<span class="recap-jacket"><span>{ book.Title }</span></span>
-		if book.Cover != "" {
-			<img src={ prefix + book.Cover } alt="" width="120" height="180" decoding="async"
-				if !featured {
-					loading="lazy"
-				}
-			/>
-		}
-	</span>
 }

@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"time"
 
 	"github.com/chmouel/liseur-sync/internal/store"
 )
@@ -20,8 +21,8 @@ func (s *Store) WorkReadings(ctx context.Context, userID string, workIDs []strin
 func workReadingsTx(
 	ctx context.Context, db querier, userID string, workIDs []string,
 ) (map[string]store.WorkReading, error) {
-	query := `SELECT work_id, kind, seq, progression, reading_status, coverage FROM (
-		    SELECT work_id, kind, seq, progression, reading_status, coverage,
+	query := `SELECT work_id, kind, seq, progression, reading_status, coverage, client_ts FROM (
+		    SELECT work_id, kind, seq, progression, reading_status, coverage, client_ts,
 		           ROW_NUMBER() OVER (PARTITION BY work_id, kind ORDER BY seq DESC) AS rn
 		      FROM ops WHERE user_id = ?`
 	args := []any{userID}
@@ -43,14 +44,16 @@ func workReadingsTx(
 			seq          int64
 			prog         float64
 			status, cov  *string
+			clientTS     time.Time
 		)
-		if err := rows.Scan(&workID, &kind, &seq, &prog, &status, &cov); err != nil {
+		if err := rows.Scan(&workID, &kind, &seq, &prog, &status, &cov, &clientTS); err != nil {
 			return nil, err
 		}
 		r := out[workID]
 		r.WorkID = workID
 		if store.OpKind(kind) == store.OpKindStatus {
 			r.Choice = store.ReadingStatus(derefStr(status))
+			r.ChoiceAt = clientTS.UTC()
 			r.ChoiceSeq = seq
 		} else {
 			r.HasPosition = true

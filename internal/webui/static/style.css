@@ -3144,7 +3144,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; margin-top: .55rem;
 }
 .recap-custom label { display: grid; gap: .15rem; font-size: .8rem; }
-.recap-downloads [hidden], .recap-cover [hidden] { display: none; }
+.reading-recap [hidden] { display: none; }
 
 .recap-poster {
 	--recap-paper: #f4efe6;
@@ -3174,8 +3174,11 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	font-weight: 650; font-variant-numeric: tabular-nums;
 }
 .recap-highlights {
-	display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .8fr);
+	display: grid; grid-template-columns: minmax(0, 1fr);
 	gap: clamp(1rem, 5cqw, 4rem); padding: clamp(1rem, 3.2cqw, 2.5rem) 0;
+}
+.recap-highlights:has(.recap-feature:not([hidden])) {
+	grid-template-columns: minmax(0, 1fr) minmax(0, .8fr);
 }
 .recap-totals { display: grid; grid-template-columns: repeat(3, 1fr); align-content: center; gap: .65rem; margin: 0; }
 .recap-totals > div { border-top: 1px solid var(--recap-rule); padding: .5rem 0 0; min-width: 0; }
@@ -3226,24 +3229,14 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 .recap-book { display: grid; gap: .15rem; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 .recap-book-title { margin-top: .25rem; font: 600 .98rem/1.16 var(--recap-serif); }
 .recap-book-author, .recap-book-time { color: var(--recap-muted); font-size: .74rem; line-height: 1.25; }
+.recap-book-status {
+	justify-self: start; margin-top: .2rem; padding: .1rem .35rem; border: 1px solid currentColor;
+	border-radius: .2rem; color: var(--recap-muted); font-size: .7rem; font-weight: 650; line-height: 1.25;
+}
+.recap-book-status.finished { color: #285d46; }
 .recap-cover {
-	position: relative; display: block; aspect-ratio: 2 / 3; overflow: hidden;
+	display: block; aspect-ratio: 2 / 3; overflow: hidden;
 	background: var(--recap-mat); box-shadow: 1px 3px 6px rgb(26 24 22 / .18);
-	--jacket: #6e2c23;
-}
-.recap-cover[data-jacket="1"] { --jacket: #243b53; }
-.recap-cover[data-jacket="2"] { --jacket: #2b463c; }
-.recap-cover[data-jacket="3"] { --jacket: #745020; }
-.recap-cover[data-jacket="4"] { --jacket: #4a2c40; }
-.recap-cover[data-jacket="5"] { --jacket: #363d45; }
-.recap-jacket, .recap-cover img { position: absolute; inset: 0; }
-.recap-jacket {
-	display: grid; place-items: center; padding: 1rem .75rem; background: var(--jacket);
-	color: #fff7e6; text-align: center; outline: 1px solid #fff7e680; outline-offset: -.4rem;
-}
-.recap-jacket > span {
-	display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden;
-	overflow-wrap: anywhere; font: 600 clamp(.72rem, 1.6cqw, 1.05rem)/1.15 var(--recap-serif);
 }
 .recap-cover img { width: 100%; height: 100%; object-fit: contain; background: var(--recap-mat); }
 .recap-imprint { border-top: 3px double var(--recap-ink); padding-top: .75rem; text-align: right; }
@@ -3253,7 +3246,7 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 	.recap-bar:not(:first-child, :last-child) .recap-bar-caption { visibility: hidden; }
 }
 @container (max-width: 34rem) {
-	.recap-highlights { grid-template-columns: 1fr; }
+	.recap-highlights:has(.recap-feature:not([hidden])) { grid-template-columns: 1fr; }
 	.recap-feature { grid-template-columns: minmax(3.75rem, 4rem) minmax(0, 1fr); }
 	.recap-books { grid-template-columns: repeat(auto-fill, minmax(min(100%, 5rem), 1fr)); }
 }

@@ -1,17 +1,21 @@
 package webui
 
 import (
+	"cmp"
 	"fmt"
-	"hash/crc32"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/chmouel/liseur-sync/internal/insights"
+	"github.com/chmouel/liseur-sync/internal/reading"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
 const customRecapSpan = "custom"
+const recapMinMinutes = 30
 
 var recapPresets = []struct{ Value, Label string }{
 	{string(insights.SpanThisYear), "This year"},
@@ -34,7 +38,7 @@ type recapBook struct {
 	Title, Author string
 	Href, Cover   string
 	Time          string
-	Jacket        string
+	Finished      bool
 }
 
 func recapWindow(q url.Values, now time.Time, loc *time.Location) (recapView, insights.Window) {
@@ -114,25 +118,42 @@ func (s *Server) handleRecap(w http.ResponseWriter, r *http.Request, a store.Aut
 			http.Error(w, "internal", http.StatusInternalServerError)
 			return
 		}
-		for _, work := range stats.Works {
-			if work.TotalActiveMinutes <= 0 && work.TotalPages <= 0 {
+		var works []insights.Work
+		var bookIDs []string
+		for _, work := range stats.ByWork {
+			link := links[work.WorkID]
+			if link.BookID == "" {
 				continue
 			}
+			choice := snapshot.Readings[work.WorkID]
+			markedFinished := choice.Choice == store.ReadingStatusFinished &&
+				!choice.ChoiceAt.IsZero() && win.HoldsDay(choice.ChoiceAt.In(loc).Format(insights.DayFormat))
+			// Adding sessions in fractional minutes can leave a 30-minute total just below 30.
+			if !markedFinished && work.TotalActiveMinutes < recapMinMinutes-1e-9 {
+				continue
+			}
+			works = append(works, work)
+			bookIDs = append(bookIDs, link.BookID)
+		}
+		slices.SortFunc(works, func(a, b insights.Work) int {
+			return cmp.Or(cmp.Compare(b.TotalActiveMinutes, a.TotalActiveMinutes), cmp.Compare(a.WorkID, b.WorkID))
+		})
+		edits := s.personalEdits(ctx, u.ID, bookIDs)
+		for _, work := range works {
 			link := links[work.WorkID]
-			title := work.Title
+			title := cmp.Or(strings.TrimSpace(work.Title), strings.TrimSpace(link.Title))
+			title = strings.TrimSpace(store.OverrideTitle(edits[link.BookID], title))
 			if title == "" {
-				title = link.Title
+				continue
 			}
 			book := recapBook{
-				Title: orPlaceholder(title), Author: work.Author,
-				Href:   "works/" + url.PathEscape(work.WorkID),
-				Jacket: i2s(int(crc32.ChecksumIEEE([]byte(work.WorkID)) % 6)),
+				Title: title, Author: work.Author,
+				Href:     "works/" + url.PathEscape(work.WorkID),
+				Cover:    "books/" + url.PathEscape(link.BookID) + "/cover?placeholder=none",
+				Finished: work.Status == reading.StatusFinished,
 			}
 			if work.TotalActiveMinutes > 0 {
 				book.Time = readingMinutes(work.TotalActiveMinutes)
-			}
-			if link.BookID != "" {
-				book.Cover = "books/" + url.PathEscape(link.BookID) + "/cover?placeholder=none"
 			}
 			v.Books = append(v.Books, book)
 		}

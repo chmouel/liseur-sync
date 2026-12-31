@@ -179,11 +179,12 @@ func testStatusActOutlivesAStalePosition(t *testing.T, open OpenFunc) {
 	ctx := t.Context()
 	u := MkUser(t, s, "status-order")
 	w := MkWork(t, s, u, "w1", "abc123")
+	marked := time.Date(2024, time.December, 31, 23, 45, 0, 0, time.UTC)
 
 	push := func(opID string, prog float64, kind store.OpKind, status store.ReadingStatus) {
 		t.Helper()
 		if _, err := s.AppendOps(ctx, u.ID, "phone", []store.Op{{
-			OpID: opID, WorkID: w.ID, ClientTS: time.Now().UTC(), Progression: prog,
+			OpID: opID, WorkID: w.ID, ClientTS: marked, Progression: prog,
 			Origin: store.OriginNative, Kind: kind, ReadingStatus: status,
 		}}); err != nil {
 			t.Fatal(err)
@@ -200,6 +201,9 @@ func testStatusActOutlivesAStalePosition(t *testing.T, open OpenFunc) {
 	rd := readings[w.ID]
 	if rd.Choice != store.ReadingStatusFinished || !rd.HasPosition || rd.Progression != 0.5 {
 		t.Fatalf("work reading = %+v", rd)
+	}
+	if !rd.ChoiceAt.Equal(marked) {
+		t.Fatalf("choice date = %s, want %s", rd.ChoiceAt, marked)
 	}
 	if got := rd.Resolve(); got != reading.StatusFinished {
 		t.Fatalf("a stale position changed the resolution to %q", got)

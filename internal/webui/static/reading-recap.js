@@ -1,27 +1,38 @@
 const recap = document.querySelector('.reading-recap');
 const poster = recap.querySelector('.recap-poster');
-const books = Array.from(recap.querySelectorAll('.recap-book'));
 const imageButton = recap.querySelector('[data-recap-png]');
 const printButton = recap.querySelector('[data-recap-print]');
 const status = recap.querySelector('[data-recap-status]');
 
-for (const image of recap.querySelectorAll('.recap-cover img')) {
-  const update = () => { image.hidden = image.complete && !image.naturalWidth; };
-  image.addEventListener('load', update);
-  image.addEventListener('error', update);
-  update();
-}
-
-async function loadCover(book) {
+async function loadBook(book) {
   const image = book.querySelector('img');
-  if (!image) return null;
-  image.loading = 'eager';
   try {
     await image.decode();
-    return image;
+    return { book, image };
   } catch {
+    book.closest('li').remove();
     return null;
   }
+}
+
+async function showBooks() {
+  const candidates = Array.from(poster.querySelectorAll('.recap-book'));
+  const books = (await Promise.all(candidates.map(loadBook))).filter(Boolean);
+  poster.querySelector('[data-recap-count]').textContent = String(books.length);
+  const first = books[0];
+  if (!first) {
+    poster.querySelector('.recap-empty').hidden = false;
+    return books;
+  }
+  const feature = poster.querySelector('.recap-feature');
+  feature.href = first.book.href;
+  feature.querySelector('.recap-cover').append(first.image.cloneNode());
+  feature.querySelector('strong').textContent = text(first.book, '.recap-book-title');
+  feature.querySelector('.recap-feature-time').textContent =
+    [text(first.book, '.recap-book-time'), text(first.book, '.recap-book-status')].filter(Boolean).join(' · ');
+  feature.hidden = false;
+  poster.querySelector('.recap-shelf').hidden = false;
+  return books;
 }
 
 function text(node, selector) {
@@ -63,12 +74,12 @@ function titleLines(ctx, title, width, maxLines) {
   return lines;
 }
 
-async function drawPoster() {
+function drawPoster(books) {
   const theme = getComputedStyle(poster);
   const color = key => theme.getPropertyValue('--recap-' + key).trim();
   const serif = color('serif');
   const columns = Math.max(4, Math.ceil(Math.sqrt(books.length * 1.6)));
-  const margin = 52, gap = 18, tile = 166, coverHeight = 249, rowHeight = 322;
+  const margin = 52, gap = 18, tile = 166, coverHeight = 249, rowHeight = 344;
   const shelfTop = poster.querySelector('.recap-bars') ? 330 : 270;
   const contentWidth = columns * (tile + gap) - gap;
   const width = contentWidth + 2 * margin;
@@ -131,40 +142,27 @@ async function drawPoster() {
   }
 
   function drawBook(book, image, x, y) {
-    if (image) {
-      ctx.fillStyle = color('mat');
-      ctx.fillRect(x, y, tile, coverHeight);
-      const zoom = Math.min(tile / image.naturalWidth, coverHeight / image.naturalHeight);
-      const w = image.naturalWidth * zoom, h = image.naturalHeight * zoom;
-      ctx.drawImage(image, x + (tile - w) / 2, y + (coverHeight - h) / 2, w, h);
-    } else {
-      const jacket = book.querySelector('.recap-cover');
-      ctx.fillStyle = getComputedStyle(jacket).getPropertyValue('--jacket').trim();
-      ctx.fillRect(x, y, tile, coverHeight);
-      ctx.strokeStyle = '#fff7e680';
-      ctx.strokeRect(x + 9, y + 9, tile - 18, coverHeight - 18);
-      ctx.font = '600 21px ' + serif;
-      const lines = titleLines(ctx, text(book, '.recap-book-title'), tile - 36, 5);
-      ctx.textAlign = 'center';
-      lines.forEach((line, i) => write(line, x + tile / 2, y + coverHeight / 2 - lines.length * 12 + i * 24,
-        '600 21px ' + serif, '#fff7e6', tile - 36));
-      ctx.textAlign = 'left';
-    }
+    ctx.fillStyle = color('mat');
+    ctx.fillRect(x, y, tile, coverHeight);
+    const zoom = Math.min(tile / image.naturalWidth, coverHeight / image.naturalHeight);
+    const w = image.naturalWidth * zoom, h = image.naturalHeight * zoom;
+    ctx.drawImage(image, x + (tile - w) / 2, y + (coverHeight - h) / 2, w, h);
     ctx.font = '600 18px ' + serif;
     const lines = titleLines(ctx, text(book, '.recap-book-title'), tile, 2);
     lines.forEach((line, i) => write(line, x, y + coverHeight + 8 + i * 20,
       '600 18px ' + serif, color('ink'), tile));
     const time = text(book, '.recap-book-time');
-    if (time) write(time, x, y + coverHeight + 10 + lines.length * 20,
-      '14px sans-serif', color('muted'), tile);
+    let statusY = y + coverHeight + 10 + lines.length * 20;
+    if (time) {
+      write(time, x, statusY, '14px sans-serif', color('muted'), tile);
+      statusY += 18;
+    }
+    const state = book.querySelector('.recap-book-status');
+    write(state.textContent.trim(), x, statusY, '600 14px sans-serif', getComputedStyle(state).color, tile);
   }
 
-  for (let start = 0; start < books.length; start += columns) {
-    const row = books.slice(start, start + columns);
-    const images = await Promise.all(row.map(loadCover));
-    row.forEach((book, i) => drawBook(book, images[i], margin + i * (tile + gap),
-      shelfTop + start / columns * rowHeight));
-  }
+  books.forEach(({ book, image }, i) => drawBook(book, image,
+    margin + i % columns * (tile + gap), shelfTop + Math.floor(i / columns) * rowHeight));
   rule(bottom, color('ink'));
   rule(bottom + 4, color('ink'));
   ctx.textAlign = 'right';
@@ -174,14 +172,15 @@ async function drawPoster() {
   });
 }
 
-if (imageButton) {
+const books = imageButton ? await showBooks() : [];
+if (books.length) {
   imageButton.hidden = false;
   imageButton.addEventListener('click', async () => {
     imageButton.disabled = true;
     status.hidden = false;
     status.textContent = 'Preparing your image…';
     try {
-      const url = URL.createObjectURL(await drawPoster());
+      const url = URL.createObjectURL(await drawPoster(books));
       const link = document.createElement('a');
       link.href = url;
       link.download = `liseur-recap-${poster.dataset.from}-${poster.dataset.to}.png`;
@@ -196,17 +195,6 @@ if (imageButton) {
       imageButton.disabled = false;
     }
   });
-}
-
-if (printButton) {
   printButton.hidden = false;
-  printButton.addEventListener('click', async () => {
-    printButton.disabled = true;
-    try {
-      await Promise.all(books.map(loadCover));
-      window.print();
-    } finally {
-      printButton.disabled = false;
-    }
-  });
+  printButton.addEventListener('click', () => window.print());
 }

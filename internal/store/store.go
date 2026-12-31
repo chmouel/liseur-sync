@@ -1356,6 +1356,8 @@ type WorkReading struct {
 	// Choice is the reading status of the newest status act, empty
 	// when the reader never made one.
 	Choice ReadingStatus
+	// ChoiceAt is the client timestamp of that act. Seq still determines which act wins.
+	ChoiceAt time.Time
 	// Progression and Coverage come from the newest position op.
 	// HasPosition is false for a work whose only op is a status act.
 	HasPosition bool
