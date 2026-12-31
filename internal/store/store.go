@@ -829,10 +829,11 @@ type UserBookWork struct {
 // WorkBookLink describes the first active book a reader can open for a
 // mapped work. The zero value means every copy is missing or hidden.
 type WorkBookLink struct {
-	BookID    string
-	Title     string
-	MediaType string
-	CreatedAt time.Time
+	OtherBookIDs []string // remaining active copies visible to this reader
+	BookID       string
+	Title        string
+	MediaType    string
+	CreatedAt    time.Time
 }
 
 // CatalogBookCursor is the exclusive cursor for catalog listings. It

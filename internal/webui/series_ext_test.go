@@ -824,3 +824,39 @@ func TestSeriesRenameNeedsCSRF(t *testing.T) {
 		t.Errorf("renaming without a CSRF token: %d, want 403", resp.StatusCode)
 	}
 }
+
+func TestSeriesShowsStatusForEveryCopyOfAWork(t *testing.T) {
+	f := newBooksFixture(t)
+	first := seriesBook(t, f, "copy-one", "Copies", 1)
+	second := seriesBook(t, f, "copy-two", "Copies", 2)
+	series := seriesIDFor(t, f, "Copies")
+	shelf := "/ui/entities/series/" + series
+	_, initial := f.get(t, shelf, f.cookie)
+	for _, id := range []string{first, second} {
+		f.postForm(t, "/ui/books/"+id+"/reading-status", f.cookie, url.Values{
+			"csrf": {csrfFrom(t, initial)}, "status": {"read"}, "series": {series},
+		})
+	}
+	a, err := f.st.UserBookWork(t.Context(), "u1", first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := f.st.UserBookWork(t.Context(), "u1", second)
+	if err != nil || a.WorkID != b.WorkID {
+		t.Fatalf("copies should share a work: %+v, %+v, %v", a, b, err)
+	}
+	for _, id := range []string{first, second} {
+		_, detail := f.get(t, "/ui/books/"+id, f.cookie)
+		if !strings.Contains(detail, "<span>Finished</span>") {
+			t.Errorf("book %s is not finished on its detail page", id)
+		}
+	}
+	_, html := f.get(t, shelf, f.cookie)
+	if got := strings.Count(html, "Mark unread"); got != 2 {
+		t.Errorf("shelf has %d finished copies, want 2", got)
+	}
+	_, library := f.get(t, "/ui/library?folder="+f.folder, f.cookie)
+	if got := strings.Count(grid(library), `class="done"`); got != 2 {
+		t.Errorf("library shows %d finished copies, want 2", got)
+	}
+}

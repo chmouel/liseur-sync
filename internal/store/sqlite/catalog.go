@@ -743,7 +743,11 @@ func (s *Store) WorkBookLinks(ctx context.Context, userID string) (map[string]st
 		if err := rows.Scan(&workID, &link.BookID, &link.Title, &link.MediaType, &created); err != nil {
 			return nil, err
 		}
-		if _, ok := links[workID]; ok {
+		if first, ok := links[workID]; ok {
+			if link.BookID != "" {
+				first.OtherBookIDs = append(first.OtherBookIDs, link.BookID)
+				links[workID] = first
+			}
 			continue
 		}
 		if created.Valid {

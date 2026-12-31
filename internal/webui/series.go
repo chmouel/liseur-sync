@@ -285,7 +285,6 @@ func (s *Server) readerProgress(
 					WorkID: ws.Work.ID, Progression: ws.Progression,
 					Reading: readings[ws.Work.ID],
 				}
-				break
 			}
 		}
 	}

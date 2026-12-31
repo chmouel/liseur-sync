@@ -3,6 +3,7 @@ package storetest
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -293,7 +294,7 @@ func testFolderGrantCreation(t *testing.T, open OpenFunc) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if link, ok := got[mapped.ID]; !ok || link != want {
+		if link, ok := got[mapped.ID]; !ok || !reflect.DeepEqual(link, want) {
 			t.Fatalf("%s: links = %+v, want %s mapped to %+v", when, got, mapped.ID, want)
 		}
 		if _, ok := got[loose.ID]; ok {
@@ -313,7 +314,8 @@ func testFolderGrantCreation(t *testing.T, open OpenFunc) {
 		t.Fatal(err)
 	}
 	check("both active", store.WorkBookLink{
-		BookID: first.ID, Title: first.Title, MediaType: first.MediaType, CreatedAt: first.CreatedAt,
+		OtherBookIDs: []string{second.ID},
+		BookID:       first.ID, Title: first.Title, MediaType: first.MediaType, CreatedAt: first.CreatedAt,
 	})
 	if err := s.UnassignUserFolder(ctx, "creator", first.FolderID); err != nil {
 		t.Fatal(err)

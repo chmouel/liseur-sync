@@ -363,6 +363,9 @@ func (s *Server) librarySource(r *http.Request, u *store.User, v LibraryView) (l
 		}
 		if link.BookID != "" {
 			byBook[link.BookID] = *ws
+			for _, id := range link.OtherBookIDs {
+				byBook[id] = *ws
+			}
 		}
 	}
 	return librarySource{
