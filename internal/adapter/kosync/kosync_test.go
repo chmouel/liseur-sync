@@ -3,6 +3,7 @@ package kosync
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/store"
 	"github.com/chmouel/liseur-sync/internal/store/sqlite"
+	"github.com/chmouel/liseur-sync/internal/workident"
 )
 
 func testServer(t *testing.T) (*httptest.Server, store.Store) {
@@ -476,5 +478,121 @@ func TestCrossPointSignUpAndSync(t *testing.T) {
 		user, key, pairingCode, nil)
 	if code != 200 || out["progress"] != xpath || out["percentage"].(float64) != 0.25 {
 		t.Fatalf("get: %d %v", code, out)
+	}
+}
+
+func TestProgressResolvesGrantedCatalogBook(t *testing.T) {
+	for _, first := range []string{"catalog", "pending", "ambiguous", "fuzzy", "established"} {
+		t.Run(first, func(t *testing.T) {
+			ctx := t.Context()
+			ts, st := testServer(t)
+			hash, _ := auth.HashPassword("hunter2hunter")
+			u := store.User{ID: "u1", Name: "alice", Argon2Hash: hash, KosyncEnabled: true, CreatedAt: time.Now()}
+			if err := st.CreateUser(ctx, u); err != nil {
+				t.Fatal(err)
+			}
+			slot, key, _ := pairDevice(t, ts, st, u.ID, "kobo")
+			f := deriveFixture{st: st}
+			f.addBook(t, "lib", "moby.epub", deriveSHA, mobyEPUB(t))
+			put := func(userID, slot, key string) store.Work {
+				t.Helper()
+				code, _ := kreq(t, "PUT", ts.URL+"/adapter/kosync/syncs/progress", slot, key, map[string]any{
+					"document": deriveDoc, "progress": "/body/p[1]", "percentage": 0.25,
+				})
+				if code != 200 {
+					t.Fatalf("put progress: %d", code)
+				}
+				id, err := st.WorkIDByAlias(ctx, userID, "partial-md5", deriveDoc)
+				if err != nil {
+					t.Fatal(err)
+				}
+				w, err := st.WorkByID(ctx, userID, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return w
+			}
+			var pending string
+			if first == "pending" {
+				w := put(u.ID, slot, key)
+				if !w.Pending || w.Title != "" {
+					t.Fatalf("ungranted book resolved: %+v", w)
+				}
+				pending = w.ID
+			}
+			if err := st.AssignUserFolder(ctx, u.ID, "lib"); err != nil {
+				t.Fatal(err)
+			}
+			book, err := st.CatalogBookByPartialMD5(ctx, u.ID, deriveDoc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == "fuzzy" || first == "established" {
+				alias := store.Identifier{Kind: "ta", Value: workident.TitleAuthorFingerprint(book.Title, "")}
+				if first == "established" {
+					alias = store.Identifier{Kind: "partial-md5", Value: deriveDoc}
+				}
+				old := store.Work{ID: "existing", UserID: u.ID, Title: "Existing title", CreatedAt: time.Now()}
+				if err := st.CreateWork(ctx, old, nil, []store.Identifier{alias}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := st.AppendOps(ctx, u.ID, "other", []store.Op{{
+					OpID: "earlier", WorkID: old.ID, ClientTS: time.Now(), Progression: .1, Origin: store.OriginNative,
+				}}); err != nil {
+					t.Fatal(err)
+				}
+				w := put(u.ID, slot, key)
+				if _, err := st.UserBookWork(ctx, u.ID, book.ID); !errors.Is(err, store.ErrNotFound) {
+					t.Fatalf("unexpected catalog link: %v", err)
+				}
+				if first == "fuzzy" {
+					if !w.Pending || w.ID == old.ID {
+						t.Fatalf("confirmed fuzzy match: %+v", w)
+					}
+				} else {
+					ops, err := st.Positions(ctx, u.ID, old.ID, 2)
+					if w.ID != old.ID || w.Title != old.Title || err != nil || len(ops) != 2 || ops[1].OpID != "earlier" {
+						t.Fatalf("established history changed: %+v, %+v, %v", w, ops, err)
+					}
+				}
+				return
+			}
+			if first == "ambiguous" {
+				f.addBook(t, "other", "other.epub", "another-sha", mobyEPUB(t))
+				if err := st.AssignUserFolder(ctx, u.ID, "other"); err != nil {
+					t.Fatal(err)
+				}
+				if w := put(u.ID, slot, key); !w.Pending || w.Title != "" {
+					t.Fatalf("ambiguous fingerprint resolved: %+v", w)
+				}
+				return
+			}
+			w := put(u.ID, slot, key)
+			link, err := st.UserBookWork(ctx, u.ID, book.ID)
+			if err != nil || link.WorkID != w.ID || w.Pending || w.Title != book.Title || (pending != "" && pending != w.ID) {
+				t.Fatalf("book link %+v, work %+v, pending %q: %v", link, w, pending, err)
+			}
+			if id, err := st.WorkIDByAlias(ctx, u.ID, "sha256", deriveSHA); err != nil || id != w.ID {
+				t.Fatalf("edition mapped to %q: %v", id, err)
+			}
+			if first == "catalog" {
+				bob := u
+				bob.ID, bob.Name = "u2", "bob"
+				if err := st.CreateUser(ctx, bob); err != nil {
+					t.Fatal(err)
+				}
+				bobSlot, bobKey, _ := pairDevice(t, ts, st, bob.ID, "other")
+				other := put(bob.ID, bobSlot, bobKey)
+				if !other.Pending || other.ID == w.ID || other.Title != "" {
+					t.Fatalf("ungranted user resolved another reader's book: %+v", other)
+				}
+				if _, err := st.UserBookWork(ctx, bob.ID, book.ID); !errors.Is(err, store.ErrNotFound) {
+					t.Fatalf("unexpected link for ungranted reader: %v", err)
+				}
+				if _, err := st.WorkIDByAlias(ctx, bob.ID, "sha256", deriveSHA); !errors.Is(err, store.ErrNotFound) {
+					t.Fatalf("unexpected edition for ungranted reader: %v", err)
+				}
+			}
+		})
 	}
 }

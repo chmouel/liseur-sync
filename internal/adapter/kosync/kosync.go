@@ -13,6 +13,7 @@
 package kosync
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/auth"
 	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/store"
+	"github.com/chmouel/liseur-sync/internal/workident"
 )
 
 // Server is the kosync adapter.
@@ -199,6 +201,11 @@ func (s *Server) HandlePutProgress(w http.ResponseWriter, r *http.Request) {
 	if req.Timestamp > 0 {
 		clientTS = time.Unix(req.Timestamp, 0) // kosync sends unix seconds
 	}
+	doc := strings.ToLower(req.Document)
+	if err := s.resolveDocument(ctx, d.UserID, doc); err != nil && !errors.Is(err, store.ErrNotFound) && !errors.Is(err, store.ErrConflict) {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
+		return
+	}
 	opID, _ := auth.NewSecret()
 	op := store.Op{
 		OpID:        opID,
@@ -207,10 +214,10 @@ func (s *Server) HandlePutProgress(w http.ResponseWriter, r *http.Request) {
 		Progression: req.Percentage,
 		ForeignPos:  &req.Progress,
 		Origin:      store.OriginKosync,
-		OriginAlias: strPtr("partial-md5:" + strings.ToLower(req.Document)),
+		OriginAlias: strPtr("partial-md5:" + doc),
 	}
 	res, err := s.St.AppendKosyncOp(
-		ctx, d.UserID, strings.ToLower(req.Document), "kosync:"+d.DeviceSlot, op)
+		ctx, d.UserID, doc, "kosync:"+d.DeviceSlot, op)
 	if err != nil || res.Status == "conflict" {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
 		return
@@ -219,6 +226,37 @@ func (s *Server) HandlePutProgress(w http.ResponseWriter, r *http.Request) {
 		"document":  req.Document,
 		"timestamp": time.Now().Unix(),
 	})
+}
+
+// Established aliases keep their history. For a new or pending document,
+// try the same evidence as a catalog backfill. Missing, ambiguous and
+// conflicting matches leave AppendKosyncOp to record progress as pending.
+func (s *Server) resolveDocument(ctx context.Context, userID, doc string) error {
+	id, err := s.St.WorkIDByAlias(ctx, userID, "partial-md5", doc)
+	if err == nil {
+		work, err := s.St.WorkByID(ctx, userID, id)
+		if err != nil || !work.Pending {
+			return err
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	book, err := s.St.CatalogBookByPartialMD5(ctx, userID, doc)
+	if err != nil {
+		return err
+	}
+	ids, author, err := workident.Evidence(ctx, s.St, userID, book.ID)
+	if err != nil {
+		return err
+	}
+	proposedID, err := auth.NewSecret()
+	if err != nil {
+		return err
+	}
+	proposed, editions, aliases := workident.Plan(userID, proposedID, book, ids, author)
+	proposed.CreatedAt = time.Now().UTC()
+	_, err = s.St.ResolveCatalogBookWork(ctx, userID, book.ID, proposed, editions, aliases, false, proposed.CreatedAt)
+	return err
 }
 
 // HandleGetProgress implements GET /syncs/progress/:document. Returns

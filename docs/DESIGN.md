@@ -624,6 +624,9 @@ measured-session extension (ADR-0060):
 | `GET /syncs/progress/:document` | Returns the newest op: `progress` = stored `foreign_pos` if the newest op has one, else an xpointer derived from a Liseur anchor in the same granted file (ADR-0059), else the percentage string; `percentage`, `device`, `timestamp` filled natively. |
 | `POST /sessions` | Records CrossPoint `reader.session` events as measured native sessions after explicit per-slot activation; reuses kosync credentials and identity, with durable event receipts and an inference cutoff (§6.3). |
 
+For a new or pending document, a progress upload also checks active books
+in the reader's granted folders. If the fingerprint identifies one distinct
+file, normal catalog resolution can link it without confirming fuzzy matches.
 Unresolvable `document` digests create a pending work keyed on the
 partialMD5 alias; when any client later resolves a file to that alias,
 the history merges in. A KOReader-first book is not lost.
