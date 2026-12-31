@@ -323,6 +323,7 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("GET /ui/{$}", sec(frontDoor))
 	mux.Handle("/ui/", http.NotFoundHandler())
 	mux.Handle("GET /ui/insights", sec(s.requireAuth(s.handleInsights)))
+	mux.Handle("GET /ui/insights/recap", sec(s.requireAuth(s.handleRecap)))
 	mux.Handle("GET /ui/oidc/login", sec(s.rateLimited(s.handleOIDCLogin)))
 	mux.Handle("GET /ui/oidc/callback", sec(s.rateLimited(s.handleOIDCCallback)))
 	mux.Handle("POST /ui/admin/oidc", sec(s.requireAdminAction("oidc.save", s.handleOIDCAdmin)))

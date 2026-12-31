@@ -1,0 +1,129 @@
+package webui
+
+templ recapPage(prefix string, u userCtx, csrf string, v recapView) {
+	@layout("Reading recap", prefix, u, csrf, recapBody(prefix, v))
+}
+
+templ recapBody(prefix string, v recapView) {
+	<div class="reading-recap">
+		<script type="module" src={ prefix + "static/reading-recap.js" }></script>
+		<header class="recap-controls">
+			<a href={ prefix + "insights" }>Back to Insights</a>
+			if len(v.Books) > 0 {
+				<div class="recap-downloads">
+					<button type="button" data-recap-print hidden>Print or save PDF</button>
+					<button type="button" class="primary" data-recap-png hidden>Download PNG</button>
+				</div>
+			}
+		</header>
+		<p class="recap-export-status muted" data-recap-status role="status" hidden></p>
+		<nav class="recap-ranges" aria-label="Recap period">
+			for _, period := range recapPresets {
+				<a href={ "?span=" + period.Value }
+					if period.Value == v.Span {
+						aria-current="page"
+					}
+				>{ period.Label }</a>
+			}
+			<details class="recap-custom" open?={ v.Span == customRecapSpan }>
+				<summary>Custom dates</summary>
+				<form method="get">
+					<input type="hidden" name="span" value={ customRecapSpan }/>
+					<label>From <input type="date" name="from" value={ v.From } max={ v.Today } required/></label>
+					<label>Through <input type="date" name="to" value={ v.To } max={ v.Today } required/></label>
+					<button class="primary" type="submit">Show recap</button>
+				</form>
+			</details>
+		</nav>
+		if v.Problem != "" {
+			<h1>Reading recap</h1>
+			<p class="flash-error" role="alert">{ v.Problem }</p>
+		} else {
+			<article class="recap-poster" data-from={ v.From } data-to={ v.To }>
+				<header class="recap-heading">
+					<p class="recap-dates">{ v.Dates }</p>
+					<h1>{ v.Title }</h1>
+				</header>
+				if len(v.Books) == 0 {
+					<p class="recap-empty">No reading activity for these dates. Try a longer span or sync your reader.</p>
+				} else {
+					@recapHighlights(prefix, v)
+					if len(v.Rhythm.Bars) > 0 {
+						<section class="recap-rhythm" aria-labelledby="recap-rhythm-heading">
+							<h2 id="recap-rhythm-heading">Reading rhythm</h2>
+							<div class="recap-bars" role="img" aria-label={ v.Rhythm.Label }>
+								for _, bar := range v.Rhythm.Bars {
+									<div class="recap-bar" title={ bar.Title }>
+										<div class="daybar-track"><span class={ bar.Class }></span></div>
+										<span class="recap-bar-caption">{ bar.Caption }</span>
+									</div>
+								}
+							</div>
+						</section>
+					}
+					<section class="recap-shelf" aria-labelledby="recap-shelf-heading">
+						<div class="recap-shelf-heading">
+							<h2 id="recap-shelf-heading">The bookshelf</h2>
+							<p>Most time spent first</p>
+						</div>
+						<ul class="recap-books">
+							for _, book := range v.Books {
+								<li>
+									<a class="recap-book" href={ prefix + book.Href }>
+										@recapCover(prefix, book, false)
+										<span class="recap-book-title">{ book.Title }</span>
+										if book.Author != "" {
+											<span class="recap-book-author">{ book.Author }</span>
+										}
+										if book.Time != "" {
+											<span class="recap-book-time">{ book.Time }</span>
+										}
+									</a>
+								</li>
+							}
+						</ul>
+					</section>
+				}
+				<footer class="recap-imprint">Generated with Liseur</footer>
+			</article>
+		}
+	</div>
+}
+
+templ recapHighlights(prefix string, v recapView) {
+	<section class="recap-highlights" aria-label="Reading highlights">
+		<dl class="recap-totals">
+			if v.Time != "" {
+				<div><dt>Time spent</dt><dd>{ v.Time }</dd></div>
+			}
+			<div><dt>Books read</dt><dd>{ i2s(len(v.Books)) }</dd></div>
+			<div><dt>Reading days</dt><dd>{ i2s(v.ActiveDays) }</dd></div>
+			if v.Streak > 1 {
+				<div><dt>Longest streak</dt><dd>{ plural(v.Streak, "day") }</dd></div>
+			}
+		</dl>
+		if v.Books[0].Time != "" {
+			<a class="recap-feature" href={ prefix + v.Books[0].Href }>
+				@recapCover(prefix, v.Books[0], true)
+				<div>
+					<span class="recap-feature-label">Most time spent</span>
+					<strong>{ v.Books[0].Title }</strong>
+					<span>{ v.Books[0].Time }</span>
+				</div>
+			</a>
+		}
+	</section>
+}
+
+templ recapCover(prefix string, book recapBook, featured bool) {
+	<span class="recap-cover" data-jacket={ book.Jacket } aria-hidden="true">
+		<span class="recap-jacket"><span>{ book.Title }</span></span>
+		if book.Cover != "" {
+			<img src={ prefix + book.Cover } alt="" width="120" height="180" decoding="async"
+				if !featured {
+					loading="lazy"
+				}
+			/>
+		}
+	</span>
+}

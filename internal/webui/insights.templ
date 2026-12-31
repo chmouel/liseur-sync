@@ -60,7 +60,10 @@ templ insightsBody(
 			<p class="eyebrow">{ sum.Span.Label() }</p>
 			<h1>Insights</h1>
 		</div>
-		@spanPicker(sum.Span)
+		<div class="insights-actions">
+			@spanPicker(sum.Span)
+			<a class="btn" href={ prefix + "insights/recap" }>Reading recap</a>
+		</div>
 	</header>
 	@headlineTotal(sum)
 	<section class="cards">

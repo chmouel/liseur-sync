@@ -43,6 +43,15 @@ func (s *Server) handleBookCover(
 		http.NotFound(w, r)
 		return
 	}
+	// The recap draws a title jacket behind a cover with no artwork.
+	if r.URL.Query().Get("placeholder") == "none" {
+		if s.Covers == nil {
+			http.NotFound(w, r)
+			return
+		}
+		s.Covers.ServeBookCover(w, r, u.ID, r.PathValue("id"))
+		return
+	}
 	if s.Covers == nil {
 		servePlaceholderCover(w, r)
 		return
