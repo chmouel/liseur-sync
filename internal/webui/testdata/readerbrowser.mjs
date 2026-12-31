@@ -596,6 +596,111 @@ const hiddenFrames = await evalIn(`[...document.querySelector('readium-view').re
 check('the pooled chapter stays out of sight', hiddenFrames >= 1 &&
   (await evalIn(`document.querySelector('readium-view').renderer.getContents().length`)) === 1, `${hiddenFrames} hidden`);
 
+const readerView = "document.querySelector('readium-view')";
+const jumpButton = "document.getElementById('reader-jump-back')";
+const waitSection = index => waitFor(
+  `${readerView}.lastLocation.section.current === ${index} && !${readerView}.history.busy`,
+  'jump to section ' + index);
+const chapterDoc = `${readerView}.renderer.getContents()[0].doc`;
+check('no return before the first jump', await evalIn(`${jumpButton}.hidden`));
+// Sync restoration and audio following use the renderer directly.
+await evalIn(`${readerView}.renderer.goTo({ index: 1, anchor: 0 })`);
+await waitSection(1);
+await evalIn(`${readerView}.renderer.goTo({ index: 0, anchor: 0 })`);
+await waitSection(0);
+check('renderer moves leave history empty', await evalIn(`${jumpButton}.hidden`));
+check('a broken link leaves history untouched', await evalIn(`(async () => {
+  const view = ${readerView};
+  try { await view.goTo('no-such-chapter.xhtml'); }
+  catch { return !view.history.busy && !view.history.canGoBack; }
+  return false;
+})()`));
+for (const index of [2, 3]) {
+  await evalIn(`${chapterDoc}.querySelector('a[data-reader-href]').click()`);
+  await waitSection(index);
+}
+check('a chain of links offers jump back', await evalIn(`!${jumpButton}.hidden`));
+check('a failed return keeps the stop for retry', await evalIn(`(async () => {
+  const view = ${readerView};
+  const goTo = view.renderer.goTo;
+  view.renderer.goTo = async () => { throw Error('chapter unavailable'); };
+  try {
+    ${jumpButton}.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    return !view.history.busy && view.history.canGoBack && !view.history.canGoForward &&
+      document.getElementById('reader-status').textContent.includes('previous page');
+  } finally { view.renderer.goTo = goTo; }
+})()`));
+await evalIn(`${jumpButton}.click()`);
+await waitSection(2);
+await evalIn(`${chapterDoc}.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' }))`);
+await waitSection(0);
+check('the shortcut returns to the first page one link at a time',
+  await evalIn(`${jumpButton}.hidden && ${readerView}.history.canGoForward`));
+
+const lastSection = await evalIn(`${readerView}.book.sections.length - 1`);
+await evalIn(`${readerView}.goTo({ index: ${lastSection}, anchor: 0 })`);
+await waitSection(lastSection);
+const failedResource = await evalIn(`(() => {
+  const view = ${readerView};
+  const href = view.book.sections[0].id;
+  view.resources.raw.delete(href);
+  view.resources.documents.delete(href);
+  view.navigator.framePool.evict(href);
+  const request = view.resources.request;
+  view.__originalResourceRequest = request;
+  view.__failedResourceRequest = false;
+  view.resources.request = (path, options) => {
+    if (!view.__failedResourceRequest && path === view.resources.prefix + href) {
+      view.__failedResourceRequest = true;
+      return Promise.resolve(new Response(null, { status: 503 }));
+    }
+    return request(path, options);
+  };
+  return !view.navigator.framePool.pool.has(href) && !view.navigator.framePool.blobs.has(href);
+})()`);
+check('the return chapter is evicted before the fetch check', failedResource);
+await evalIn(`${jumpButton}.click()`);
+await waitFor(`!${readerView}.history.busy && ${readerView}.history.canGoBack &&
+  ${readerView}.lastLocation.section.current === ${lastSection} &&
+  document.getElementById('reader-chapter-loader').hidden &&
+  document.getElementById('reader-status').textContent.includes('previous page')`,
+  'a failed chapter fetch to release jump back');
+check('a failed resource fetch leaves the reader usable and the stop retryable',
+  await evalIn(`${readerView}.__failedResourceRequest && !${jumpButton}.hidden &&
+    document.getElementById('reader-chapter-loader').hidden &&
+    document.getElementById('reader-status').textContent.includes('previous page') &&
+    (() => {
+      const view = ${readerView};
+      const visible = [...view.renderer.querySelectorAll('iframe')]
+        .filter(frame => frame.isConnected && frame.style.visibility !== 'hidden' && frame.contentDocument?.body);
+      return visible.length === 1 &&
+        visible[0].contentDocument.documentElement.dataset.readerHref === view.book.sections[${lastSection}].id;
+    })()`));
+await evalIn(`${readerView}.resources.request = ${readerView}.__originalResourceRequest`);
+await evalIn(`${jumpButton}.click()`);
+await waitSection(0);
+check('the evicted return stop succeeds on retry', await evalIn(`${jumpButton}.hidden`));
+
+await evalIn(`${readerView}.renderer.goTo({ index: 1, anchor: 0 })`);
+await waitSection(1);
+await evalIn(`(() => {
+  const view = ${readerView};
+  view.visibleAnchor = () => null;
+  return view.goTo({ index: 1, anchor: 0.7 });
+})()`);
+await waitFor(`${readerView}.lastLocation.section.current === 1 && ${readerView}.lastLocation.sectionFraction > 0.5 && !${readerView}.history.busy`,
+  'a same-chapter jump without a text anchor');
+check('the start stop keeps zero progression without an anchor',
+  await evalIn(`${readerView}.history.entries[${readerView}.history.index - 1].locations.progression === 0 &&
+    !${readerView}.history.entries[${readerView}.history.index - 1].locations.liseurAnchor`));
+await evalIn(`${jumpButton}.click()`);
+await waitFor(`${readerView}.lastLocation.section.current === 1 && ${readerView}.lastLocation.sectionFraction < 0.001 && !${readerView}.history.busy`,
+  'the same-chapter return to the start');
+check('jump back restores the start of the same chapter',
+  await evalIn(`${readerView}.history.index === 0 && ${readerView}.lastLocation.sectionFraction < 0.001`));
+await evalIn(`delete ${readerView}.visibleAnchor`);
+
 // A chapter turn waits as long as a page turn before the loader says
 // anything: most of them are now just as quick, and a loader flashed for
 // a turn that took no time reads as a delay. A slow one still shows it,
@@ -759,6 +864,8 @@ check('the page number counts forward with the turns',
     `${round.footerMode}: ${JSON.stringify(round.chapter)}`);
 }
 
+check('ordinary turns do not add return stops', await evalIn(`${jumpButton}.hidden`));
+const beforePercent = await evalIn(`${readerView}.lastLocation.fraction`);
 // Clicking percentage opens the go-to dialog and lets the reader jump to a percentage.
 {
   await evalIn(`document.getElementById('reader-progress-text').click()`);
@@ -794,6 +901,14 @@ check('the page number counts forward with the turns',
   const jumped = JSON.parse(await evalIn(probe));
   check('page jump reached page 1', /^(1 of|1\b)/.test(jumped.page || ''), `${jumped.page}`);
 }
+
+check('a new jump replaces the forward branch', await evalIn(`!${readerView}.history.canGoForward`));
+await evalIn(`${jumpButton}.click()`);
+await waitFor(`Math.abs(${readerView}.lastLocation.fraction - .5) < .15 && !${readerView}.history.busy`, 'return from page jump');
+await evalIn(`${jumpButton}.click()`);
+await waitFor(`${jumpButton}.hidden && Math.abs(${readerView}.lastLocation.fraction - ${beforePercent}) < .01`, 'return from percentage jump');
+await evalIn("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))");
+await waitSection(0);
 
 // Going back has to work too, or the reader is a one-way trip.
 await evalIn(`document.getElementById('reader-prev').click()`);
@@ -942,6 +1057,7 @@ check('the drawer lists the book: own contents',
   toc.entries.includes('Loomings') && toc.entries.includes('The Spouter-Inn'),
   toc.entries.join(' | '));
 const beforeJump = JSON.parse(await evalIn(probe));
+const beforeTOC = await evalIn(`${readerView}.lastLocation.section.current`);
 await evalIn(`(() => {
   for (const a of document.getElementById('reader-toc').querySelectorAll('a')) {
     if (a.textContent === 'Chowder') { a.click(); return; }
@@ -974,6 +1090,18 @@ await evalIn(`(() => {
 })()`);
 const tocClosed = await evalIn(`document.getElementById('reader-toc').hidden`);
 check('Escape closes the drawer', tocClosed === true, String(tocClosed));
+
+// Follow the seeded title-page annotation's range CFI from Chowder.
+await evalIn(`${readerView}.goTo("epubcfi(/6/2!/4/2/2,/1:2,/1:20)")`);
+await waitSection(0);
+await evalIn(`${jumpButton}.click()`);
+await waitSection(5);
+await evalIn(`${jumpButton}.click()`);
+await waitSection(beforeTOC);
+check('contents and annotation jumps return to the source',
+  await evalIn(`Math.abs(${readerView}.lastLocation.fraction - ${beforeJump.fraction}) < .01`));
+await evalIn(`${readerView}.goTo(5)`);
+await waitSection(5);
 
 // Narrow margins must stay narrow on a desktop, even in a single column.
 // Measure the chapter's paragraph width as well as the outer frame so a

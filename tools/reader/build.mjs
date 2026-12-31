@@ -54,6 +54,23 @@ await build({
           loader: "js",
         };
       });
+      build.onLoad({ filter: /@readium\/navigator\/dist\/epub\/EpubNavigator\.js$/ }, async ({ path: filename }) => {
+        let source = await readFile(filename, "utf8");
+        // Pinned Readium 2.8.2 skips progression zero. Applying zero is
+        // necessary when a return stop is in the same chapter as the page
+        // currently on screen.
+        const progression = "const o=e?.locations?.progression;o&&o>0?";
+        if (source.split(progression).length !== 2) throw Error("Readium zero-progression patch needs review");
+        source = source.replace(progression, "const o=e?.locations?.progression;o===0||o&&o>0?");
+
+        // Readium leaves its navigation lock set when apply() rejects,
+        // because the callback is only reached from the success path.
+        // Restore the prior locator and settle the callback on that path.
+        const navigation = "this._isNavigating=!0,this.currentLocation=this.positions.find(o=>o.href===r.href),this.apply().then(()=>this.loadLocator(e,o=>{this._isNavigating=!1,i(o)})).then(()=>{this.attachListener()})";
+        const recovered = "this._isNavigating=!0;let a=this.currentLocation,n=!1;const c=o=>{if(n)return;n=!0;this._isNavigating=!1;i(o)};this.currentLocation=this.positions.find(o=>o.href===r.href);this.apply().then(()=>this.loadLocator(e,c)).then(()=>{this.attachListener()}).catch(()=>{if(!n){this.currentLocation=a;c(!1)}})";
+        if (source.split(navigation).length !== 2) throw Error("Readium navigation failure patch needs review");
+        return { contents: source.replace(navigation, recovered), loader: "js" };
+      });
       build.onLoad({ filter: /@readium\/navigator\/dist\/epub\/frame\/FrameManager\.js$/ }, async ({ path: filename }) => {
         const source = await readFile(filename, "utf8");
         const needle = "export{y as FrameManager};";

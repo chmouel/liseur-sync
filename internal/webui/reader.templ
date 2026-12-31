@@ -131,6 +131,11 @@ templ readerPage(v ReaderView, csrf string) {
 						</svg>
 						<span class="reader-back-label">Back</span>
 					</a>
+					<button type="button" id="reader-jump-back" class="reader-icon-btn" title="Jump back in book (b)" aria-label="Jump back in book" hidden>
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M9 4 3 10l6 6M3 10h12a6 6 0 0 1 6 6v4"></path>
+						</svg>
+					</button>
 				</div>
 				<div class="reader-title">
 					<strong id="reader-title-text">{ v.Title }</strong>
@@ -425,6 +430,7 @@ templ readerPage(v ReaderView, csrf string) {
 						<tr><td><kbd>l</kbd> <kbd>h</kbd>, <kbd>j</kbd> <kbd>k</kbd></td><td>Next / previous page</td></tr>
 						<tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>Beginning / end of book</td></tr>
 						<tr><td><kbd>t</kbd></td><td>Table of contents</td></tr>
+						<tr><td><kbd>b</kbd></td><td>Jump back in book</td></tr>
 						<tr><td><kbd>g</kbd></td><td>Go to page or percentage</td></tr>
 						<tr><td><kbd>s</kbd></td><td>Sync this book</td></tr>
 						<tr><td><kbd>f</kbd></td><td>Full screen</td></tr>

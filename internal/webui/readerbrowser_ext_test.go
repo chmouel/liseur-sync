@@ -150,7 +150,7 @@ func browserTestEPUBVersion(t *testing.T, version string) []byte {
 			`<script>document.documentElement.dataset.publicationRan = "yes";` +
 			`try { parent.document.title = "pwned"; } catch (e) {}</script>` +
 			`</head><body>` +
-			`<div class="sectionpp"><p>A title page, absolutely positioned, the way real publishers ship them.</p></div>` +
+			`<div class="sectionpp"><p>A title page, absolutely positioned, the way real publishers ship them. <a href="chapter2.xhtml">Note</a></p></div>` +
 			`</body></html>`,
 		// The scripts are the test: a publication that tries to act must
 		// not be able to. Each one marks what it would have done — ran at
@@ -191,7 +191,7 @@ func browserTestEPUBVersion(t *testing.T, version string) []byte {
 		name := fmt.Sprintf("chapter%d.xhtml", i)
 		content := `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml">` +
 			`<head><link rel="stylesheet" href="style.css"/></head><body>` + offscreen +
-			fmt.Sprintf("<p>The Carpet-Bag, part %d.</p>", i) +
+			fmt.Sprintf(`<p>The Carpet-Bag, part %d. <a href="chapter3.xhtml">Reference</a></p>`, i) +
 			strings.Repeat("<p>A cold, damp night, and the wind in the rigging.</p>\n", 20) +
 			`</body></html>`
 		if i == 5 {

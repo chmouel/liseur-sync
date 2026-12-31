@@ -53,14 +53,6 @@ export async function update(pub, locator, modules, force = false) {
     for (const neighbour of [pub.readingOrder.items[order + 1], order > 0 ? pub.readingOrder.items[order - 1] : null]) {
       if (neighbour?.href) keep.add(neighbour.href);
     }
-    this.keep = keep;
-    for (const href of prune) {
-      if (keep.has(href) || !this.pool.has(href)) continue;
-      const frame = this.pool.get(href);
-      this.pool.delete(href);
-      if (this.pendingUpdates.has(href)) this.pendingUpdates.set(href, { inPool: false });
-      frame.destroy().catch(() => {});
-    }
     if (force || (this.currentBaseURL !== undefined && pub.baseURL !== this.currentBaseURL)) {
       this.blobs.forEach(release);
       this.blobs.clear();
@@ -109,9 +101,20 @@ export async function update(pub, locator, modules, force = false) {
       finally { if (this.building.get(href) === attempt) this.building.delete(href); }
     };
 
-    let failure;
-    try { await ensure(current); }
-    catch (error) { failure = error; }
+    // Keep the frame already on screen until the requested chapter has
+    // finished building. A failed fetch must leave that chapter usable so
+    // the reader can retry the same navigation.
+    await ensure(current);
+    if (this.ticket === ticket && !this.closed) {
+      this.keep = keep;
+      for (const href of prune) {
+        if (keep.has(href) || !this.pool.has(href)) continue;
+        const frame = this.pool.get(href);
+        this.pool.delete(href);
+        if (this.pendingUpdates.has(href)) this.pendingUpdates.set(href, { inPool: false });
+        frame.destroy().catch(() => {});
+      }
+    }
     const frame = this.pool.get(current);
     if (this.ticket === ticket && !this.closed && (frame?.source !== this._currentFrame?.source || force)) {
       await this._currentFrame?.hide();
@@ -134,7 +137,6 @@ export async function update(pub, locator, modules, force = false) {
         try { await ensure(href); } catch { /* A neighbour is a hint; the turn into it builds it again and reports its own failure. */ }
       }
     })();
-    if (failure) throw failure;
   })();
 
   this.inprogress.set(current, job);

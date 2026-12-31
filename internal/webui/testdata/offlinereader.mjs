@@ -267,6 +267,15 @@ try {
   assert.equal(syncPill.retryHidden, false);
   console.log('PASS the sync control sits in the top bar, not behind it');
 
+  await offline.evaluate(`(async () => {
+    const view = document.querySelector('readium-view');
+    const current = view.lastLocation.section.current;
+    const target = current === 0 ? 1 : 0;
+    await view.goTo({ index: target, anchor: 0 });
+  })()`);
+  await wait(offline, `!document.getElementById('reader-jump-back').hidden &&
+    !document.querySelector('readium-view').history.busy`, 'jump back is visible after a reader jump');
+
   // #106 at the narrow end: 320px and a finger, which is where the bar
   // has the least room and every control asks for 44px.
   await offline.call('Emulation.setDeviceMetricsOverride', {
@@ -281,6 +290,8 @@ try {
       .map(node => ({ id: node.id || node.className, box: node.getBoundingClientRect() }));
     return {
       coarse: matchMedia('(any-pointer: coarse)').matches,
+      jumpBack: !document.getElementById('reader-jump-back').hidden,
+      fullscreen: !document.getElementById('reader-fullscreen').hidden,
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth,
       bar: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
@@ -291,10 +302,20 @@ try {
   })()`;
   let narrow = await offline.evaluate(narrowBar);
   assert.equal(narrow.coarse, true, 'the emulated phone reports a coarse pointer');
+  assert.equal(narrow.jumpBack, true, 'jump back stays visible with nonempty history');
+  assert.equal(narrow.fullscreen, true, 'fullscreen stays visible beside jump back');
   assert.equal(narrow.scrollWidth <= narrow.innerWidth, true,
     `the reader toolbar overflows at 320px: ${JSON.stringify(narrow)}`);
   assert.deepEqual(narrow.overflow, [], 'no reader control is drawn outside the bar at 320px');
   assert.deepEqual(narrow.below, [], 'no reader control drops out of the bar at 320px');
+  await offline.evaluate(`document.getElementById('reader-settings').open = true`);
+  const settingsBounds = await offline.evaluate(`(() => {
+    const box = document.querySelector('#reader-settings > form').getBoundingClientRect();
+    return { left: box.left, right: box.right, width: box.width };
+  })()`);
+  assert(settingsBounds.left >= 0 && settingsBounds.right <= 320,
+    `the settings popover stays in the viewport at 320px: ${JSON.stringify(settingsBounds)}`);
+  await offline.evaluate(`document.getElementById('reader-settings').open = false`);
   const pillBox = await offline.evaluate(`(() => {
     const pill = document.getElementById('reader-offline-sync');
     const retry = pill?.querySelector('.reader-offline-sync-retry');

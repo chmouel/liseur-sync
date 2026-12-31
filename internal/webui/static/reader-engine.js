@@ -1,7 +1,7 @@
 import { EpubNavigator, Publication, Manifest, Locator, setScriptNonce } from "./vendor/readium/readium.js";
 import * as CFI from "./vendor/foliate/epubcfi.js";
 import { ReaderPublication, publicationHref, imageSpineTypes } from "./reader-publication.js";
-import { captureAnchor } from "./reader-anchor.js";
+import { captureAnchor, markLocator } from "./reader-anchor.js";
 import { tocItemForHref } from "./reader-chapters.js";
 
 const archiveProperty = "https://readium.org/webpub-manifest/properties#archive";
@@ -9,6 +9,42 @@ const colors = { yellow: "#ffd54f", green: "#81c784", blue: "#64b5f6", pink: "#f
 const finite = Number.isFinite;
 const relations = link => Array.isArray(link.rel) ? link.rel : [link.rel];
 const tocItems = links => (links || []).map(link => ({ label: link.title, href: link.href, subitems: tocItems(link.children) }));
+
+// Only explicit jumps add a stop. Capture the page when leaving it so
+// ordinary turns and layout changes need no history updates.
+class JumpHistory extends EventTarget {
+  constructor(view) {
+    super();
+    this.view = view;
+    this.entries = [];
+    this.index = 0;
+    this.busy = false;
+  }
+
+  get canGoBack() { return this.index > 0; }
+  get canGoForward() { return this.index + 1 < this.entries.length; }
+
+  async jump(target, next = this.index + 1) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      const current = this.view.lastLocation?.locator;
+      const source = current && markLocator(current, this.view.visibleAnchor());
+      await this.view.renderer.goTo(target);
+      if (!source) return;
+      this.entries[this.index] = source;
+      if (next > this.index) this.entries.length = next;
+      this.index = next;
+      this.dispatchEvent(new Event("index-change"));
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  async back() {
+    if (this.canGoBack) await this.jump(this.entries[this.index - 1], this.index - 1);
+  }
+}
 
 // This adapter keeps UI gestures and the native sync lifecycle independent of
 // Readium's frame pool. All publication locations exposed here are archive URLs.
@@ -25,14 +61,14 @@ export class ReaderEngine extends HTMLElement {
     // resolution split the leftover space evenly instead.
     this.renderer.style.cssText = "position:absolute;inset:0;overflow:hidden;margin:0 auto";
     this.renderer.getContents = () => this.contents();
-    this.renderer.goTo = target => this.goTo(target);
+    this.renderer.goTo = async target => this.navigate(await this.targetLocator(target));
     this.renderer.render = () => { if (this.navigator) this.relocate(this.navigator.currentLocator); };
     this.annotations = new Map();
     this.announced = new WeakSet();
     this.settings = {};
     this.styleText = "";
     this.preferences = {};
-    this.history = { pushState() {} };
+    this.history = new JumpHistory(this);
     this.editionSHA = "";
   }
 
@@ -392,7 +428,7 @@ export class ReaderEngine extends HTMLElement {
   navigate(locator) {
     return new Promise((resolve, reject) => this.navigator.go(locator, false, ok => ok ? resolve() : reject(Error("The saved position could not be reached."))));
   }
-  async goTo(target) { return this.navigate(await this.targetLocator(target)); }
+  goTo(target) { return this.history.jump(target); }
   goToFraction(fraction) { return this.goTo({ fraction }); }
   turn(method) { return new Promise(resolve => this.navigator?.[method](false, resolve)); }
   goRight() { return this.turn("goRight"); }

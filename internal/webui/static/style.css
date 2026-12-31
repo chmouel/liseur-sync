@@ -1994,7 +1994,10 @@ details.danger-zone > summary::before { color: var(--danger); }
   justify-content:flex-end;align-items:center}
 .reader-prompt-fallback-actions form{margin:0}
 @media (max-width:32em){
-  .reader-bar{gap:.4rem;padding:calc(.4rem + env(safe-area-inset-top, 0px)) max(.55rem, env(safe-area-inset-right, 0px)) .4rem max(.55rem, env(safe-area-inset-left, 0px))}
+  .reader-bar{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"navigation title" "actions actions";gap:.2rem .4rem;padding:calc(.4rem + env(safe-area-inset-top, 0px)) max(.55rem, env(safe-area-inset-right, 0px)) .4rem max(.55rem, env(safe-area-inset-left, 0px))}
+  .reader-navigation{grid-area:navigation;gap:.3rem}
+  .reader-title{grid-area:title}
+  .reader-actions{grid-area:actions;justify-self:stretch;justify-content:center;flex-wrap:wrap;max-width:100%}
   .reader-back-label{display:none}
   .reader-back{padding:.25rem}
 }

@@ -4241,6 +4241,20 @@ function cycleFooter() {
   applySettings();
 }
 
+async function jumpBack() {
+  if (!view?.history.canGoBack || view.history.busy || !noteNavigation()) return;
+  const failure = "The previous page could not be opened.";
+  const loading = startChapterLoading("Returning to previous page…");
+  try {
+    await view.history.back();
+    if (status.textContent === failure) say("");
+  } catch {
+    say(failure, true);
+  } finally {
+    loading.stop();
+  }
+}
+
 async function goToPage(page) {
   if (!view) return;
   const loading = startChapterLoading(`Loading page ${page}…`);
@@ -4249,15 +4263,7 @@ async function goToPage(page) {
       const loc = pageLocation(positions, page);
       if (loc && view.renderer) {
         try {
-          await view.renderer.goTo(loc);
-          const landedIndex = view.lastLocation?.section?.current;
-          const state =
-            landedIndex === loc.index && view.lastLocation?.cfi
-              ? view.lastLocation.cfi
-              : loc.index;
-          if (view.history && view.history.pushState) {
-            view.history.pushState(state);
-          }
+          await view.goTo(loc);
           return;
         } catch (e) {
           /* fall through to engine fraction fallback */
@@ -4820,6 +4826,10 @@ function handleKeys(e) {
       e.preventDefault();
       toggleTOC(true);
       break;
+    case "b":
+      e.preventDefault();
+      if (!e.repeat) void jumpBack();
+      break;
     case "g":
       e.preventDefault();
       revealChrome();
@@ -4915,6 +4925,11 @@ async function loadReadingLanguage() {
     say("Opening the publication…");
     view = document.createElement("readium-view");
     stage.append(view);
+    const back = document.getElementById("reader-jump-back");
+    back.addEventListener("click", jumpBack);
+    view.history.addEventListener("index-change", () => {
+      back.hidden = !view.history.canGoBack;
+    });
     view.addEventListener("relocate", (e) => {
       paint(e.detail);
       if (finite(e.detail.fraction)) {
