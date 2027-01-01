@@ -354,6 +354,34 @@ main {
 	margin: 0 0 var(--gap);
 	box-shadow: var(--shadow-sm);
 }
+.smart-shelf-list { display: grid; gap: .75rem; }
+.smart-shelf-item {
+	display: flex; align-items: center; justify-content: space-between;
+	gap: 1rem; padding: .8rem 0; border-bottom: 1px solid var(--line-soft);
+}
+.smart-shelf-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.smart-shelf-copy { min-width: 0; }
+.smart-shelf-copy p { margin: .25rem 0 0; font-size: .86rem; overflow-wrap: anywhere; }
+.smart-shelf-name { display: inline-flex; align-items: center; gap: .55rem; font-weight: 650; text-decoration: none; }
+.smart-shelf-actions, .smart-shelf-view-tools, .smart-shelf-pages {
+	display: flex; align-items: center; gap: .45rem; flex-wrap: wrap;
+}
+.smart-shelf-actions form { margin: 0; }
+.smart-shelf-templates h2 { margin: 0; font-size: 1rem; }
+.smart-shelf-templates ul { margin-bottom: 0; columns: 2; }
+.smart-shelf-count { font-weight: 650; }
+.smart-shelf-browse form { margin: 0; }
+.smart-shelf-browse fieldset { display: flex; align-items: end; gap: .7rem; flex-wrap: wrap; }
+.smart-shelf-browse fieldset label { flex: 1 1 10rem; margin: .5rem 0; }
+.smart-shelf-browse .form-actions { margin: .5rem 0; }
+.smart-shelf-view-tools { margin-top: 1rem; }
+.smart-shelf-view-tools .groupseries { margin: 0; }
+.smart-shelf-pages { justify-content: space-between; margin: 1rem 0; }
+@media (max-width: 42em) {
+	.smart-shelf-item { align-items: flex-start; flex-direction: column; }
+	.smart-shelf-actions { width: 100%; }
+	.smart-shelf-templates ul { columns: 1; }
+}
 .cardhead {
 	display: flex; align-items: center; justify-content: space-between;
 	gap: 1rem; margin: 0 0 1rem;

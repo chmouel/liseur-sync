@@ -311,15 +311,16 @@ func cmdServe(args []string) error {
 	// be written into a watched folder.
 	uiServer := &webui.Server{
 		St: st, Auth: auth.NewService(st), Cfg: cfg, ConfigPath: *cfgPath,
-		OAuth:           oauthSrv,
-		Spotify:         spotifySrv,
-		LoginLimiter:    loginLimiter,
-		Downloads:       apiSrv,
-		Covers:          apiSrv,
-		Uploads:         apiSrv,
-		Deletes:         apiSrv,
-		Watching:        watcher,
-		AudiobookRunner: absRunner,
+		SmartShelfMatcher: apiSrv,
+		OAuth:             oauthSrv,
+		Spotify:           spotifySrv,
+		LoginLimiter:      loginLimiter,
+		Downloads:         apiSrv,
+		Covers:            apiSrv,
+		Uploads:           apiSrv,
+		Deletes:           apiSrv,
+		Watching:          watcher,
+		AudiobookRunner:   absRunner,
 	}
 	apiSrv.WebUI = uiServer
 	apiSrv.Spotify = uiServer.SpotifyService

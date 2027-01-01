@@ -21,6 +21,10 @@ const maxSmartShelfOffset = 100_000
 
 var errSmartShelfUnavailable = errors.New("smart shelf uses metadata not stored by this server")
 
+// ErrSmartShelfUnavailable means a syntactically valid definition asks for
+// catalog metadata this server does not collect.
+var ErrSmartShelfUnavailable = errSmartShelfUnavailable
+
 type smartShelfPreviewRequest struct {
 	Definition json.RawMessage `json:"definition"`
 	Offset     int             `json:"offset"`
@@ -28,24 +32,30 @@ type smartShelfPreviewRequest struct {
 }
 
 type smartShelfMatchedBook struct {
-	ID               string     `json:"id"`
-	Title            string     `json:"title"`
-	Author           string     `json:"author,omitempty"`
-	Series           string     `json:"series,omitempty"`
-	SeriesPosition   *float64   `json:"series_position,omitempty"`
-	ReadingStatus    string     `json:"reading_status"`
-	ProgressPercent  *float64   `json:"reading_progress_percent,omitempty"`
-	PersonalRating   *int       `json:"personal_rating,omitempty"`
-	DateAdded        time.Time  `json:"date_added"`
-	LastRead         *time.Time `json:"last_read,omitempty"`
-	CompletionDate   *time.Time `json:"completion_date,omitempty"`
-	AudiobookPresent bool       `json:"audiobook_available"`
-	HasCover         bool       `json:"has_cover"`
-	HasDescription   bool       `json:"has_description"`
-	HasISBN          bool       `json:"has_isbn"`
-	Library          string     `json:"library,omitempty"`
-	Source           string     `json:"source,omitempty"`
+	ID               string            `json:"id"`
+	Title            string            `json:"title"`
+	Author           string            `json:"author,omitempty"`
+	Series           string            `json:"series,omitempty"`
+	SeriesPosition   *float64          `json:"series_position,omitempty"`
+	ReadingStatus    string            `json:"reading_status"`
+	ProgressPercent  *float64          `json:"reading_progress_percent,omitempty"`
+	PersonalRating   *int              `json:"personal_rating,omitempty"`
+	DateAdded        time.Time         `json:"date_added"`
+	LastRead         *time.Time        `json:"last_read,omitempty"`
+	CompletionDate   *time.Time        `json:"completion_date,omitempty"`
+	AudiobookPresent bool              `json:"audiobook_available"`
+	HasCover         bool              `json:"has_cover"`
+	HasDescription   bool              `json:"has_description"`
+	HasISBN          bool              `json:"has_isbn"`
+	Library          string            `json:"library,omitempty"`
+	Source           string            `json:"source,omitempty"`
+	Catalog          store.CatalogBook `json:"-"`
 }
+
+// SmartShelfMatchedBook is a matching library row with its catalog record
+// attached for server-side callers such as the web library. Catalog is
+// excluded from the REST representation.
+type SmartShelfMatchedBook = smartShelfMatchedBook
 
 type smartShelfCandidate struct {
 	book      smartShelfMatchedBook
@@ -306,6 +316,7 @@ func shelfFacts(
 		ID: book.ID, Title: book.Title, Author: strings.Join(authors, ", "),
 		ReadingStatus: string(status), ProgressPercent: percent, PersonalRating: ratingPtr,
 		DateAdded: book.CreatedAt, AudiobookPresent: rel.AudiobookAvailable[book.ID],
+		Catalog:        book,
 		HasCover:       book.CoverRelativePath != nil || book.CoverSHA256 != "",
 		HasDescription: strings.TrimSpace(book.Description) != "", HasISBN: hasISBN(rel.Identifiers[book.ID]),
 		Library: rel.Libraries[book.ID], Source: book.RelativePath, CompletionDate: completion,
@@ -551,6 +562,19 @@ func (s *Server) matchSmartShelf(
 		page[i] = candidate.book
 	}
 	return count, page, nil
+}
+
+// MatchSmartShelf applies the portable definition to one account's visible
+// library and returns the exact count plus a stable page. WebUI calls this
+// same evaluator as the versioned API so it does not maintain a second filter.
+func (s *Server) MatchSmartShelf(
+	ctx context.Context,
+	userID string,
+	definition smartshelf.Definition,
+	offset int,
+	limit int,
+) (int, []SmartShelfMatchedBook, error) {
+	return s.matchSmartShelf(ctx, userID, definition, offset, limit, true)
 }
 
 func parseSmartShelfPage(r *http.Request) (int, int, bool) {

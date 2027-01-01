@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/chmouel/liseur-sync/internal/api"
+	"github.com/chmouel/liseur-sync/internal/reading"
 	"github.com/chmouel/liseur-sync/internal/smartshelf"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
@@ -45,6 +47,8 @@ type smartShelfEditorView struct {
 	IsNew             bool
 	Advanced          bool
 	HasDefinitionJSON bool
+	PreviewCount      *int
+	PreviewProblem    string
 	SortField         string
 	SortDirection     string
 	CurrentDefinition string
@@ -54,6 +58,30 @@ type smartShelfEditorView struct {
 	SortFields        []smartShelfChoice
 	Icons             []string
 	Operators         []smartShelfChoice
+}
+
+type smartShelfBrowseView struct {
+	Shelf          store.SmartShelf
+	Summary        string
+	Count          int
+	Rows           []LibraryRow
+	Entries        []LibraryEntry
+	View           string
+	GroupSeries    bool
+	SortField      string
+	SortDirection  string
+	SortFields     []smartShelfChoice
+	Fields         []smartShelfChoice
+	Operators      []smartShelfChoice
+	FilterField    string
+	FilterOperator string
+	FilterValue    string
+	Offset         int
+	PreviousURL    string
+	NextURL        string
+	Problem        string
+	Notice         string
+	Back           string
 }
 
 type smartShelfTemplate struct {
@@ -163,6 +191,245 @@ func (s *Server) handleEditSmartShelf(w http.ResponseWriter, r *http.Request, a 
 	})
 }
 
+const smartShelfWebPageSize = 30
+const smartShelfWebMaxOffset = 100_000
+
+func (s *Server) handleSmartShelfBooks(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User) {
+	shelf, err := s.St.SmartShelf(r.Context(), u.ID, r.PathValue("id"))
+	if err != nil || shelf.DeletedAt != nil {
+		http.NotFound(w, r)
+		return
+	}
+	saved, err := smartshelf.Decode([]byte(shelf.Definition), false)
+	if err != nil {
+		http.Error(w, "unsupported smart shelf definition", http.StatusUnprocessableEntity)
+		return
+	}
+	browseProblem := ""
+	definition, err := smartShelfBrowseDefinition(saved, r)
+	if err != nil {
+		definition = saved
+		browseProblem = "Temporary filter or sorting is invalid."
+	}
+	offset, err := parseShelfRevision(r.URL.Query().Get("offset"))
+	if r.URL.Query().Get("offset") == "" {
+		offset, err = 0, nil
+	}
+	if err != nil || offset > smartShelfWebMaxOffset {
+		http.Error(w, "invalid shelf page", http.StatusBadRequest)
+		return
+	}
+	if s.SmartShelfMatcher == nil {
+		http.Error(w, "Smart Shelf browsing is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	count, matches, err := s.SmartShelfMatcher.MatchSmartShelf(
+		r.Context(), u.ID, definition, int(offset), smartShelfWebPageSize)
+	if err != nil {
+		if errors.Is(err, api.ErrSmartShelfUnavailable) {
+			http.Error(w, "unsupported smart shelf condition", http.StatusUnprocessableEntity)
+		} else {
+			http.Error(w, "could not load Smart Shelf", http.StatusInternalServerError)
+		}
+		return
+	}
+	src, err := s.librarySource(r, u, LibraryView{})
+	if err != nil {
+		http.Error(w, "internal", http.StatusInternalServerError)
+		return
+	}
+	rows := make([]LibraryRow, 0, len(matches))
+	folderByBook := make(map[string]string, len(matches))
+	for _, match := range matches {
+		book := match.Catalog
+		folderByBook[match.ID] = book.FolderID
+		row := LibraryRow{
+			BookID: match.ID, Title: match.Title, Author: match.Author,
+			Added: book.CreatedAt.In(src.loc).Format("Jan 2, 2006"), addedAt: book.CreatedAt,
+			Status: reading.Status(match.ReadingStatus), HasAudio: match.AudiobookPresent,
+			CanGet: book.Status == store.BookActive, CanRead: bookReadable(book),
+		}
+		if match.ProgressPercent != nil {
+			progress := *match.ProgressPercent / 100
+			row.Progression = &progress
+		}
+		if match.LastRead != nil {
+			row.LastActive = match.LastRead.In(src.loc).Format("Jan 2")
+			row.lastActiveAt = match.LastRead.Unix()
+		}
+		if work, ok := src.byBook[match.ID]; ok {
+			row.WorkID, row.Pending = work.Work.ID, work.Pending
+			if work.LastActive != nil {
+				row.LastActive = work.LastActive.In(src.loc).Format("Jan 2")
+				row.lastActiveAt = work.LastActive.Unix()
+			}
+		}
+		rows = append(rows, row)
+	}
+	view := readPrefs(r)
+	values := r.URL.Query()
+	current := smartShelfBrowseURL(shelf.ID, values, int(offset))
+	var nextURL, previousURL string
+	if next := int(offset) + len(matches); next < count && next <= smartShelfWebMaxOffset {
+		nextURL = smartShelfBrowseURL(shelf.ID, values, next)
+	}
+	if offset > 0 {
+		previous := max(0, int(offset)-smartShelfWebPageSize)
+		previousURL = smartShelfBrowseURL(shelf.ID, values, previous)
+	}
+	result := smartShelfBrowseView{
+		Shelf: shelf, Summary: smartShelfSummary(definition.Filter), Count: count, Rows: rows,
+		View: view.View, GroupSeries: view.GroupSeries, SortField: string(definition.Sort.Field),
+		SortDirection: definition.Sort.Direction, SortFields: smartShelfSortChoices(),
+		Fields: smartShelfFieldChoices(), Operators: smartShelfOperatorChoices(),
+		FilterField: r.URL.Query().Get("filter_field"), FilterOperator: r.URL.Query().Get("filter_operator"),
+		FilterValue: r.URL.Query().Get("filter_value"), Offset: int(offset),
+		PreviousURL: previousURL, NextURL: nextURL, Back: current,
+		Notice: r.URL.Query().Get("notice"), Problem: browseProblem,
+	}
+	if result.FilterField != "" && result.FilterOperator == "" {
+		result.FilterOperator = string(smartshelf.Equal)
+	}
+	if view.View == viewGrid && view.GroupSeries {
+		result.Entries, err = s.smartShelfEntries(r, u.ID, rows, folderByBook, src.readings, src.byBook, src.loc)
+		if err != nil {
+			http.Error(w, "internal", http.StatusInternalServerError)
+			return
+		}
+	}
+	smartShelfBooksPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), result).
+		Render(r.Context(), w)
+}
+
+func smartShelfBrowseDefinition(saved smartshelf.Definition, r *http.Request) (smartshelf.Definition, error) {
+	definition := saved
+	if field := r.URL.Query().Get("sort_field"); field != "" {
+		definition.Sort.Field = smartshelf.Field(field)
+	}
+	if direction := r.URL.Query().Get("sort_direction"); direction != "" {
+		definition.Sort.Direction = direction
+	}
+	field := smartshelf.Field(r.URL.Query().Get("filter_field"))
+	if field != "" {
+		operator := smartshelf.Operator(r.URL.Query().Get("filter_operator"))
+		if operator == "" {
+			operator = smartshelf.Equal
+		}
+		condition, err := shelfConditionFromForm(field, operator, r.URL.Query().Get("filter_value"))
+		if err != nil {
+			return smartshelf.Definition{}, err
+		}
+		definition = addSmartShelfCondition(definition, condition)
+	}
+	if _, err := smartshelf.Compile(definition, false); err != nil {
+		return smartshelf.Definition{}, errors.New("invalid temporary sort or filter")
+	}
+	return definition, nil
+}
+
+func addSmartShelfCondition(definition smartshelf.Definition, condition smartshelf.Node) smartshelf.Definition {
+	if definition.Filter.Match == smartshelf.MatchAll || len(definition.Filter.Conditions) == 0 {
+		definition.Filter.Match = smartshelf.MatchAll
+		definition.Filter.Conditions = append(definition.Filter.Conditions, condition)
+		return definition
+	}
+	definition.Filter = smartshelf.Group{
+		Match:      smartshelf.MatchAll,
+		Conditions: []smartshelf.Node{{Group: &definition.Filter}, condition},
+	}
+	return definition
+}
+
+func smartShelfBrowseURL(id string, values url.Values, offset int) string {
+	copy := make(url.Values, len(values)+1)
+	for key, entries := range values {
+		if key == "offset" {
+			continue
+		}
+		copy[key] = append([]string(nil), entries...)
+	}
+	if offset > 0 {
+		copy.Set("offset", strconv.Itoa(offset))
+	}
+	base := "smart-shelves/" + url.PathEscape(id)
+	if len(copy) == 0 {
+		return base
+	}
+	return base + "?" + copy.Encode()
+}
+
+func (s *Server) smartShelfEntries(
+	r *http.Request,
+	userID string,
+	rows []LibraryRow,
+	folderByBook map[string]string,
+	readings map[string]store.WorkReading,
+	byBook map[string]store.WorkSummary,
+	loc *time.Location,
+) ([]LibraryEntry, error) {
+	matched := make(map[string]LibraryRow, len(rows))
+	byFolder := make(map[string][]LibraryRow)
+	for _, row := range rows {
+		matched[row.BookID] = row
+		byFolder[folderByBook[row.BookID]] = append(byFolder[folderByBook[row.BookID]], row)
+	}
+	groups := make(map[string]*LibrarySeries)
+	groupBookIDs := make(map[string]map[string]bool)
+	bookGroup := make(map[string]string, len(rows))
+	for folderID, seeds := range byFolder {
+		_, byVolume, err := s.librarySeriesForRows(r, userID, folderID, filterAll, seeds, readings, byBook, loc)
+		if err != nil {
+			return nil, err
+		}
+		for _, seed := range seeds {
+			group := byVolume[seed.BookID]
+			if group == nil {
+				continue
+			}
+			merged := groups[group.ID]
+			if merged == nil {
+				merged = &LibrarySeries{ID: group.ID, Name: group.Name}
+				groups[group.ID] = merged
+				groupBookIDs[group.ID] = make(map[string]bool)
+			}
+			for _, volume := range group.Volumes {
+				row, ok := matched[volume.Row.BookID]
+				if !ok || groupBookIDs[group.ID][volume.Row.BookID] {
+					continue
+				}
+				volume.Row = row
+				merged.Volumes = append(merged.Volumes, volume)
+				groupBookIDs[group.ID][row.BookID] = true
+				bookGroup[row.BookID] = group.ID
+			}
+		}
+	}
+	seen := map[string]bool{}
+	entries := make([]LibraryEntry, 0, len(rows))
+	for _, row := range rows {
+		group := groups[bookGroup[row.BookID]]
+		if group == nil || seen[group.ID] {
+			if group == nil {
+				entries = append(entries, LibraryEntry{Row: &row})
+			}
+			continue
+		}
+		seen[group.ID] = true
+		if len(group.Volumes) < 2 {
+			entries = append(entries, LibraryEntry{Row: &row})
+			continue
+		}
+		copy := *group
+		copy.FinishedCount, copy.StartedCount, copy.Complete = 0, 0, false
+		copy.LastActiveAt, copy.AddedAt = 0, 0
+		copy.BackBookIDs = nil
+		finalizeLibrarySeries(&copy, "", filterAll)
+		copy.Author = commonSeriesAuthor(copy.Volumes)
+		entries = append(entries, LibraryEntry{Series: &copy})
+	}
+	return entries, nil
+}
+
 func (s *Server) renderSmartShelfEditor(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User, v smartShelfEditorView) {
 	if v.Icon == "" {
 		v.Icon = "book"
@@ -245,6 +512,17 @@ func (s *Server) saveSmartShelf(w http.ResponseWriter, r *http.Request, a store.
 	}
 	v.CurrentDefinition = encodeSmartShelfDefinition(definition)
 	if r.FormValue("action") == "add-condition" {
+		s.renderSmartShelfEditor(w, r, a, u, v)
+		return
+	}
+	if r.FormValue("action") == "preview" {
+		if s.SmartShelfMatcher == nil {
+			v.PreviewProblem = "Preview is unavailable on this server."
+		} else if count, _, err := s.SmartShelfMatcher.MatchSmartShelf(r.Context(), u.ID, definition, 0, 1); err != nil {
+			v.PreviewProblem = "This filter cannot be evaluated by the server."
+		} else {
+			v.PreviewCount = &count
+		}
 		s.renderSmartShelfEditor(w, r, a, u, v)
 		return
 	}
@@ -599,7 +877,7 @@ func smartShelfSortChoices() []smartShelfChoice {
 		smartshelf.FieldTitle, smartshelf.FieldAuthor, smartshelf.FieldSeries, smartshelf.FieldSeriesPosition,
 		smartshelf.FieldPublicationYear, smartshelf.FieldReadingStatus, smartshelf.FieldPersonalRating,
 		smartshelf.FieldDateAdded, smartshelf.FieldLastRead, smartshelf.FieldCompletionDate,
-		smartshelf.FieldPageCount, smartshelf.FieldLibrary, smartshelf.FieldSource,
+		smartshelf.FieldLibrary, smartshelf.FieldSource,
 	}
 	choices := make([]smartShelfChoice, len(fields))
 	for i, field := range fields {

@@ -28,7 +28,7 @@ templ smartShelvesBody(prefix string, csrf string, v smartShelvesView) {
 				for _, item := range v.Items {
 					<article class="smart-shelf-item">
 						<div class="smart-shelf-copy">
-							<a class="smart-shelf-name" href={ prefix + "smart-shelves/" + url.PathEscape(item.Shelf.ID) + "/edit" }>
+							<a class="smart-shelf-name" href={ prefix + "smart-shelves/" + url.PathEscape(item.Shelf.ID) }>
 								<span aria-hidden="true">{ smartShelfIconGlyph(item.Shelf.Icon) }</span>
 								{ item.Shelf.Name }
 							</a>
@@ -76,6 +76,115 @@ templ smartShelfEditorPage(title string, prefix string, u userCtx, csrf string, 
 	@layout(title, prefix, u, csrf, smartShelfEditorBody(prefix, csrf, v))
 }
 
+templ smartShelfBooksPage(prefix string, u userCtx, csrf string, v smartShelfBrowseView) {
+	@layout(v.Shelf.Name, prefix, u, csrf, smartShelfBooksBody(prefix, csrf, v))
+}
+
+templ smartShelfBooksBody(prefix string, csrf string, v smartShelfBrowseView) {
+	<header class="libraryhead">
+		<div class="libraryhead-row">
+			<div>
+				<p class="muted"><a href={ prefix + "smart-shelves" }>Smart Shelves</a></p>
+				<h1><span aria-hidden="true">{ smartShelfIconGlyph(v.Shelf.Icon) }</span> { v.Shelf.Name }</h1>
+			</div>
+			<a class="btn" href={ prefix + "smart-shelves/" + url.PathEscape(v.Shelf.ID) + "/edit" }>Edit</a>
+		</div>
+	</header>
+	if v.Notice != "" {
+		<p class="notice" role="status">{ v.Notice }</p>
+	}
+	if v.Problem != "" {
+		<p class="error" role="alert">{ v.Problem }</p>
+	}
+	<section class="smart-shelf-browse card" aria-label="Temporary Smart Shelf filters and sorting">
+		<p class="muted">{ v.Summary }</p>
+		<p class="smart-shelf-count" role="status">{ plural(v.Count, "book") }</p>
+		<form method="get" action={ prefix + "smart-shelves/" + url.PathEscape(v.Shelf.ID) }>
+			<fieldset>
+				<legend>Temporary view</legend>
+				<label>
+					Sort by
+					<select name="sort_field">
+						for _, field := range v.SortFields {
+							<option value={ field.Value } selected?={ v.SortField == field.Value }>{ field.Label }</option>
+						}
+					</select>
+				</label>
+				<label>
+					Direction
+					<select name="sort_direction">
+						<option value="ascending" selected?={ v.SortDirection == "ascending" }>Ascending</option>
+						<option value="descending" selected?={ v.SortDirection != "ascending" }>Descending</option>
+					</select>
+				</label>
+				<label>
+					Add one temporary condition
+					<select name="filter_field">
+						<option value="" selected?={ v.FilterField == "" }>No extra condition</option>
+						for _, field := range v.Fields {
+							<option value={ field.Value } selected?={ v.FilterField == field.Value }>{ field.Label }</option>
+						}
+					</select>
+				</label>
+				<label>
+					Operator
+					<select name="filter_operator">
+						for _, operator := range v.Operators {
+							<option value={ operator.Value } selected?={ v.FilterOperator == operator.Value }>{ operator.Label }</option>
+						}
+					</select>
+				</label>
+				<label>
+					Value
+					<input name="filter_value" value={ v.FilterValue } placeholder="Text, number, boolean or JSON range"/>
+				</label>
+				<div class="form-actions">
+					<button class="btn primary" type="submit">Apply temporary view</button>
+					<a class="btn" href={ prefix + "smart-shelves/" + url.PathEscape(v.Shelf.ID) }>Clear</a>
+				</div>
+			</fieldset>
+		</form>
+		<div class="smart-shelf-view-tools">
+			@viewToggle(prefix, csrf, v.Back, v.View)
+			if v.View == viewGrid {
+				<form class="groupseries" method="post" action={ prefix + "preferences" }>
+					<input type="hidden" name="csrf" value={ csrf }/>
+					<input type="hidden" name="back" value={ v.Back }/>
+					<input type="hidden" name="set" value="series"/>
+					<label class="check" for="group-series-toggle">
+						<input id="group-series-toggle" type="checkbox" name="group_series" value="1" checked?={ v.GroupSeries }/>
+						Group by series
+					</label>
+					<noscript><button type="submit">Apply</button></noscript>
+				</form>
+			}
+		</div>
+	</section>
+	<section class="libraryshelf" aria-label="Matching books">
+		if len(v.Rows) == 0 {
+			@emptyState("No matching books", "Nothing in this shelf matches the current filter.", "", "")
+		} else if v.View == viewList {
+			@libraryTable(prefix, csrf, LibraryView{Rows: v.Rows})
+		} else {
+			<div class="grid">
+				@libraryFragment(prefix, csrf, LibraryView{
+					Rows: v.Rows, Entries: v.Entries, View: viewGrid, GroupSeries: v.GroupSeries, Filter: filterAll,
+				})
+			</div>
+		}
+	</section>
+	if v.PreviousURL != "" || v.NextURL != "" {
+		<nav class="smart-shelf-pages" aria-label="Shelf pages">
+			if v.PreviousURL != "" {
+				<a rel="prev" href={ prefix + v.PreviousURL }>Previous page</a>
+			}
+			if v.NextURL != "" {
+				<a rel="next" href={ prefix + v.NextURL }>Next page</a>
+			}
+		</nav>
+	}
+}
+
 templ smartShelfEditorBody(prefix string, csrf string, v smartShelfEditorView) {
 	<header class="libraryhead">
 		<div class="libraryhead-row">
@@ -92,6 +201,12 @@ templ smartShelfEditorBody(prefix string, csrf string, v smartShelfEditorView) {
 	<section class="card smart-shelf-editor">
 		if v.Problem != "" {
 			<p class="error" role="alert">{ v.Problem }</p>
+		}
+		if v.PreviewCount != nil {
+			<p class="notice" role="status">{ plural(*v.PreviewCount, "matching book") }</p>
+		}
+		if v.PreviewProblem != "" {
+			<p class="error" role="alert">{ v.PreviewProblem }</p>
 		}
 		<form method="post" action={ smartShelfFormAction(prefix, v) }>
 			<input type="hidden" name="csrf" value={ csrf }/>
@@ -161,6 +276,7 @@ templ smartShelfEditorBody(prefix string, csrf string, v smartShelfEditorView) {
 				</label>
 			</details>
 			<div class="form-actions">
+				<button class="btn" type="submit" name="action" value="preview" formnovalidate>Preview matches</button>
 				<button class="btn primary" type="submit">Save Smart Shelf</button>
 				<a class="btn" href={ prefix + "smart-shelves" }>Cancel</a>
 			</div>

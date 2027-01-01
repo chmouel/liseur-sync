@@ -8,16 +8,18 @@ import (
 	"context"
 	"crypto/subtle"
 	"embed"
-	"github.com/chmouel/liseur-sync/internal/narrate"
 	"io/fs"
 	"net/http"
 	"sync"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/api"
 	"github.com/chmouel/liseur-sync/internal/audiobookshelf"
 	"github.com/chmouel/liseur-sync/internal/auth"
 	"github.com/chmouel/liseur-sync/internal/config"
+	"github.com/chmouel/liseur-sync/internal/narrate"
 	"github.com/chmouel/liseur-sync/internal/oauth"
+	"github.com/chmouel/liseur-sync/internal/smartshelf"
 	"github.com/chmouel/liseur-sync/internal/spotify"
 	"github.com/chmouel/liseur-sync/internal/store"
 )
@@ -44,7 +46,12 @@ type Server struct {
 	Audiobookshelf  Audiobookshelf
 	AudiobookRunner *audiobookshelf.Runner
 	St              store.Store
-	Auth            *auth.Service
+	// SmartShelfMatcher is the API's account-scoped evaluator, shared with
+	// the versioned REST endpoints so web browsing cannot drift in semantics.
+	SmartShelfMatcher interface {
+		MatchSmartShelf(context.Context, string, smartshelf.Definition, int, int) (int, []api.SmartShelfMatchedBook, error)
+	}
+	Auth *auth.Service
 	// Cfg is the instance config. The session cookie's Secure
 	// attribute derives from it rather than from r.TLS: in the
 	// documented deployment TLS terminates at a reverse proxy and the
@@ -340,6 +347,7 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("GET /ui/library", sec(s.requireAuth(s.handleLibrary)))
 	mux.Handle("GET /ui/smart-shelves", sec(s.requireAuth(s.handleSmartShelves)))
 	mux.Handle("GET /ui/smart-shelves/new", sec(s.requireAuth(s.handleNewSmartShelf)))
+	mux.Handle("GET /ui/smart-shelves/{id}", sec(s.requireAuth(s.handleSmartShelfBooks)))
 	mux.Handle("GET /ui/smart-shelves/{id}/edit", sec(s.requireAuth(s.handleEditSmartShelf)))
 	mux.Handle("POST /ui/smart-shelves", sec(s.requireAuth(s.handleCreateSmartShelf)))
 	mux.Handle("POST /ui/smart-shelves/{id}", sec(s.requireAuth(s.handleUpdateSmartShelf)))

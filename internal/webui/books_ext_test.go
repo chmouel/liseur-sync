@@ -8,6 +8,8 @@
 package webui_test
 
 import (
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +24,7 @@ import (
 	"github.com/chmouel/liseur-sync/internal/auth"
 	"github.com/chmouel/liseur-sync/internal/config"
 	"github.com/chmouel/liseur-sync/internal/content"
+	"github.com/chmouel/liseur-sync/internal/smartshelf"
 	"github.com/chmouel/liseur-sync/internal/store"
 	"github.com/chmouel/liseur-sync/internal/webui"
 )
@@ -97,7 +100,7 @@ func newBooksFixture(t *testing.T) *booksFixture {
 		Ingest: ingester, Removal: ingester,
 	}
 	ui := &webui.Server{
-		St: st, Auth: auth.NewService(st), Cfg: cfg,
+		St: st, Auth: auth.NewService(st), Cfg: cfg, SmartShelfMatcher: apiSrv,
 		LoginLimiter: auth.NewRateLimiter(100, time.Minute),
 		Downloads:    apiSrv, Covers: apiSrv, Uploads: apiSrv,
 		Deletes: apiSrv,
@@ -114,6 +117,181 @@ func newBooksFixture(t *testing.T) *booksFixture {
 	}
 	f.cookie = f.login(t, "alice")
 	return f
+}
+
+func TestSmartShelfWebBrowseUsesLiveMatchesAndTemporaryFilters(t *testing.T) {
+	f := newBooksFixture(t)
+	bookWithMetadata(t, f, "dragon-one")
+	bookWithMetadata(t, f, "dragon-two")
+	definition := smartshelf.Definition{
+		Version: smartshelf.Version,
+		Filter: smartshelf.Group{Match: smartshelf.MatchAll, Conditions: []smartshelf.Node{{
+			Field: smartshelf.FieldTitle, Operator: smartshelf.Contains,
+			Value: json.RawMessage(`"Title of dragon-"`),
+		}}},
+		Sort: smartshelf.SortOrder{Field: smartshelf.FieldTitle, Direction: "ascending"},
+	}
+	encoded, err := json.Marshal(definition)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count, matches, err := f.api.MatchSmartShelf(t.Context(), "u1", definition, 0, 30); err != nil || count != 2 || len(matches) != 2 {
+		t.Fatalf("shared matcher returned count=%d matches=%d err=%v", count, len(matches), err)
+	}
+	shelf, err := f.st.SaveSmartShelf(t.Context(), "u1", store.SmartShelf{
+		ID: "live-shelf", Name: "Live shelf", Icon: "book", Definition: string(encoded),
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, page := f.get(t, "/ui/smart-shelves/"+shelf.ID, f.cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "2 books") ||
+		!strings.Contains(page, "A Series") || !strings.Contains(page, `id="group-series-toggle"`) {
+		t.Fatalf("browse did not show live matches: status=%d page=%s", resp.StatusCode, page)
+	}
+
+	temporary := url.Values{
+		"sort_field": {"title"}, "sort_direction": {"descending"},
+		"filter_field": {"title"}, "filter_operator": {"contains"}, "filter_value": {"dragon-one"},
+	}
+	resp, page = f.get(t, "/ui/smart-shelves/"+shelf.ID+"?"+temporary.Encode(), f.cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "1 book") ||
+		!strings.Contains(page, "Title of dragon-one") || strings.Contains(page, "Title of dragon-two") {
+		t.Fatalf("temporary filter was not applied: status=%d page=%s", resp.StatusCode, page)
+	}
+	unchanged, err := f.st.SmartShelf(t.Context(), "u1", shelf.ID)
+	if err != nil || unchanged.Definition != string(encoded) {
+		t.Fatalf("temporary view changed saved definition: shelf=%+v err=%v", unchanged, err)
+	}
+	resp, page = f.get(t, "/ui/smart-shelves/"+shelf.ID+"?sort_field=unknown", f.cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "Temporary filter or sorting is invalid.") {
+		t.Fatalf("invalid temporary sort was not reported in the browse page: status=%d", resp.StatusCode)
+	}
+
+	if err := f.st.UnassignUserFolder(t.Context(), "u2", f.folder); err != nil {
+		t.Fatal(err)
+	}
+	bob := f.readerCookie(t)
+	if resp, _ := f.get(t, "/ui/smart-shelves/"+shelf.ID, bob); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("another account opened Alice's shelf: status=%d", resp.StatusCode)
+	}
+	bobShelf, err := f.st.SaveSmartShelf(t.Context(), "u2", store.SmartShelf{
+		ID: "bob-shelf", Name: "Bob shelf", Icon: "book", Definition: string(encoded),
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, page = f.get(t, "/ui/smart-shelves/"+bobShelf.ID, bob)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, "0 books") ||
+		strings.Contains(page, "Title of dragon-one") || strings.Contains(page, "Title of dragon-two") {
+		t.Fatalf("browse exposed books outside Bob's folder grants: status=%d page=%s", resp.StatusCode, page)
+	}
+
+	_, editor := f.get(t, "/ui/smart-shelves/"+shelf.ID+"/edit", f.cookie)
+	csrf := csrfFrom(t, editor)
+	listForm := url.Values{"csrf": {csrf}, "view": {"list"}, "back": {"smart-shelves/" + shelf.ID}}
+	listRequest, err := http.NewRequest(http.MethodPost, f.ts.URL+"/ui/preferences", strings.NewReader(listForm.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	listRequest.AddCookie(f.cookie)
+	listResponse, err := noRedirectClient().Do(listRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listResponse.Body.Close()
+	var listCookie *http.Cookie
+	for _, cookie := range listResponse.Cookies() {
+		if cookie.Name == "liseur_ui" {
+			listCookie = cookie
+		}
+	}
+	if listResponse.StatusCode != http.StatusSeeOther || listCookie == nil {
+		t.Fatalf("switching to list view: status=%d cookies=%v", listResponse.StatusCode, listResponse.Cookies())
+	}
+	sortRequest, err := http.NewRequest(http.MethodGet,
+		f.ts.URL+"/ui/smart-shelves/"+shelf.ID+"?sort_field=title&sort_direction=descending", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sortRequest.AddCookie(f.cookie)
+	sortRequest.AddCookie(listCookie)
+	sortResponse, err := noRedirectClient().Do(sortRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sorted, err := io.ReadAll(sortResponse.Body)
+	sortResponse.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstTitle := strings.Index(string(sorted), "Title of dragon-two")
+	secondTitle := strings.Index(string(sorted), "Title of dragon-one")
+	if sortResponse.StatusCode != http.StatusOK || firstTitle < 0 || secondTitle < firstTitle {
+		t.Fatalf("temporary sort was not applied: status=%d", sortResponse.StatusCode)
+	}
+	previewForm := url.Values{
+		"csrf": {csrf}, "name": {shelf.Name}, "icon": {shelf.Icon}, "revision": {"1"},
+		"current_definition": {string(encoded)}, "sort_field": {"title"},
+		"sort_direction": {"ascending"}, "action": {"preview"},
+	}
+	request, err := http.NewRequest(http.MethodPost, f.ts.URL+"/ui/smart-shelves/"+shelf.ID, strings.NewReader(previewForm.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.AddCookie(f.cookie)
+	resp, err = noRedirectClient().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	preview, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("preview status=%d", resp.StatusCode)
+	}
+	if !strings.Contains(string(preview), "2 matching books") {
+		t.Fatalf("preview count missing: %s", preview)
+	}
+	unchanged, err = f.st.SmartShelf(t.Context(), "u1", shelf.ID)
+	if err != nil || unchanged.Revision != 1 || unchanged.Definition != string(encoded) {
+		t.Fatalf("preview changed saved shelf: shelf=%+v err=%v", unchanged, err)
+	}
+}
+
+func TestSmartShelfWebBrowsePaginatesMatchingBooks(t *testing.T) {
+	f := newBooksFixture(t)
+	for i := range 31 {
+		name := fmt.Sprintf("page-%02d", i)
+		f.observe(t, store.ObservedBook{
+			RelativePath: name + ".epub", MTime: time.Now().UTC(),
+			OriginalFilename: name + ".epub", MediaType: "application/epub+zip",
+			Title: "Title of " + name, Series: []store.ObservedSeries{{Name: "Pagination Series"}},
+		})
+	}
+	definition := `{"version":1,"filter":{"match":"all","conditions":[{"field":"title","operator":"contains","value":"Title of page-"}]},"sort":{"field":"title","direction":"ascending"}}`
+	shelf, err := f.st.SaveSmartShelf(t.Context(), "u1", store.SmartShelf{
+		ID: "page-shelf", Name: "Paged shelf", Icon: "book", Definition: definition,
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, first := f.get(t, "/ui/smart-shelves/"+shelf.ID, f.cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(first, "31 books") ||
+		!strings.Contains(first, "Next page") {
+		t.Fatalf("first page did not expose exact count and next link: status=%d", resp.StatusCode)
+	}
+	resp, last := f.get(t, "/ui/smart-shelves/"+shelf.ID+"?offset=30", f.cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(last, "31 books") ||
+		!strings.Contains(last, "Previous page") || !strings.Contains(last, "Title of page-30") ||
+		strings.Contains(last, "Title of page-00") {
+		t.Fatalf("last page did not contain its matching slice: status=%d", resp.StatusCode)
+	}
 }
 
 // addBook writes a publication into the watched folder and runs the pass
