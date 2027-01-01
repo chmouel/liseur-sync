@@ -403,6 +403,8 @@ func (s *Server) Routes() *http.ServeMux {
 	// sync scope.
 	mux.Handle("GET /v1/smart-shelves", syncH(s.HandleSmartShelves))
 	mux.Handle("POST /v1/smart-shelves", syncH(s.HandleCreateSmartShelf))
+	mux.Handle("POST /v1/smart-shelves/preview", syncH(s.HandlePreviewSmartShelf))
+	mux.Handle("GET /v1/smart-shelves/{id}/books", syncH(s.HandleSmartShelfBooks))
 	mux.Handle("PUT /v1/smart-shelves/{id}", syncH(s.HandleUpdateSmartShelf))
 	mux.Handle("DELETE /v1/smart-shelves/{id}", syncH(s.HandleDeleteSmartShelf))
 	mux.Handle("POST /v1/smart-shelves/reorder", syncH(s.HandleReorderSmartShelves))

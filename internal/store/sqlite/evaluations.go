@@ -95,6 +95,27 @@ func (s *Store) ReadEvaluation(ctx context.Context, userID, workID string) ([]st
 	return result, rows.Err()
 }
 
+func (s *Store) ReadEvaluations(ctx context.Context, userID string) (map[string]map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT work_id, field, value FROM work_evaluations WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]map[string]string{}
+	for rows.Next() {
+		var workID, field, value string
+		if err := rows.Scan(&workID, &field, &value); err != nil {
+			return nil, err
+		}
+		if out[workID] == nil {
+			out[workID] = map[string]string{}
+		}
+		out[workID][field] = value
+	}
+	return out, rows.Err()
+}
+
 func moveWorkEvaluationsTx(ctx context.Context, tx *sql.Tx, userID, fromWorkID, intoWorkID string) error {
 	rows, err := tx.QueryContext(ctx, `SELECT h.field, h.value, h.write_id, h.updated_at,
    EXISTS (SELECT 1 FROM evaluation_receipts newer

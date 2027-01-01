@@ -303,6 +303,8 @@ func (s *Store) CatalogBookRelationsForBooks(
 		Tags:                 map[string][]string{},
 		Identifiers:          map[string][]store.BookIdentifier{},
 		Languages:            map[string][]string{},
+		Libraries:            map[string]string{},
+		AudiobookAvailable:   map[string]bool{},
 	}
 	if len(bookIDs) == 0 {
 		return out, nil
@@ -414,7 +416,54 @@ func (s *Store) CatalogBookRelationsForBooks(
 	if err := s.catalogDescriptiveRelations(ctx, placeholders, args, &out); err != nil {
 		return out, err
 	}
+	if err := s.catalogSmartShelfRelations(ctx, userID, placeholders, args, &out); err != nil {
+		return out, err
+	}
 	return out, nil
+}
+
+func (s *Store) catalogSmartShelfRelations(
+	ctx context.Context, userID, placeholders string, args []any, out *store.CatalogBookRelations,
+) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT b.id, f.name FROM books b
+		JOIN folders f ON f.id = b.folder_id WHERE b.id IN (`+placeholders+`)`, args...)
+	if err != nil {
+		return err
+	}
+	if err := eachRow(rows, func(scan func(...any) error) error {
+		var bookID, name string
+		if err := scan(&bookID, &name); err != nil {
+			return err
+		}
+		out.Libraries[bookID] = name
+		return nil
+	}); err != nil {
+		return err
+	}
+	audioArgs := append([]any(nil), args...)
+	audioQuery := `SELECT ba.book_id FROM book_audiobooks ba
+		JOIN catalog_audiobooks ca ON ca.id = ba.audiobook_id
+		JOIN books b ON b.id = ba.book_id
+		WHERE ba.book_id IN (` + placeholders + `) AND ba.state = 'active'
+		AND ca.status = 'active' AND ba.edition_sha = b.content_sha256
+		AND ba.audiobook_sha = ca.content_sha256`
+	if userID != "" {
+		audioQuery += ` AND EXISTS (SELECT 1 FROM user_folders uf
+			WHERE uf.folder_id = ca.folder_id AND uf.user_id = ?)`
+		audioArgs = append(audioArgs, userID)
+	}
+	rows, err = s.db.QueryContext(ctx, audioQuery, audioArgs...)
+	if err != nil {
+		return err
+	}
+	return eachRow(rows, func(scan func(...any) error) error {
+		var bookID string
+		if err := scan(&bookID); err != nil {
+			return err
+		}
+		out.AudiobookAvailable[bookID] = true
+		return nil
+	})
 }
 
 // catalogDescriptiveRelations reads the subjects, identifiers and

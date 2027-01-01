@@ -64,10 +64,15 @@ func workReadingsTx(
 			r.ChoiceAt = choiceAt
 			r.ChoiceSeq = seq
 		} else {
+			positionAt, err := parseTime(clientTS)
+			if err != nil {
+				return nil, err
+			}
 			r.HasPosition = true
 			r.Progression = prog
 			r.Coverage = store.Coverage(cov.String)
 			r.PositionSeq = seq
+			r.PositionAt = positionAt
 		}
 		out[workID] = r
 	}

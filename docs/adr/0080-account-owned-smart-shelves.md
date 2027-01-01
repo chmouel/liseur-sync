@@ -41,13 +41,16 @@ only from that allowlist. Device-local download conditions are rejected by
 the server with a precise client error. Unknown definition versions or
 conditions are never stripped.
 
-The server compiles conditions into SQL expressions over catalog relations,
-personal overrides, and per-user reading state. The filter is applied before
-ordering and pagination. Count and preview queries use SQL aggregates rather
-than loading the full catalog. Reading status uses `internal/reading` and
-`WorkReading.Resolve`, and series membership uses the existing effective
-personal/shared/folder resolution. The matching book list uses a stable sort
-key plus book ID as a tie-breaker.
+The server evaluates conditions through the shared Go definition evaluator
+over catalog relations, private overrides, and per-user reading state. It
+walks the caller's visible library in bounded pages, counts each match, and
+retains only the requested sorted result prefix for pagination. This keeps
+catalog rows out of one full-library allocation while preserving exact
+counts. Reading status uses `internal/reading` and `WorkReading.Resolve`, and
+series membership uses the existing effective personal/shared/folder
+resolution. The matching book list uses a stable sort key plus book ID as a
+tie-breaker. Page count is unavailable because the server does not store it;
+genre conditions use the reader's private genre override.
 
 MCP may expose read-only shelf listing and preview to `mcp:library`. Reading
 conditions and sorts require `mcp:reading`; personal ratings additionally

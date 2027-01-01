@@ -115,9 +115,81 @@ func writeSmartShelfError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "smart shelf revision is stale")
 	case errors.Is(err, store.ErrInvalidInput):
 		writeError(w, http.StatusBadRequest, "invalid smart shelf request")
+	case errors.Is(err, errSmartShelfUnavailable):
+		writeError(w, http.StatusUnprocessableEntity, "smart shelf uses fields not stored by this server")
 	default:
 		writeError(w, http.StatusInternalServerError, "smart shelf operation failed")
 	}
+}
+
+func writeSmartShelfPage(w http.ResponseWriter, count, offset int, books []smartShelfMatchedBook) {
+	response := map[string]any{"count": count, "offset": offset, "books": books}
+	next := offset + len(books)
+	if next < count && next <= maxSmartShelfOffset {
+		response["next_offset"] = next
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+func (s *Server) HandlePreviewSmartShelf(w http.ResponseWriter, r *http.Request) {
+	tok, _ := auth.TokenFrom(r)
+	var body smartShelfPreviewRequest
+	if !decodeSmartShelfRequest(w, r, &body) {
+		return
+	}
+	limit := 50
+	if body.Limit != nil {
+		limit = *body.Limit
+	}
+	if body.Offset < 0 || body.Offset > maxSmartShelfOffset || limit < 1 || limit > 100 {
+		writeError(w, http.StatusBadRequest, "invalid preview page")
+		return
+	}
+	definition, err := smartshelf.Decode(body.Definition, false)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid smart shelf definition")
+		return
+	}
+	count, books, err := s.matchSmartShelf(r.Context(), tok.UserID, definition, body.Offset, limit)
+	if err != nil {
+		writeSmartShelfError(w, err)
+		return
+	}
+	writeSmartShelfPage(w, count, body.Offset, books)
+}
+
+func (s *Server) HandleSmartShelfBooks(w http.ResponseWriter, r *http.Request) {
+	tok, _ := auth.TokenFrom(r)
+	id := r.PathValue("id")
+	if !validSmartShelfID(id) {
+		writeError(w, http.StatusBadRequest, "invalid smart shelf id")
+		return
+	}
+	offset, limit, ok := parseSmartShelfPage(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid smart shelf page")
+		return
+	}
+	shelf, err := s.St.SmartShelf(r.Context(), tok.UserID, id)
+	if err != nil {
+		writeSmartShelfError(w, err)
+		return
+	}
+	if shelf.DeletedAt != nil {
+		writeError(w, http.StatusGone, "smart shelf was deleted")
+		return
+	}
+	definition, err := smartshelf.Decode([]byte(shelf.Definition), false)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "stored smart shelf definition is unsupported")
+		return
+	}
+	count, books, err := s.matchSmartShelf(r.Context(), tok.UserID, definition, offset, limit)
+	if err != nil {
+		writeSmartShelfError(w, err)
+		return
+	}
+	writeSmartShelfPage(w, count, offset, books)
 }
 
 func (s *Server) HandleSmartShelves(w http.ResponseWriter, r *http.Request) {

@@ -718,9 +718,11 @@ type CatalogBookRelations struct {
 	SeriesSource         map[string]SeriesSource
 	SeriesClaimUpdatedAt map[string]*time.Time
 	// Tags are the book's subjects, by display name.
-	Tags        map[string][]string
-	Identifiers map[string][]BookIdentifier
-	Languages   map[string][]string
+	Tags               map[string][]string
+	Identifiers        map[string][]BookIdentifier
+	Languages          map[string][]string
+	Libraries          map[string]string
+	AudiobookAvailable map[string]bool
 }
 
 // CatalogSeriesVolume is one active book in the primary series the
@@ -1382,6 +1384,8 @@ type WorkReading struct {
 	Choice ReadingStatus
 	// ChoiceAt is the client timestamp of that act. Seq still determines which act wins.
 	ChoiceAt time.Time
+	// PositionAt is the client timestamp of the newest position act.
+	PositionAt time.Time
 	// Progression and Coverage come from the newest position op.
 	// HasPosition is false for a work whose only op is a status act.
 	HasPosition bool
@@ -2245,6 +2249,7 @@ type Store interface {
 	MetadataHeads(ctx context.Context, userID string) (map[string]map[string]string, error)
 	EvaluationHeads(ctx context.Context, userID string) (map[string]map[string]string, error)
 	ReadEvaluation(ctx context.Context, userID, workID string) ([]EvaluationField, error)
+	ReadEvaluations(ctx context.Context, userID string) (map[string]map[string]string, error)
 
 	// Metadata overrides are a reader's private book details and
 	// cover for one work. Values are canonical JSON: null unsets a field, so

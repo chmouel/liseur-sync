@@ -60,6 +60,7 @@ func workReadingsTx(
 			r.Progression = prog
 			r.Coverage = store.Coverage(derefStr(cov))
 			r.PositionSeq = seq
+			r.PositionAt = clientTS.UTC()
 		}
 		out[workID] = r
 	}

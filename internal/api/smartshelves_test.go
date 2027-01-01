@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/chmouel/liseur-sync/internal/store"
 )
@@ -199,4 +200,178 @@ func containsShelfName(raw any, id, name string) bool {
 		}
 	}
 	return false
+}
+
+func TestSmartShelfPreviewFiltersBeforePaginationAndCounts(t *testing.T) {
+	f := newFolderFixture(t)
+	f.publishWithAuthor(t, "a", "Dragon novel", "Le Guin", []byte("one"))
+	f.publishWithAuthor(t, "b", "Dragon stories", "Another Author", []byte("two"))
+	f.publishWithAuthor(t, "c", "Quiet book", "Somebody Else", []byte("three"))
+	definition := map[string]any{
+		"version": 1,
+		"filter": map[string]any{
+			"match": "all",
+			"conditions": []any{map[string]any{"group": map[string]any{
+				"match": "any",
+				"conditions": []any{
+					map[string]any{"field": "title", "operator": "contains", "value": "Dragon"},
+					map[string]any{"field": "author", "operator": "contains", "value": "Le Guin"},
+				},
+			}}},
+		},
+		"sort": map[string]any{"field": "title", "direction": "ascending"},
+	}
+	url := f.ts.URL + "/v1/smart-shelves/preview"
+	code, out := requestJSON(t, http.MethodPost, url, f.token, map[string]any{
+		"definition": definition, "offset": 1, "limit": 1,
+	})
+	books, ok := out["books"].([]any)
+	if code != http.StatusOK || out["count"] != float64(2) || out["next_offset"] != nil || !ok || len(books) != 1 {
+		t.Fatalf("preview page: %d %v", code, out)
+	}
+	book, ok := books[0].(map[string]any)
+	if !ok || book["title"] != "Dragon stories" || out["offset"] != float64(1) {
+		t.Fatalf("preview did not filter and sort before pagination: %v", out)
+	}
+	definition["filter"] = map[string]any{"match": "all", "conditions": []any{
+		map[string]any{"field": "page_count", "operator": "greater_than", "value": 10},
+	}}
+	code, unsupported := requestJSON(t, http.MethodPost, url, f.token, map[string]any{"definition": definition})
+	if code != http.StatusUnprocessableEntity {
+		t.Fatalf("unsupported catalogue field was silently broadened: %d %v", code, unsupported)
+	}
+	catalogOnly := f.mintToken(t, f.user.ID, store.ScopeLibraryRead)
+	if code, out := requestJSON(t, http.MethodPost, url, catalogOnly, map[string]any{"definition": map[string]any{
+		"version": 1, "filter": map[string]any{"match": "all", "conditions": []any{}},
+		"sort": map[string]any{"field": "title", "direction": "ascending"},
+	}}); code != http.StatusForbidden {
+		t.Fatalf("catalog-only token previewed a private smart shelf: %d %v", code, out)
+	}
+}
+
+func TestSmartShelfPreviewUsesReaderStateAndGenreOverride(t *testing.T) {
+	f := newFolderFixture(t)
+	bookID, _ := f.publishWithAuthor(t, "personal", "Personal copy", "Reader Author", []byte("reader state"))
+	resp, work := f.resolveBook(t, bookID, f.token)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("resolve: %d", resp.StatusCode)
+	}
+	if _, err := f.st.AppendOps(t.Context(), f.user.ID, "phone", []store.Op{{
+		OpID: "finish-personal", WorkID: work.WorkID, ClientTS: time.Now().UTC(),
+		Origin: store.OriginNative, Kind: store.OpKindStatus, ReadingStatus: store.ReadingStatusFinished,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.WriteEvaluation(t.Context(), f.user.ID, work.WorkID, store.EvaluationWrite{
+		ID: "rating-personal", WriterID: "phone", Revision: 1, Field: "rating", Value: "9",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.WriteWorkMetadata(t.Context(), f.user.ID, work.WorkID, store.WorkMetadataWrite{
+		ID: "genre-personal", WriterID: "phone", Revision: 1, Field: "genres", Value: `"Fantasy"`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	definition := map[string]any{
+		"version": 1,
+		"filter": map[string]any{"match": "all", "conditions": []any{
+			map[string]any{"field": "reading_status", "operator": "equals", "value": "finished"},
+			map[string]any{"field": "personal_rating", "operator": "greater_than", "value": 8},
+			map[string]any{"field": "genre", "operator": "contains", "value": "fantasy"},
+		}},
+		"sort": map[string]any{"field": "title", "direction": "ascending"},
+	}
+	code, out := requestJSON(t, http.MethodPost, f.ts.URL+"/v1/smart-shelves/preview", f.token, map[string]any{"definition": definition})
+	books, ok := out["books"].([]any)
+	if code != http.StatusOK || out["count"] != float64(1) || !ok || len(books) != 1 {
+		t.Fatalf("personal smart shelf preview: %d %v", code, out)
+	}
+	book, ok := books[0].(map[string]any)
+	if !ok || book["id"] != bookID || book["reading_status"] != "finished" || book["personal_rating"] != float64(9) {
+		t.Fatalf("preview omitted resolved reader state: %v", books[0])
+	}
+}
+
+func TestSavedSmartShelfBooksScopesPaginationAndUnavailableFields(t *testing.T) {
+	f := newFolderFixture(t)
+	f.publishWithAuthor(t, "one", "Dragon one", "Le Guin", []byte("one"))
+	f.publishWithAuthor(t, "two", "Dragon two", "Another Author", []byte("two"))
+	f.publishWithAuthor(t, "three", "Quiet", "Somebody Else", []byte("three"))
+	definition := map[string]any{
+		"version": 1,
+		"filter": map[string]any{"match": "all", "conditions": []any{
+			map[string]any{"field": "title", "operator": "contains", "value": "Dragon"},
+		}},
+		"sort": map[string]any{"field": "title", "direction": "ascending"},
+	}
+	shelvesURL := f.ts.URL + "/v1/smart-shelves"
+	create := map[string]any{
+		"id": "dragon-books", "name": "Dragon books", "icon": "book", "definition": definition,
+		"display_order": 0, "expected_revision": 0,
+	}
+	if code, out := post(t, shelvesURL, f.token, create); code != http.StatusCreated {
+		t.Fatalf("create shelf: %d %v", code, out)
+	}
+	booksURL := shelvesURL + "/dragon-books/books?offset=1&limit=1"
+	code, page := get(t, booksURL, f.token)
+	books, ok := page["books"].([]any)
+	if code != http.StatusOK || page["count"] != float64(2) || page["next_offset"] != nil || !ok || len(books) != 1 {
+		t.Fatalf("saved shelf page: %d %v", code, page)
+	}
+	book, ok := books[0].(map[string]any)
+	if !ok || book["title"] != "Dragon two" {
+		t.Fatalf("saved shelf did not apply filter before pagination: %v", page)
+	}
+	if code, out := requestJSON(t, http.MethodPost, f.ts.URL+"/v1/smart-shelves/preview", f.token, map[string]any{
+		"definition": definition, "limit": 0,
+	}); code != http.StatusBadRequest {
+		t.Fatalf("explicit zero limit was accepted: %d %v", code, out)
+	}
+	otherToken := f.mintToken(t, f.other.ID, store.ScopeSync)
+	if code, out := get(t, shelvesURL+"/dragon-books/books", otherToken); code != http.StatusNotFound {
+		t.Fatalf("other account read shelf matches: %d %v", code, out)
+	}
+	unsupported := map[string]any{
+		"version": 1,
+		"filter": map[string]any{"match": "all", "conditions": []any{
+			map[string]any{"field": "page_count", "operator": "greater_than", "value": 10},
+		}},
+		"sort": map[string]any{"field": "title", "direction": "ascending"},
+	}
+	create["id"] = "missing-page-count"
+	create["name"] = "Page count"
+	create["definition"] = unsupported
+	if code, out := post(t, shelvesURL, f.token, create); code != http.StatusCreated {
+		t.Fatalf("create unsupported-but-portable shelf: %d %v", code, out)
+	}
+	if code, out := get(t, shelvesURL+"/missing-page-count/books", f.token); code != http.StatusUnprocessableEntity {
+		t.Fatalf("unavailable condition broadened saved shelf: %d %v", code, out)
+	}
+	if code, out := del(t, shelvesURL+"/dragon-books?expected_revision=1", f.token); code != http.StatusOK {
+		t.Fatalf("delete shelf: %d %v", code, out)
+	}
+	if code, out := get(t, shelvesURL+"/dragon-books/books", f.token); code != http.StatusGone {
+		t.Fatalf("deleted shelf returned matches: %d %v", code, out)
+	}
+}
+
+func TestSmartShelfDescendingSortKeepsMissingValuesLast(t *testing.T) {
+	f := newFolderFixture(t)
+	f.publishWithAuthor(t, "named", "Has author", "Zulu", []byte("named"))
+	f.publish(t, "unnamed", []byte("unnamed"))
+	definition := map[string]any{
+		"version": 1,
+		"filter":  map[string]any{"match": "all", "conditions": []any{}},
+		"sort":    map[string]any{"field": "author", "direction": "descending"},
+	}
+	code, out := requestJSON(t, http.MethodPost, f.ts.URL+"/v1/smart-shelves/preview", f.token, map[string]any{"definition": definition})
+	books, ok := out["books"].([]any)
+	if code != http.StatusOK || out["count"] != float64(2) || !ok || len(books) != 2 {
+		t.Fatalf("descending preview: %d %v", code, out)
+	}
+	first, _ := books[0].(map[string]any)
+	last, _ := books[1].(map[string]any)
+	if first["title"] != "Has author" || last["title"] != "unnamed" {
+		t.Fatalf("missing author sorted before a value: %v", books)
+	}
 }

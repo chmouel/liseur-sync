@@ -34,6 +34,14 @@ func testEvaluations(t *testing.T, open OpenFunc) {
 	if err != nil || len(fields) != 2 || fields[0].Value != "6" || fields[1].Value != `"Read again"` {
 		t.Fatalf("independent edits and delayed retry: %+v %v", fields, err)
 	}
+	all, err := s.ReadEvaluations(ctx, u.ID)
+	if err != nil || all[w.ID]["rating"] != "6" || all[w.ID]["review"] != `"Read again"` {
+		t.Fatalf("bulk evaluation read: %+v %v", all, err)
+	}
+	otherEvaluations, err := s.ReadEvaluations(ctx, other.ID)
+	if err != nil || len(otherEvaluations) != 0 {
+		t.Fatalf("bulk evaluation read crossed accounts: %+v %v", otherEvaluations, err)
+	}
 	if err := s.WriteEvaluation(ctx, u.ID, w.ID, store.EvaluationWrite{ID: "rate-1", WriterID: "installation", Revision: 1, Field: "rating", Value: "8"}); !errors.Is(err, store.ErrIDMismatch) {
 		t.Fatalf("id mismatch: %v", err)
 	}
@@ -56,6 +64,10 @@ func testEvaluations(t *testing.T, open OpenFunc) {
 	fields, err = s.ReadEvaluation(ctx, u.ID, survivor.ID)
 	if err != nil || len(fields) != 2 || fields[1].Value != "null" {
 		t.Fatalf("merge lost evaluation: %+v %v", fields, err)
+	}
+	all, err = s.ReadEvaluations(ctx, u.ID)
+	if err != nil || all[survivor.ID]["rating"] != "6" || all[w.ID] != nil {
+		t.Fatalf("bulk evaluation read after merge: %+v %v", all, err)
 	}
 	if err := s.WriteEvaluation(ctx, u.ID, survivor.ID, store.EvaluationWrite{ID: "review-1", WriterID: "installation", Revision: 2, Field: "review", Value: `"Read again"`}); err != nil {
 		t.Fatal(err)

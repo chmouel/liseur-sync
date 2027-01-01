@@ -522,6 +522,14 @@ func testCatalogAudiobooksReconcileAndGrants(t *testing.T, open OpenFunc) {
 	if _, _, err := s.BookAudiobookByBookID(ctx, u2.ID, bookID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("expected ErrNotFound for u2 lacking audiobook folder grant, got %v", err)
 	}
+	visibleRelations, err := s.CatalogBookRelationsForBooks(ctx, u1.ID, []string{bookID})
+	if err != nil || !visibleRelations.AudiobookAvailable[bookID] {
+		t.Fatalf("book with both folder grants missed its audiobook: %+v %v", visibleRelations, err)
+	}
+	privateRelations, err := s.CatalogBookRelationsForBooks(ctx, u2.ID, []string{bookID})
+	if err != nil || privateRelations.AudiobookAvailable[bookID] {
+		t.Fatalf("audiobook availability ignored the audio folder grant: %+v %v", privateRelations, err)
+	}
 
 	save := func(user string, admin bool) error {
 		return s.SetBookAudiobookTranscript(ctx, user, admin, gotLink, []byte(`{"transcribed":true}`), now.Add(time.Second))

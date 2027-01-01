@@ -4850,6 +4850,57 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /v1/smart-shelves/preview:
+    post:
+      tags: [sync]
+      summary: Preview a Smart Shelf definition
+      security: [{ deviceToken: [] }]  # requires sync scope
+      description: Evaluates definitions against the caller's visible library before pagination. Page count returns 422 because the catalogue does not store it. Genre conditions use the reader's private genre override.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [definition]
+              properties:
+                definition: { $ref: "#/components/schemas/SmartShelfDefinition" }
+                offset: { type: integer, minimum: 0, maximum: 100000, default: 0 }
+                limit: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      responses:
+        "200":
+          description: Matching count and one page of books
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmartShelfMatchPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/smart-shelves/{id}/books:
+    get:
+      tags: [sync]
+      summary: Retrieve a page of matching Smart Shelf books
+      security: [{ deviceToken: [] }]  # requires sync scope
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, maximum: 100000, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200":
+          description: Matching count and one page of books
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmartShelfMatchPage" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
 
 components:
   requestBodies:
@@ -4991,11 +5042,42 @@ components:
         definition: { $ref: "#/components/schemas/SmartShelfDefinition" }
         display_order: { type: integer, format: int32, minimum: 0, maximum: 2147483647 }
         expected_revision: { type: integer, format: int64, minimum: 0 }
+    SmartShelfMatchPage:
+      type: object
+      required: [count, offset, books]
+      properties:
+        count: { type: integer, minimum: 0 }
+        offset: { type: integer, minimum: 0 }
+        next_offset: { type: integer, minimum: 0, maximum: 100000 }
+        books:
+          type: array
+          items: { $ref: "#/components/schemas/SmartShelfMatch" }
+    SmartShelfMatch:
+      type: object
+      required: [id, title, reading_status, date_added, audiobook_available, has_cover, has_description, has_isbn]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        author: { type: string }
+        series: { type: string }
+        series_position: { type: number }
+        reading_status: { type: string }
+        reading_progress_percent: { type: number, minimum: 0, maximum: 100 }
+        personal_rating: { type: integer, minimum: 2, maximum: 10, description: Liseur half-star scale }
+        date_added: { type: string, format: date-time }
+        last_read: { type: string, format: date-time }
+        completion_date: { type: string, format: date-time }
+        audiobook_available: { type: boolean }
+        has_cover: { type: boolean }
+        has_description: { type: boolean }
+        has_isbn: { type: boolean }
+        library: { type: string }
+        source: { type: string }
     SmartShelfDefinition:
       type: object
       additionalProperties: false
       required: [version, filter, sort]
-      description: Version 1 portable filter definition. Device-local download conditions are not accepted by Sync.
+      description: Version 1 portable filter definition. Device-local download conditions are not accepted by Sync. Server evaluation returns 422 for page_count because the catalogue does not store it. Genre conditions use the reader's private genre override.
       properties:
         version: { const: 1 }
         filter: { $ref: "#/components/schemas/SmartShelfGroup" }
