@@ -73,12 +73,32 @@ func (s *Store) SaveSmartShelf(
 				return store.ErrNotFound
 			}
 			now := time.Now().UTC().Truncate(time.Millisecond)
-			_, err := tx.ExecContext(ctx, q(`INSERT INTO smart_shelves
+			result, err := tx.ExecContext(ctx, q(`INSERT INTO smart_shelves
 				(user_id, id, name, icon, definition, display_order, revision, created_at, updated_at, deleted_at)
-				VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, NULL)`), userID, shelf.ID, shelf.Name, shelf.Icon,
+				VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, NULL)
+				ON CONFLICT (user_id, id) DO NOTHING`), userID, shelf.ID, shelf.Name, shelf.Icon,
 				shelf.Definition, shelf.DisplayOrder, now.UnixMilli(), now.UnixMilli())
 			if err != nil {
 				return err
+			}
+			inserted, err := result.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if inserted == 0 {
+				current, err = scanSmartShelf(tx.QueryRowContext(ctx,
+					q(`SELECT `+smartShelfColumns+` FROM smart_shelves WHERE user_id = ? AND id = ? FOR UPDATE`), userID, shelf.ID))
+				if err != nil {
+					return err
+				}
+				if current.DeletedAt != nil {
+					return store.ErrInvalidTransition
+				}
+				if current.Revision != expectedRevision+1 || !current.SameContent(shelf) {
+					return store.ErrStaleRevision
+				}
+				saved = current
+				return nil
 			}
 			saved = shelf
 			saved.Revision = 1
@@ -120,18 +140,6 @@ func (s *Store) SaveSmartShelf(
 		saved = shelf
 		return nil
 	})
-	if isUniqueErr(err) {
-		current, readErr := s.SmartShelf(ctx, userID, shelf.ID)
-		if readErr == nil {
-			if current.DeletedAt != nil {
-				return store.SmartShelf{}, store.ErrInvalidTransition
-			}
-			if expectedRevision+1 == current.Revision && current.SameContent(shelf) {
-				return current, nil
-			}
-			return store.SmartShelf{}, store.ErrStaleRevision
-		}
-	}
 	return saved, err
 }
 

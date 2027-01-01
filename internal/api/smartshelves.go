@@ -261,13 +261,12 @@ func validSmartShelfID(id string) bool {
 	if id == "" || len(id) > 128 || !utf8.ValidString(id) {
 		return false
 	}
-	if !((id[0] >= 'a' && id[0] <= 'z') || (id[0] >= 'A' && id[0] <= 'Z') ||
-		(id[0] >= '0' && id[0] <= '9')) {
+	if (id[0] < 'a' || id[0] > 'z') && (id[0] < 'A' || id[0] > 'Z') && (id[0] < '0' || id[0] > '9') {
 		return false
 	}
 	for _, char := range id {
-		if !((char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') ||
-			(char >= '0' && char <= '9') || char == '-' || char == '_' || char == '.') {
+		if (char < 'a' || char > 'z') && (char < 'A' || char > 'Z') &&
+			(char < '0' || char > '9') && char != '-' && char != '_' && char != '.' {
 			return false
 		}
 	}

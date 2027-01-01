@@ -56,6 +56,9 @@ func TestSharedV1Fixtures(t *testing.T) {
 
 func TestDefinitionRejectsUnknownOrExcessiveInput(t *testing.T) {
 	invalid := []string{
+		`{"version":1,"filter":{"match":"all","conditions":null},"sort":{"field":"title","direction":"ascending"}}`,
+		`{"version":1,"filter":{"match":"all"},"sort":{"field":"title","direction":"ascending"}}`,
+		`{"version":1,"filter":{"match":"all","conditions":[{"group":{"match":"all","conditions":null}}]},"sort":{"field":"title","direction":"ascending"}}`,
 		`{"version":2,"filter":{"match":"all","conditions":[]},"sort":{"field":"title","direction":"ascending"}}`,
 		`{"version":1,"filter":{"match":"all","conditions":[{"field":"title","operator":"regex","value":"x"}]},"sort":{"field":"title","direction":"ascending"}}`,
 		`{"version":1,"filter":{"match":"all","conditions":[{"field":"unsupported","operator":"empty"}]},"sort":{"field":"title","direction":"ascending"}}`,

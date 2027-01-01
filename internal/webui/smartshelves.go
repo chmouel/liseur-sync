@@ -163,7 +163,7 @@ func (s *Server) handleNewSmartShelf(w http.ResponseWriter, r *http.Request, a s
 	}
 	definition := smartshelf.Definition{
 		Version: smartshelf.Version,
-		Filter:  smartshelf.Group{Match: smartshelf.MatchAll},
+		Filter:  smartshelf.Group{Match: smartshelf.MatchAll, Conditions: []smartshelf.Node{}},
 		Sort:    smartshelf.SortOrder{Field: smartshelf.FieldDateAdded, Direction: "descending"},
 	}
 	name, icon := "", "book"
@@ -328,34 +328,35 @@ func smartShelfBrowseDefinition(saved smartshelf.Definition, r *http.Request) (s
 }
 
 func addSmartShelfCondition(definition smartshelf.Definition, condition smartshelf.Node) smartshelf.Definition {
-	if definition.Filter.Match == smartshelf.MatchAll || len(definition.Filter.Conditions) == 0 {
+	if definition.Filter.Match == smartshelf.MatchAll {
 		definition.Filter.Match = smartshelf.MatchAll
 		definition.Filter.Conditions = append(definition.Filter.Conditions, condition)
 		return definition
 	}
+	original := definition.Filter
 	definition.Filter = smartshelf.Group{
 		Match:      smartshelf.MatchAll,
-		Conditions: []smartshelf.Node{{Group: &definition.Filter}, condition},
+		Conditions: []smartshelf.Node{{Group: &original}, condition},
 	}
 	return definition
 }
 
 func smartShelfBrowseURL(id string, values url.Values, offset int) string {
-	copy := make(url.Values, len(values)+1)
+	query := make(url.Values, len(values)+1)
 	for key, entries := range values {
 		if key == "offset" {
 			continue
 		}
-		copy[key] = append([]string(nil), entries...)
+		query[key] = append([]string(nil), entries...)
 	}
 	if offset > 0 {
-		copy.Set("offset", strconv.Itoa(offset))
+		query.Set("offset", strconv.Itoa(offset))
 	}
 	base := "smart-shelves/" + url.PathEscape(id)
-	if len(copy) == 0 {
+	if len(query) == 0 {
 		return base
 	}
-	return base + "?" + copy.Encode()
+	return base + "?" + query.Encode()
 }
 
 func (s *Server) smartShelfEntries(
@@ -419,13 +420,13 @@ func (s *Server) smartShelfEntries(
 			entries = append(entries, LibraryEntry{Row: &row})
 			continue
 		}
-		copy := *group
-		copy.FinishedCount, copy.StartedCount, copy.Complete = 0, 0, false
-		copy.LastActiveAt, copy.AddedAt = 0, 0
-		copy.BackBookIDs = nil
-		finalizeLibrarySeries(&copy, "", filterAll)
-		copy.Author = commonSeriesAuthor(copy.Volumes)
-		entries = append(entries, LibraryEntry{Series: &copy})
+		seriesCopy := *group
+		seriesCopy.FinishedCount, seriesCopy.StartedCount, seriesCopy.Complete = 0, 0, false
+		seriesCopy.LastActiveAt, seriesCopy.AddedAt = 0, 0
+		seriesCopy.BackBookIDs = nil
+		finalizeLibrarySeries(&seriesCopy, "", filterAll)
+		seriesCopy.Author = commonSeriesAuthor(seriesCopy.Volumes)
+		entries = append(entries, LibraryEntry{Series: &seriesCopy})
 	}
 	return entries, nil
 }
@@ -437,7 +438,7 @@ func (s *Server) renderSmartShelfEditor(w http.ResponseWriter, r *http.Request, 
 	if v.CurrentDefinition == "" {
 		v.CurrentDefinition = encodeSmartShelfDefinition(smartshelf.Definition{
 			Version: smartshelf.Version,
-			Filter:  smartshelf.Group{Match: smartshelf.MatchAll},
+			Filter:  smartshelf.Group{Match: smartshelf.MatchAll, Conditions: []smartshelf.Node{}},
 			Sort:    smartshelf.SortOrder{Field: smartshelf.FieldDateAdded, Direction: "descending"},
 		})
 	}
@@ -582,13 +583,14 @@ func definitionFromShelfForm(r *http.Request, current string) (smartshelf.Defini
 				if conditionErr != nil {
 					return smartshelf.Definition{}, conditionErr
 				}
-				if definition.Filter.Match == smartshelf.MatchAll || len(definition.Filter.Conditions) == 0 {
+				if definition.Filter.Match == smartshelf.MatchAll {
 					definition.Filter.Match = smartshelf.MatchAll
 					definition.Filter.Conditions = append(definition.Filter.Conditions, condition)
 				} else {
+					original := definition.Filter
 					definition.Filter = smartshelf.Group{
 						Match:      smartshelf.MatchAll,
-						Conditions: []smartshelf.Node{{Group: &definition.Filter}, condition},
+						Conditions: []smartshelf.Node{{Group: &original}, condition},
 					}
 				}
 			}
@@ -601,10 +603,14 @@ func definitionFromShelfForm(r *http.Request, current string) (smartshelf.Defini
 		}
 	}
 	if err != nil {
-		return smartshelf.Definition{}, errors.New("Enter a valid version 1 filter definition.")
+		return smartshelf.Definition{}, errors.New("enter a valid version 1 filter definition")
 	}
 	if _, err := smartshelf.Compile(definition, false); err != nil {
-		return smartshelf.Definition{}, errors.New("The filter has an unsupported field, operator, value or nesting level.")
+		return smartshelf.Definition{}, errors.New("the filter has an unsupported field, operator, value or nesting level")
+	}
+	encoded, err := json.Marshal(definition)
+	if err != nil || len(encoded) > smartshelf.MaxJSONBytes {
+		return smartshelf.Definition{}, errors.New("the filter definition exceeds the 32 KiB limit")
 	}
 	return definition, nil
 }
@@ -621,31 +627,32 @@ func shelfConditionFromForm(field smartshelf.Field, operator smartshelf.Operator
 	case "boolean":
 		parsed, err := strconv.ParseBool(trimmed)
 		if err != nil {
-			return smartshelf.Node{}, errors.New("Enter true or false for this condition.")
+			return smartshelf.Node{}, errors.New("enter true or false for this condition")
 		}
 		value = parsed
 	case "number":
 		if json.Unmarshal([]byte(trimmed), &value) != nil {
-			return smartshelf.Node{}, errors.New("Enter a number or a JSON min/max range.")
+			return smartshelf.Node{}, errors.New("enter a number or a JSON min/max range")
 		}
 	case "date":
-		if operator == smartshelf.Between {
+		switch operator {
+		case smartshelf.Between:
 			if json.Unmarshal([]byte(trimmed), &value) != nil {
-				return smartshelf.Node{}, errors.New("Enter a JSON min/max date range.")
+				return smartshelf.Node{}, errors.New("enter a JSON min/max date range")
 			}
-		} else if operator == smartshelf.WithinLast || operator == smartshelf.OlderThan {
+		case smartshelf.WithinLast, smartshelf.OlderThan:
 			if json.Unmarshal([]byte(trimmed), &value) != nil {
-				return smartshelf.Node{}, errors.New("Enter a day count.")
+				return smartshelf.Node{}, errors.New("enter a day count")
 			}
-		} else {
+		default:
 			value = raw
 		}
 	default:
-		return smartshelf.Node{}, errors.New("Choose a supported field.")
+		return smartshelf.Node{}, errors.New("choose a supported field")
 	}
 	encoded, err := json.Marshal(value)
 	if err != nil {
-		return smartshelf.Node{}, errors.New("Enter a condition value.")
+		return smartshelf.Node{}, errors.New("enter a condition value")
 	}
 	return smartshelf.Node{Field: field, Operator: operator, Value: encoded}, nil
 }
@@ -714,8 +721,8 @@ func (s *Server) handleDuplicateSmartShelf(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	name := truncateShelfName(shelf.Name+" copy", 80)
-	copy := store.SmartShelf{ID: store.NewID(), Name: name, Icon: shelf.Icon, Definition: shelf.Definition, DisplayOrder: len(shelves)}
-	if _, err := s.St.SaveSmartShelf(r.Context(), u.ID, copy, 0); err != nil {
+	duplicate := store.SmartShelf{ID: store.NewID(), Name: name, Icon: shelf.Icon, Definition: shelf.Definition, DisplayOrder: len(shelves)}
+	if _, err := s.St.SaveSmartShelf(r.Context(), u.ID, duplicate, 0); err != nil {
 		redirectSmartShelvesProblem(w, r, smartShelfSaveProblem(err))
 		return
 	}
@@ -792,6 +799,9 @@ func redirectSmartShelvesProblem(w http.ResponseWriter, r *http.Request, problem
 
 func smartShelfSummary(group smartshelf.Group) string {
 	if len(group.Conditions) == 0 {
+		if group.Match == smartshelf.MatchAny {
+			return "No books"
+		}
 		return "All books"
 	}
 	parts := make([]string, 0, len(group.Conditions))
@@ -898,7 +908,7 @@ func smartShelfOperatorChoices() []smartShelfChoice {
 }
 
 func encodeSmartShelfDefinition(definition smartshelf.Definition) string {
-	encoded, err := json.MarshalIndent(definition, "", "  ")
+	encoded, err := json.Marshal(definition)
 	if err != nil {
 		return "{}"
 	}

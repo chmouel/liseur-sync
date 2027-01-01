@@ -63,10 +63,10 @@ func TestSmartShelfManagerCRUDAndOrdering(t *testing.T) {
 	if err != nil || len(shelves) != 2 || shelves[1].Name != "Dune and Arrakis copy" {
 		t.Fatalf("duplicated shelves=%+v err=%v", shelves, err)
 	}
-	copy := shelves[1]
-	status, _ = postForm(t, ts, cookie, "/ui/smart-shelves/"+copy.ID, url.Values{
+	duplicate := shelves[1]
+	status, _ = postForm(t, ts, cookie, "/ui/smart-shelves/"+duplicate.ID, url.Values{
 		"csrf": {csrf}, "name": {"Dune copy edited"}, "icon": {"bookmark"},
-		"revision": {strconv.FormatInt(copy.Revision, 10)}, "current_definition": {definition},
+		"revision": {strconv.FormatInt(duplicate.Revision, 10)}, "current_definition": {definition},
 		"sort_field": {"date_added"}, "sort_direction": {"descending"},
 	})
 	if status != 303 {
@@ -76,26 +76,26 @@ func TestSmartShelfManagerCRUDAndOrdering(t *testing.T) {
 	if err != nil || len(shelves) != 2 || shelves[1].DisplayOrder != 1 || shelves[1].Name != "Dune copy edited" {
 		t.Fatalf("editing changed display order: %+v err=%v", shelves, err)
 	}
-	copy = shelves[1]
+	duplicate = shelves[1]
 
-	status, _ = postForm(t, ts, cookie, "/ui/smart-shelves/"+copy.ID+"/move", url.Values{
+	status, _ = postForm(t, ts, cookie, "/ui/smart-shelves/"+duplicate.ID+"/move", url.Values{
 		"csrf": {csrf}, "direction": {"up"},
 	})
 	if status != 303 {
 		t.Fatalf("reorder status=%d", status)
 	}
 	shelves, err = st.ListSmartShelves(t.Context(), "u1")
-	if err != nil || shelves[0].ID != copy.ID || shelves[0].DisplayOrder != 0 {
+	if err != nil || shelves[0].ID != duplicate.ID || shelves[0].DisplayOrder != 0 {
 		t.Fatalf("reordered shelves=%+v err=%v", shelves, err)
 	}
 
-	status, _ = postForm(t, ts, cookie, "/ui/smart-shelves/"+copy.ID+"/delete", url.Values{
+	status, _ = postForm(t, ts, cookie, "/ui/smart-shelves/"+duplicate.ID+"/delete", url.Values{
 		"csrf": {csrf}, "revision": {strconv.FormatInt(shelves[0].Revision, 10)},
 	})
 	if status != 303 {
 		t.Fatalf("delete status=%d", status)
 	}
-	shelf, err := st.SmartShelf(t.Context(), "u1", copy.ID)
+	shelf, err := st.SmartShelf(t.Context(), "u1", duplicate.ID)
 	if err != nil || shelf.DeletedAt == nil {
 		t.Fatalf("deleted shelf=%+v err=%v", shelf, err)
 	}
@@ -108,7 +108,7 @@ func TestSmartShelfManagerCRUDAndOrdering(t *testing.T) {
 func TestSmartShelfEditorAddsConditionWithoutSaving(t *testing.T) {
 	ts, st := testServer(t)
 	cookie := loginCookie(t, ts)
-	status, html := page(t, ts, cookie, "/ui/smart-shelves/new?template=recently-added")
+	status, html := page(t, ts, cookie, "/ui/smart-shelves/new/?template=recently-added")
 	if status != 200 || !strings.Contains(html, "Recently added") || !strings.Contains(html, "within_last_days") {
 		t.Fatalf("template editor status=%d", status)
 	}
@@ -129,6 +129,132 @@ func TestSmartShelfEditorAddsConditionWithoutSaving(t *testing.T) {
 	}
 	if truncateShelfName(strings.Repeat("é", 50), 80) != strings.Repeat("é", 40) {
 		t.Fatal("shelf name truncation split a UTF-8 rune")
+	}
+}
+
+func TestSmartShelfAnyConditionAdditionsPreserveOriginalGroup(t *testing.T) {
+	base := `{"version":1,"filter":{"match":"any","conditions":[{"field":"title","operator":"contains","value":"north"}]} ,"sort":{"field":"title","direction":"ascending"}}`
+	definition, err := smartshelf.Decode([]byte(base), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkWrapped := func(t *testing.T, got smartshelf.Definition) {
+		t.Helper()
+		if _, err := smartshelf.Compile(got, false); err != nil {
+			t.Fatalf("wrapped ANY filter did not compile: %v", err)
+		}
+		if got.Filter.Match != smartshelf.MatchAll || len(got.Filter.Conditions) != 2 || got.Filter.Conditions[0].Group == nil ||
+			got.Filter.Conditions[0].Group.Match != smartshelf.MatchAny || len(got.Filter.Conditions[0].Group.Conditions) != 1 {
+			t.Fatalf("original ANY group was not preserved: %+v", got.Filter)
+		}
+	}
+	temporaryRequest := httptest.NewRequest(http.MethodGet,
+		"/ui/smart-shelves/shelf?filter_field=author&filter_operator=contains&filter_value=Le+Guin", nil)
+	temporary, err := smartShelfBrowseDefinition(definition, temporaryRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkWrapped(t, temporary)
+
+	form := url.Values{"action": {"add-condition"}, "field": {"author"}, "operator": {"contains"}, "value": {"Le Guin"}}
+	r := httptest.NewRequest("POST", "/ui/smart-shelves", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if err := r.ParseForm(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := definitionFromShelfForm(r, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkWrapped(t, got)
+}
+
+func TestSmartShelfDefinitionSerializationKeepsEmptyArrayAndSizeLimit(t *testing.T) {
+	empty := smartshelf.Definition{
+		Version: smartshelf.Version,
+		Filter:  smartshelf.Group{Match: smartshelf.MatchAll, Conditions: []smartshelf.Node{}},
+		Sort:    smartshelf.SortOrder{Field: smartshelf.FieldDateAdded, Direction: "descending"},
+	}
+	encoded := encodeSmartShelfDefinition(empty)
+	if !strings.Contains(encoded, `"conditions":[]`) || strings.Contains(encoded, `"conditions":null`) {
+		t.Fatalf("empty shelf conditions were not serialized as an array: %s", encoded)
+	}
+	if _, err := smartshelf.Decode([]byte(encoded), false); err != nil {
+		t.Fatalf("empty shelf definition did not decode: %v", err)
+	}
+
+	largeValue := strings.Repeat("x", smartshelf.MaxTextBytes)
+	largeCondition, err := shelfConditionFromForm(smartshelf.FieldTitle, smartshelf.Contains, largeValue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := empty
+	for len(definition.Filter.Conditions) < smartshelf.MaxRules {
+		candidate := definition
+		candidate.Filter.Conditions = append(append([]smartshelf.Node(nil), definition.Filter.Conditions...), largeCondition)
+		if len(encodeSmartShelfDefinition(candidate)) > smartshelf.MaxJSONBytes {
+			break
+		}
+		definition = candidate
+	}
+	if len(definition.Filter.Conditions) == 0 || len(definition.Filter.Conditions) >= smartshelf.MaxRules {
+		t.Fatalf("could not build a valid definition near the size limit: %d conditions", len(definition.Filter.Conditions))
+	}
+	form := url.Values{"action": {"add-condition"}, "field": {"title"}, "operator": {"contains"}, "value": {largeValue}}
+	r := httptest.NewRequest("POST", "/ui/smart-shelves", strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if err := r.ParseForm(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := definitionFromShelfForm(r, encodeSmartShelfDefinition(definition)); err == nil || !strings.Contains(err.Error(), "32 KiB") {
+		t.Fatalf("oversized final definition was accepted: %v", err)
+	}
+}
+
+func TestSavingBlankSmartShelfStoresArrayConditions(t *testing.T) {
+	ts, st := testServer(t)
+	cookie := loginCookie(t, ts)
+	csrf := extractCSRF(t, mustSmartShelfPage(t, ts, cookie, "/ui/smart-shelves"))
+	empty := smartshelf.Definition{
+		Version: smartshelf.Version,
+		Filter:  smartshelf.Group{Match: smartshelf.MatchAll, Conditions: []smartshelf.Node{}},
+		Sort:    smartshelf.SortOrder{Field: smartshelf.FieldDateAdded, Direction: "descending"},
+	}
+	status, _ := postForm(t, ts, cookie, "/ui/smart-shelves", url.Values{
+		"csrf": {csrf}, "name": {"Blank shelf"}, "icon": {"book"}, "revision": {"0"},
+		"current_definition": {encodeSmartShelfDefinition(empty)},
+	})
+	if status != http.StatusSeeOther {
+		t.Fatalf("blank shelf save status=%d", status)
+	}
+	shelves, err := st.ListSmartShelves(t.Context(), "u1")
+	if err != nil || len(shelves) != 1 {
+		t.Fatalf("saved shelves=%+v err=%v", shelves, err)
+	}
+	if !strings.Contains(shelves[0].Definition, `"conditions":[]`) || strings.Contains(shelves[0].Definition, `"conditions":null`) {
+		t.Fatalf("blank shelf stored invalid conditions: %s", shelves[0].Definition)
+	}
+	if _, err := smartshelf.Decode([]byte(shelves[0].Definition), false); err != nil {
+		t.Fatalf("saved blank shelf did not decode: %v", err)
+	}
+}
+
+func TestSmartShelfIDNewDoesNotShadowCreationRoute(t *testing.T) {
+	ts, st := testServer(t)
+	definition := `{"version":1,"filter":{"match":"all","conditions":[]},"sort":{"field":"title","direction":"ascending"}}`
+	if _, err := st.SaveSmartShelf(t.Context(), "u1", store.SmartShelf{
+		ID: "new", Name: "Shelf named new", Icon: "book", Definition: definition,
+	}, 0); err != nil {
+		t.Fatal(err)
+	}
+	cookie := loginCookie(t, ts)
+	status, body := page(t, ts, cookie, "/ui/smart-shelves/new")
+	if status != http.StatusServiceUnavailable || !strings.Contains(body, "Smart Shelf browsing is unavailable") {
+		t.Fatalf("shelf ID new did not reach its browse route: status=%d body=%s", status, body)
+	}
+	status, body = page(t, ts, cookie, "/ui/smart-shelves/new/")
+	if status != http.StatusOK || !strings.Contains(body, "New Smart Shelf") {
+		t.Fatalf("creation route failed: status=%d body=%s", status, body)
 	}
 }
 
@@ -254,7 +380,7 @@ func TestSmartShelfTemplatesCompileAndCanSave(t *testing.T) {
 	if err := json.Unmarshal(node.Value, &textValue); err != nil || textValue != "1984" {
 		t.Fatalf("text condition encoded as %s err=%v", node.Value, err)
 	}
-	definition := smartshelf.Definition{Version: smartshelf.Version, Filter: smartshelf.Group{Match: smartshelf.MatchAll},
+	definition := smartshelf.Definition{Version: smartshelf.Version, Filter: smartshelf.Group{Match: smartshelf.MatchAll, Conditions: []smartshelf.Node{}},
 		Sort: smartshelf.SortOrder{Field: smartshelf.FieldDateAdded, Direction: "descending"}}
 	for range 12 {
 		form := url.Values{"action": {"add-condition"}, "field": {"title"}, "operator": {"contains"}, "value": {"book"}}

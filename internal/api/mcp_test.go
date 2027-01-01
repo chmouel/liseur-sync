@@ -306,8 +306,8 @@ func TestMCPAudiobookToolsFollowLiveSettings(t *testing.T) {
 
 func TestMCPToolDescriptions(t *testing.T) {
 	tools := mcpDiscoveryFixture(t).listMCPTools(t, oauth.AllScopes())
-	if len(tools) != 29 {
-		t.Fatalf("got %d tools, want 29", len(tools))
+	if len(tools) != 31 {
+		t.Fatalf("got %d tools, want 31", len(tools))
 	}
 	for _, tool := range tools {
 		if desc := strings.TrimSpace(tool.Description); desc == "" || desc == tool.Name {

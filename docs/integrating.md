@@ -1570,9 +1570,10 @@ audio files do not change.
 Smart Shelves are account-owned saved filters. Check `features` from
 `GET /v1/token` for `smart_shelves` before syncing definitions; all native
 Smart Shelf routes require `sync`, since a definition can include private
-reading state. Definitions use the version 1 JSON shape in
-[openapi.yaml](openapi.yaml). The server stores definitions and deletion
-tombstones, never matching book IDs.
+reading state. Preview and saved-shelf results also require `library-read`
+because they return catalog metadata. Definitions use the version 1 JSON
+shape in [openapi.yaml](openapi.yaml). The server stores definitions and
+deletion tombstones, never matching book IDs.
 
 Use `GET` and `POST /v1/smart-shelves` to list or create shelves,
 `PUT /v1/smart-shelves/{id}` to replace one at its current revision,
@@ -1586,13 +1587,14 @@ on the device.
 `POST /v1/smart-shelves/preview` evaluates an unsaved definition, and
 `GET /v1/smart-shelves/{id}/books` evaluates a saved one. Both return the
 exact match count and a sorted page; filtering happens before pagination.
+Both require `sync` and `library-read`.
 Use the returned `next_offset` while present; offsets are limited to
 100,000.
 Results use only folders granted to the account. Reading conditions and
 personal ratings stay account-scoped, so catalog-only tokens cannot preview
 them. The server rejects device-local conditions with `400` and `page_count`
-with `422` rather than dropping a condition. Genre conditions use the
-reader's private genre override.
+or `source` with `422` rather than dropping a condition. Genre conditions
+use the reader's private genre override.
 
 ### Finding a book
 

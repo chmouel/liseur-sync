@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/chmouel/liseur-sync/internal/content"
+	"github.com/chmouel/liseur-sync/internal/cover"
+	"github.com/chmouel/liseur-sync/internal/epub"
 	"github.com/chmouel/liseur-sync/internal/reading"
 	"github.com/chmouel/liseur-sync/internal/smartshelf"
 	"github.com/chmouel/liseur-sync/internal/store"
@@ -48,7 +51,6 @@ type smartShelfMatchedBook struct {
 	HasDescription   bool              `json:"has_description"`
 	HasISBN          bool              `json:"has_isbn"`
 	Library          string            `json:"library,omitempty"`
-	Source           string            `json:"source,omitempty"`
 	Catalog          store.CatalogBook `json:"-"`
 }
 
@@ -70,7 +72,7 @@ type shelfSeriesCandidate struct {
 }
 
 func availableSmartShelfFields(definition smartshelf.Definition) error {
-	if definition.Sort.Field == smartshelf.FieldPageCount {
+	if definition.Sort.Field == smartshelf.FieldPageCount || definition.Sort.Field == smartshelf.FieldSource {
 		return errSmartShelfUnavailable
 	}
 	var check func(smartshelf.Group) error
@@ -82,7 +84,7 @@ func availableSmartShelfFields(definition smartshelf.Definition) error {
 				}
 				continue
 			}
-			if node.Field == smartshelf.FieldPageCount {
+			if node.Field == smartshelf.FieldPageCount || node.Field == smartshelf.FieldSource {
 				return errSmartShelfUnavailable
 			}
 		}
@@ -243,6 +245,7 @@ func shelfFacts(
 	evaluations map[string]map[string]string,
 	nextUnread map[string]bool,
 	personal map[string]string,
+	hasCover bool,
 ) (smartshelf.Facts, smartShelfMatchedBook) {
 	status, state, workID := readStatusForBook(book.ID, bookToWork, readings)
 	authors := make([]string, 0, len(rel.Contributors[book.ID]))
@@ -270,11 +273,10 @@ func shelfFacts(
 		smartshelf.FieldTags:               rel.Tags[book.ID],
 		smartshelf.FieldReadingStatus:      string(status),
 		smartshelf.FieldAudiobookAvailable: rel.AudiobookAvailable[book.ID],
-		smartshelf.FieldHasCover:           book.CoverRelativePath != nil || book.CoverSHA256 != "",
+		smartshelf.FieldHasCover:           hasCover,
 		smartshelf.FieldHasDescription:     strings.TrimSpace(book.Description) != "",
 		smartshelf.FieldHasISBN:            hasISBN(rel.Identifiers[book.ID]),
 		smartshelf.FieldLibrary:            rel.Libraries[book.ID],
-		smartshelf.FieldSource:             book.RelativePath,
 		smartshelf.FieldDateAdded:          book.CreatedAt,
 		smartshelf.FieldNextUnreadInSeries: nextUnread[book.ID],
 	}
@@ -292,15 +294,20 @@ func shelfFacts(
 	if rating >= 2 && rating <= 10 {
 		facts[smartshelf.FieldPersonalRating] = float64(rating)
 	}
-	lastRead := latestTime(state.PositionAt, state.ChoiceAt)
+	lastRead := state.PositionAt
 	if !lastRead.IsZero() {
 		facts[smartshelf.FieldLastRead] = lastRead
 	}
 	var completion *time.Time
-	if status == reading.StatusFinished && !lastRead.IsZero() {
-		finished := lastRead
-		facts[smartshelf.FieldCompletionDate] = finished
-		completion = &finished
+	if status == reading.StatusFinished {
+		finished := state.PositionAt
+		if state.Choice == store.ReadingStatusFinished {
+			finished = state.ChoiceAt
+		}
+		if !finished.IsZero() {
+			facts[smartshelf.FieldCompletionDate] = finished
+			completion = &finished
+		}
 	}
 	var percent *float64
 	if state.HasPosition {
@@ -317,9 +324,9 @@ func shelfFacts(
 		ReadingStatus: string(status), ProgressPercent: percent, PersonalRating: ratingPtr,
 		DateAdded: book.CreatedAt, AudiobookPresent: rel.AudiobookAvailable[book.ID],
 		Catalog:        book,
-		HasCover:       book.CoverRelativePath != nil || book.CoverSHA256 != "",
+		HasCover:       hasCover,
 		HasDescription: strings.TrimSpace(book.Description) != "", HasISBN: hasISBN(rel.Identifiers[book.ID]),
-		Library: rel.Libraries[book.ID], Source: book.RelativePath, CompletionDate: completion,
+		Library: rel.Libraries[book.ID], CompletionDate: completion,
 	}
 	if len(seriesNames) > 0 {
 		bookView.Series = seriesNames[0]
@@ -346,13 +353,6 @@ func publicationYear(value string) (float64, bool) {
 	}
 	year, err := strconv.Atoi(value[:4])
 	return float64(year), err == nil && year > 0 && year <= 9999
-}
-
-func latestTime(a, b time.Time) time.Time {
-	if a.After(b) {
-		return a.UTC()
-	}
-	return b.UTC()
 }
 
 func compareSmartShelfValues(a, b any) int {
@@ -510,6 +510,8 @@ func (s *Server) matchSmartShelf(
 	if err != nil {
 		return 0, nil, err
 	}
+	useCover := definition.Sort.Field == smartshelf.FieldHasCover ||
+		smartShelfUsesField(definition.Filter, smartshelf.FieldHasCover)
 	count := 0
 	now := time.Now().UTC()
 	capacity := offset + limit
@@ -538,7 +540,14 @@ func (s *Server) matchSmartShelf(
 					return err
 				}
 			}
-			facts, view := shelfFacts(book, rel, bookToWork, readings, evaluations, nextUnread, personal)
+			hasCover := false
+			if useCover {
+				hasCover, err = s.smartShelfHasCover(ctx, book)
+				if err != nil {
+					return err
+				}
+			}
+			facts, view := shelfFacts(book, rel, bookToWork, readings, evaluations, nextUnread, personal, hasCover)
 			if !evaluator.Matches(facts, now) {
 				continue
 			}
@@ -561,7 +570,32 @@ func (s *Server) matchSmartShelf(
 	for i, candidate := range top.items[offset:end] {
 		page[i] = candidate.book
 	}
+	if !useCover {
+		for i := range page {
+			hasCover, err := s.smartShelfHasCover(ctx, page[i].Catalog)
+			if err != nil {
+				return 0, nil, err
+			}
+			page[i].HasCover = hasCover
+		}
+	}
 	return count, page, nil
+}
+
+func (s *Server) smartShelfHasCover(ctx context.Context, book store.CatalogBook) (bool, error) {
+	if s.Files == nil {
+		return false, errSmartShelfUnavailable
+	}
+	_, _, err := s.renderCover(ctx, book, cover.SizeIcon)
+	if err == nil {
+		return true, nil
+	}
+	if errors.Is(err, epub.ErrNoCover) || errors.Is(err, cover.ErrUnsupported) ||
+		isValidationFailure(err) || errors.Is(err, content.ErrStageMissing) ||
+		errors.Is(err, content.ErrRootMissing) || errors.Is(err, content.ErrUnsafePath) {
+		return false, nil
+	}
+	return false, err
 }
 
 // MatchSmartShelf applies the portable definition to one account's visible

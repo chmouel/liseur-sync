@@ -17,7 +17,7 @@ func testSmartShelves(t *testing.T, open OpenFunc) {
 
 	first := store.SmartShelf{
 		ID: "shelf-a", Name: "Continue reading", Icon: "book",
-		Definition: `{"version":1,"filter":{"match":"all","conditions":[]},"sort":{"field":"title","direction":"asc"}}`,
+		Definition: `{"version":1,"filter":{"match":"all","conditions":[]},"sort":{"field":"title","direction":"ascending"}}`,
 	}
 	saved, err := s.SaveSmartShelf(ctx, alice.ID, first, 0)
 	if err != nil || saved.Revision != 1 || saved.CreatedAt.IsZero() {
@@ -44,7 +44,9 @@ func testSmartShelves(t *testing.T, open OpenFunc) {
 		t.Fatalf("other account overwrote shelf: %#v %v", got, err)
 	}
 
-	retry, err := s.SaveSmartShelf(ctx, alice.ID, first, 0)
+	retryPayload := first
+	retryPayload.Definition = `{ "sort": {"direction":"ascending","field":"title"}, "filter": {"conditions": [], "match":"all"}, "version": 1 }`
+	retry, err := s.SaveSmartShelf(ctx, alice.ID, retryPayload, 0)
 	if err != nil || retry.Revision != saved.Revision {
 		t.Fatalf("creation retry was not idempotent: %#v %v", retry, err)
 	}

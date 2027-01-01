@@ -386,6 +386,10 @@ func (s *Server) Routes() *http.ServeMux {
 		return auth.RequireSecureTransport(s.Cfg,
 			auth.RequireScope(s.Auth, store.ScopeSync, h))
 	}
+	smartShelfResultsH := func(h http.HandlerFunc) http.Handler {
+		return auth.RequireSecureTransport(s.Cfg,
+			auth.RequireAllScopes(s.Auth, []store.Scope{store.ScopeLibraryRead, store.ScopeSync}, h))
+	}
 
 	mux.Handle("GET /v1/narrate/capabilities", s.workerHandler("capabilities"))
 	mux.Handle("POST /v1/narrate/jobs", s.workerHandler("align"))
@@ -403,8 +407,9 @@ func (s *Server) Routes() *http.ServeMux {
 	// sync scope.
 	mux.Handle("GET /v1/smart-shelves", syncH(s.HandleSmartShelves))
 	mux.Handle("POST /v1/smart-shelves", syncH(s.HandleCreateSmartShelf))
-	mux.Handle("POST /v1/smart-shelves/preview", syncH(s.HandlePreviewSmartShelf))
-	mux.Handle("GET /v1/smart-shelves/{id}/books", syncH(s.HandleSmartShelfBooks))
+	// Result rows contain catalog metadata as well as reader state.
+	mux.Handle("POST /v1/smart-shelves/preview", smartShelfResultsH(s.HandlePreviewSmartShelf))
+	mux.Handle("GET /v1/smart-shelves/{id}/books", smartShelfResultsH(s.HandleSmartShelfBooks))
 	mux.Handle("PUT /v1/smart-shelves/{id}", syncH(s.HandleUpdateSmartShelf))
 	mux.Handle("DELETE /v1/smart-shelves/{id}", syncH(s.HandleDeleteSmartShelf))
 	mux.Handle("POST /v1/smart-shelves/reorder", syncH(s.HandleReorderSmartShelves))

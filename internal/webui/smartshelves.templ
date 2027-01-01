@@ -11,7 +11,7 @@ templ smartShelvesBody(prefix string, csrf string, v smartShelvesView) {
 	<header class="libraryhead">
 		<div class="libraryhead-row">
 			<h1>Smart Shelves</h1>
-			<a class="btn primary" href={ prefix + "smart-shelves/new" }>New shelf</a>
+			<a class="btn primary" href={ prefix + "smart-shelves/new/" }>New shelf</a>
 		</div>
 	</header>
 	if v.Notice != "" {
@@ -66,7 +66,7 @@ templ smartShelvesBody(prefix string, csrf string, v smartShelvesView) {
 		<summary><h2>Start from a template</h2></summary>
 		<ul>
 			for _, template := range v.Templates {
-				<li><a href={ prefix + "smart-shelves/new?template=" + url.QueryEscape(template.ID) }>{ template.Name }</a></li>
+				<li><a href={ prefix + "smart-shelves/new/?template=" + url.QueryEscape(template.ID) }>{ template.Name }</a></li>
 			}
 		</ul>
 	</details>

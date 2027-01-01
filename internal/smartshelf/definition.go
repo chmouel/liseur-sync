@@ -119,10 +119,55 @@ func Decode(raw []byte, allowDeviceLocal bool) (Definition, error) {
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return Definition{}, fmt.Errorf("%w: trailing JSON", ErrInvalidDefinition)
 	}
+	if err := validateConditionsArrays(raw); err != nil {
+		return Definition{}, fmt.Errorf("%w: group conditions must be arrays", ErrInvalidDefinition)
+	}
 	if err := Validate(definition, allowDeviceLocal); err != nil {
 		return Definition{}, err
 	}
 	return definition, nil
+}
+
+func validateConditionsArrays(raw []byte) error {
+	var definition struct {
+		Filter json.RawMessage `json:"filter"`
+	}
+	if err := json.Unmarshal(raw, &definition); err != nil {
+		return err
+	}
+	if len(definition.Filter) == 0 {
+		return nil
+	}
+	return validateGroupConditionsArray(definition.Filter)
+}
+
+func validateGroupConditionsArray(raw json.RawMessage) error {
+	var group map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &group); err != nil {
+		return err
+	}
+	conditions, ok := group["conditions"]
+	if !ok || bytes.Equal(bytes.TrimSpace(conditions), []byte("null")) {
+		return ErrInvalidDefinition
+	}
+	var nodes []json.RawMessage
+	if err := json.Unmarshal(conditions, &nodes); err != nil || nodes == nil {
+		return ErrInvalidDefinition
+	}
+	for _, rawNode := range nodes {
+		var node map[string]json.RawMessage
+		if err := json.Unmarshal(rawNode, &node); err != nil {
+			return err
+		}
+		groupRaw, ok := node["group"]
+		if !ok || bytes.Equal(bytes.TrimSpace(groupRaw), []byte("null")) {
+			continue
+		}
+		if err := validateGroupConditionsArray(groupRaw); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Validate checks the entire tree before any part is evaluated or stored.
@@ -380,8 +425,8 @@ func validateValue(node Node) error {
 		if !ok {
 			return fmt.Errorf("%w: between needs min and max", ErrInvalidDefinition)
 		}
-		min, minOK := rangeValue["min"]
-		max, maxOK := rangeValue["max"]
+		minValue, minOK := rangeValue["min"]
+		maxValue, maxOK := rangeValue["max"]
 		if !minOK || !maxOK {
 			return fmt.Errorf("%w: between needs min and max", ErrInvalidDefinition)
 		}
@@ -389,14 +434,14 @@ func validateValue(node Node) error {
 			return fmt.Errorf("%w: between only accepts min and max", ErrInvalidDefinition)
 		}
 		if fieldKind(node.Field) == "date" {
-			low, lowOK := parseDate(min)
-			high, highOK := parseDate(max)
+			low, lowOK := parseDate(minValue)
+			high, highOK := parseDate(maxValue)
 			if !lowOK || !highOK || low.After(high) {
 				return fmt.Errorf("%w: invalid date range", ErrInvalidDefinition)
 			}
 		} else {
-			low, lowOK := finiteNumber(min)
-			high, highOK := finiteNumber(max)
+			low, lowOK := finiteNumber(minValue)
+			high, highOK := finiteNumber(maxValue)
 			if !lowOK || !highOK || low > high {
 				return fmt.Errorf("%w: invalid number range", ErrInvalidDefinition)
 			}
@@ -554,8 +599,8 @@ func matchesNode(node Node, facts Facts, now time.Time) bool {
 			}
 			return actualNumber < want
 		case Between:
-			min, max, rangeOK := numberRange(expected)
-			return rangeOK && actualNumber >= min && actualNumber <= max
+			lowerBound, upperBound, rangeOK := numberRange(expected)
+			return rangeOK && actualNumber >= lowerBound && actualNumber <= upperBound
 		}
 	case "boolean":
 		actualBool, actualOK := actual.(bool)
@@ -584,9 +629,9 @@ func matchesNode(node Node, facts Facts, now time.Time) bool {
 			if !ok {
 				return false
 			}
-			min, minOK := parseDate(rangeValue["min"])
-			max, maxOK := parseDate(rangeValue["max"])
-			return minOK && maxOK && !actualDate.Before(min) && !actualDate.After(max)
+			lowerBound, minOK := parseDate(rangeValue["min"])
+			upperBound, maxOK := parseDate(rangeValue["max"])
+			return minOK && maxOK && !actualDate.Before(lowerBound) && !actualDate.After(upperBound)
 		case WithinLast, OlderThan:
 			days, ok := finiteNumber(expected)
 			if !ok {
@@ -672,7 +717,7 @@ func numberRange(value any) (float64, float64, bool) {
 	if !ok {
 		return 0, 0, false
 	}
-	min, minOK := finiteNumber(rangeValue["min"])
-	max, maxOK := finiteNumber(rangeValue["max"])
-	return min, max, minOK && maxOK && min <= max
+	lowerBound, minOK := finiteNumber(rangeValue["min"])
+	upperBound, maxOK := finiteNumber(rangeValue["max"])
+	return lowerBound, upperBound, minOK && maxOK && lowerBound <= upperBound
 }

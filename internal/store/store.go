@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"sort"
 	"strings"
@@ -603,7 +604,26 @@ type SmartShelf struct {
 // shelf payload, ignoring server timestamps and revision.
 func (s SmartShelf) SameContent(other SmartShelf) bool {
 	return s.ID == other.ID && s.Name == other.Name && s.Icon == other.Icon &&
-		s.Definition == other.Definition && s.DisplayOrder == other.DisplayOrder
+		canonicalShelfDefinition(s.Definition) == canonicalShelfDefinition(other.Definition) &&
+		s.DisplayOrder == other.DisplayOrder
+}
+
+func canonicalShelfDefinition(definition string) string {
+	decoder := json.NewDecoder(bytes.NewReader([]byte(definition)))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return definition
+	}
+	var extra any
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return definition
+	}
+	canonical, err := json.Marshal(value)
+	if err != nil {
+		return definition
+	}
+	return string(canonical)
 }
 
 // BookIdentifier is one publication identifier. Values are compared

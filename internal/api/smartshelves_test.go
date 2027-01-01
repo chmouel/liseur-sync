@@ -292,6 +292,65 @@ func TestSmartShelfPreviewUsesReaderStateAndGenreOverride(t *testing.T) {
 	}
 }
 
+func TestSmartShelfDatesUseReadingActivityAndExplicitCompletion(t *testing.T) {
+	f := newFolderFixture(t)
+	wantID, _ := f.publishWithAuthor(t, "want", "Want to read", "Reader", []byte("want"))
+	oldID, _ := f.publishWithAuthor(t, "old", "Marked unread", "Reader", []byte("old"))
+	finishedID, _ := f.publishWithAuthor(t, "finished", "Finished later position", "Reader", []byte("finished"))
+	_, wantWork := f.resolveBook(t, wantID, f.token)
+	_, oldWork := f.resolveBook(t, oldID, f.token)
+	_, finishedWork := f.resolveBook(t, finishedID, f.token)
+	positionAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
+	choiceAt := positionAt.Add(24 * time.Hour)
+	laterPositionAt := choiceAt.Add(24 * time.Hour)
+	_, err := f.st.AppendOps(t.Context(), f.user.ID, "phone", []store.Op{
+		{OpID: "want-choice", WorkID: wantWork.WorkID, ClientTS: choiceAt, Origin: store.OriginNative,
+			Kind: store.OpKindStatus, ReadingStatus: store.ReadingStatusWantToRead},
+		{OpID: "old-position", WorkID: oldWork.WorkID, ClientTS: positionAt, Origin: store.OriginNative,
+			Kind: store.OpKindPosition, Progression: 0.4, Coverage: store.CoverageFull},
+		{OpID: "old-unread", WorkID: oldWork.WorkID, ClientTS: laterPositionAt, Origin: store.OriginNative,
+			Kind: store.OpKindStatus, ReadingStatus: store.ReadingStatusUnread},
+		{OpID: "finished-choice", WorkID: finishedWork.WorkID, ClientTS: choiceAt, Origin: store.OriginNative,
+			Kind: store.OpKindStatus, ReadingStatus: store.ReadingStatusFinished},
+		{OpID: "finished-position", WorkID: finishedWork.WorkID, ClientTS: laterPositionAt, Origin: store.OriginNative,
+			Kind: store.OpKindPosition, Progression: 0.8, Coverage: store.CoverageFull},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := map[string]any{
+		"version": 1,
+		"filter":  map[string]any{"match": "all", "conditions": []any{}},
+		"sort":    map[string]any{"field": "title", "direction": "ascending"},
+	}
+	code, out := requestJSON(t, http.MethodPost, f.ts.URL+"/v1/smart-shelves/preview", f.token,
+		map[string]any{"definition": definition})
+	books, ok := out["books"].([]any)
+	if code != http.StatusOK || !ok || len(books) != 3 {
+		t.Fatalf("date preview: %d %v", code, out)
+	}
+	byID := make(map[string]map[string]any, len(books))
+	for _, raw := range books {
+		book := raw.(map[string]any)
+		byID[book["id"].(string)] = book
+	}
+	if _, exists := byID[wantID]["last_read"]; exists {
+		t.Fatalf("status-only Want to read action became last_read: %v", byID[wantID])
+	}
+	oldLastRead, err := time.Parse(time.RFC3339Nano, byID[oldID]["last_read"].(string))
+	if err != nil || !oldLastRead.Equal(positionAt) {
+		t.Fatalf("marking unread changed last_read: got=%v err=%v", byID[oldID]["last_read"], err)
+	}
+	finishedCompletion, err := time.Parse(time.RFC3339Nano, byID[finishedID]["completion_date"].(string))
+	if err != nil || !finishedCompletion.Equal(choiceAt) {
+		t.Fatalf("later position changed explicit completion date: got=%v err=%v", byID[finishedID]["completion_date"], err)
+	}
+	finishedLastRead, err := time.Parse(time.RFC3339Nano, byID[finishedID]["last_read"].(string))
+	if err != nil || !finishedLastRead.Equal(laterPositionAt) {
+		t.Fatalf("last_read did not follow position activity: got=%v err=%v", byID[finishedID]["last_read"], err)
+	}
+}
+
 func TestSavedSmartShelfBooksScopesPaginationAndUnavailableFields(t *testing.T) {
 	f := newFolderFixture(t)
 	f.publishWithAuthor(t, "one", "Dragon one", "Le Guin", []byte("one"))
@@ -328,6 +387,10 @@ func TestSavedSmartShelfBooksScopesPaginationAndUnavailableFields(t *testing.T) 
 		t.Fatalf("explicit zero limit was accepted: %d %v", code, out)
 	}
 	otherToken := f.mintToken(t, f.other.ID, store.ScopeSync)
+	if code, out := get(t, shelvesURL+"/dragon-books/books", otherToken); code != http.StatusForbidden {
+		t.Fatalf("sync-only token read shelf matches: %d %v", code, out)
+	}
+	otherToken = f.mintToken(t, f.other.ID, store.ScopeLibraryRead, store.ScopeSync)
 	if code, out := get(t, shelvesURL+"/dragon-books/books", otherToken); code != http.StatusNotFound {
 		t.Fatalf("other account read shelf matches: %d %v", code, out)
 	}

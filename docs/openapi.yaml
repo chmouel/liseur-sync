@@ -4854,8 +4854,13 @@ paths:
     post:
       tags: [sync]
       summary: Preview a Smart Shelf definition
-      security: [{ deviceToken: [] }]  # requires sync scope
-      description: Evaluates definitions against the caller's visible library before pagination. Page count returns 422 because the catalogue does not store it. Genre conditions use the reader's private genre override.
+      security: [{ deviceToken: [] }]  # requires sync and library-read scopes
+      description: |
+        Evaluates definitions against the caller's visible library before
+        pagination. `page_count` returns 422 because the catalogue does
+        not store it. `source` returns 422 because it would expose
+        filesystem paths. Genre conditions use the reader's private
+        genre override.
       requestBody:
         required: true
         content:
@@ -4881,7 +4886,10 @@ paths:
     get:
       tags: [sync]
       summary: Retrieve a page of matching Smart Shelf books
-      security: [{ deviceToken: [] }]  # requires sync scope
+      security: [{ deviceToken: [] }]  # requires sync and library-read scopes
+      description: |
+        Requires both `sync` and `library-read` because the result includes
+        catalog metadata and reading state.
       parameters:
         - name: id
           in: path
@@ -5072,12 +5080,16 @@ components:
         has_description: { type: boolean }
         has_isbn: { type: boolean }
         library: { type: string }
-        source: { type: string }
     SmartShelfDefinition:
       type: object
       additionalProperties: false
       required: [version, filter, sort]
-      description: Version 1 portable filter definition. Device-local download conditions are not accepted by Sync. Server evaluation returns 422 for page_count because the catalogue does not store it. Genre conditions use the reader's private genre override.
+      description: |
+        Version 1 portable filter definition. Device-local download
+        conditions are not accepted by Sync. Server evaluation returns
+        422 for `page_count`, which the catalogue does not store, and
+        `source`, which would expose filesystem paths. Genre conditions
+        use the reader's private genre override.
       properties:
         version: { const: 1 }
         filter: { $ref: "#/components/schemas/SmartShelfGroup" }
