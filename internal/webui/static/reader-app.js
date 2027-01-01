@@ -17,7 +17,7 @@ import {
 } from "./reader-session.js";
 import { uploadSessions } from "./reader-session-upload.js";
 import { positionTable, pageAt, pageLocation } from "./reader-positions.js";
-import { readerAuth } from "./reader-auth.js";
+import { readerAuth, resolveReaderWork } from "./reader-auth.js";
 import { offlineSync, readingSync, outboxLock } from "./offline-sync.js";
 import { liveStream } from "./reader-live.js";
 import { catchupState, topicRefresh, latestReadablePosition, positionAcknowledged, mergeFurthest } from "./reader-sync.js";
@@ -350,7 +350,21 @@ function showStuck(records) {
 async function answerStuck(act, discarding) {
   if (!offlineContext || !stuck.length) return;
   const records = stuck;
+  const context = offlineContext;
   showStuck([]);
+  // A refused position may predate confirmation. Retry its exact bytes
+  // only when the catalog still names the same edition and work.
+  const refused = records.filter(r => r.kind === "position" && r.details?.code === "unknown_edition");
+  if (!discarding && !cfg.offline && refused.length) {
+    const resolved = await resolveReaderWork(auth, cfg.bookID).catch(() => null);
+    if (context !== offlineContext) return;
+    const sha = resolved?.identifiers?.find(id => id.kind === "sha256")?.value;
+    if (!sha || refused.some(({ payload }) => payload.work_id !== resolved.work_id || payload.edition_sha !== sha)) {
+      showStuck(records);
+      stuckText.textContent = "Could not verify the saved position’s edition. Your changes are still on this device.";
+      return;
+    }
+  }
   const owned = [];
   const work = async () => {
     for (const record of records) {
@@ -748,17 +762,8 @@ let catalogHasAudiobookshelf = false;
 let catalogHasSpotify = false;
 
 async function resolveWork() {
-  const resp = await api(
-    "v1/books/" + encodeURIComponent(cfg.bookID) + "/resolve",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    },
-  );
-  if (!resp.ok) return null;
-  const data = await resp.json();
-  if (!auth.responseCurrent(resp)) return null;
+  const data = await resolveReaderWork(auth, cfg.bookID);
+  if (!data) return null;
   // The catalog's own digest for this book, kept so a position can name
   // the edition it was read in. Cross-checked against the digest the
   // engine actually opened rather than trusted on its own: the two can
@@ -5067,6 +5072,7 @@ async function loadReadingLanguage() {
     }
     if (!cfg.offline) try {
       workID = await resolveWork();
+      if (!workID) throw new Error("Reading sync is off. Reopen this book to try again.");
       const identity = auth.identity();
       catchup.bind(identity?.account, workID, identity?.device);
       await prepareReadingSync(identity);
@@ -5158,7 +5164,7 @@ async function loadReadingLanguage() {
     if (ready && audioToggleBtn) audioToggleBtn.hidden = !(catalogHasAudio || catalogHasAudiobookshelf);
     if (!cfg.offline && ready && !document.hidden) startLive();
     if (document.hidden) catchup.hide();
-    if (!syncExpired && !historyStorageError) say("");
+    if (workID && !syncExpired && !historyStorageError) say("");
     // Opening the book is a moment where a disagreement can be raised
     // without taking the page out from under anybody.
     if (!document.hidden) {

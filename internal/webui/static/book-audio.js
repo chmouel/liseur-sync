@@ -10,7 +10,7 @@
 
 import { recordingClock, seekScrubber } from "./audio-seek.js";
 import { installMediaSession } from "./audio-media-session.js";
-import { readerAuth } from "./reader-auth.js";
+import { readerAuth, resolveReaderWork } from "./reader-auth.js";
 import { openSession, resolveListeningCheckpointFraction, resolveSessionEndFraction } from "./reader-session.js";
 import { uploadSessions } from "./reader-session-upload.js";
 import { readingSync } from "./offline-sync.js";
@@ -174,15 +174,13 @@ function player(section) {
 
   const prepare = () => prepared ??= (async () => {
     if (section.dataset.preview) return {};
-    const [infoResp, workResp] = await Promise.all([
+    const [infoResp, work] = await Promise.all([
       api(path("/audio/info"), { signal: AbortSignal.timeout(120_000) }),
-      api(path("/resolve"), {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
-      }),
+      resolveReaderWork(auth, bookID),
     ]);
     if (!infoResp.ok) throw new Error("this audiobook cannot be played right now");
     const info = await infoResp.json();
-    if (workResp.ok) workID = (await workResp.json()).work_id || null;
+    workID = work?.work_id || null;
     if (Number.isFinite(info.progression)) fraction = info.progression;
     mapping = info.mapping || null;
     if (workID) await durable();

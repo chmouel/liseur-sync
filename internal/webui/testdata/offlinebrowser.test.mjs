@@ -548,7 +548,7 @@ async function storageChecks() {
     onStuck: records => { unknownEdStuck = records; } });
   await unknownEdSync.trigger();
   unknownEdSync.stop();
-  check(unknownEdStuck.some(row => row.id === "unknown-ed-page") &&
+  check(unknownEdStuck.some(row => row.id === "unknown-ed-page" && row.details?.code === "unknown_edition") &&
     unknownEdStuck.some(row => row.id === "unknown-ed-session"),
     "unknown_edition keeps both position and session visible in the stuck panel",
     JSON.stringify(unknownEdStuck));

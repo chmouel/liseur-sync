@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readerAuth, REOPEN_MESSAGE } from "../static/reader-auth.js";
+import { readerAuth, REOPEN_MESSAGE, resolveReaderWork } from "../static/reader-auth.js";
 import { planAudioTicketRefresh } from "../static/reader-session.js";
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status });
@@ -361,4 +361,29 @@ test("audio ticket renewal in the final 5 minutes rotates the reader token inste
   });
   assert.equal(planUnchanged.shouldSwapSrc, false);
   assert.equal(planUnchanged.refreshInMs, null);
+});
+
+test("a title and author match needs consent and a confirmed work before syncing", async t => {
+  const match = { work_id: "work", confidence: "low" };
+  const linked = { ...match, confidence: "high", identifiers: [{ kind: "sha256", value: "new" }] };
+  const requests = [];
+  let consent = false, answer = linked;
+  globalThis.window = { confirm: () => consent };
+  t.after(() => { delete globalThis.window; });
+  const auth = {
+    responseCurrent: () => true,
+    request: async (path, { body }) => {
+      assert.equal(path, "v1/books/book/resolve");
+      requests.push(JSON.parse(body));
+      return json(requests.at(-1).confirmed ? answer : match);
+    },
+  };
+  assert.equal(await resolveReaderWork(auth, "book"), null);
+  assert.deepEqual(requests, [{}]);
+  consent = true;
+  assert.deepEqual(await resolveReaderWork(auth, "book"), linked);
+  assert.deepEqual(requests.slice(1), [{}, { confirmed: true }]);
+  for (answer of [match, { ...linked, work_id: "different" }]) {
+    assert.equal(await resolveReaderWork(auth, "book"), null);
+  }
 });

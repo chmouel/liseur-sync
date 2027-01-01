@@ -126,3 +126,24 @@ export function readerAuth({
     },
   };
 }
+
+// A title and author match names a candidate work. Its edition is only
+// registered once the reader confirms the match.
+export async function resolveReaderWork(auth, bookID, options = {}) {
+  const path = "v1/books/" + encodeURIComponent(bookID) + "/resolve";
+  const resolve = async body => {
+    const response = await auth.request(path, {
+      ...options, method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    return auth.responseCurrent(response) && data.work_id ? data : null;
+  };
+  const match = await resolve({});
+  if (match?.confidence === "high") return match;
+  if (match?.confidence !== "low") return null;
+  if (!window.confirm("Only the title and author match a book in your reading history. Is this the same book? Choose OK to link them or Cancel to leave sync off.")) return null;
+  const linked = await resolve({ confirmed: true });
+  return linked?.confidence === "high" && linked.work_id === match.work_id ? linked : null;
+}

@@ -118,7 +118,8 @@ export async function drainOfflineOutbox(context, request, { keepalive = false }
       if (spent(body?.code)) await drop(body.code);
       else if (response.status === 409) await failed("conflict", "revision conflict", body?.server);
       else if ([400, 403, 404, 413, 422].includes(response.status))
-        await failed("failed", body?.error || `HTTP ${response.status}`);
+        await failed("failed", body?.error || `HTTP ${response.status}`,
+          record.kind === "position" ? { code: body?.code } : null);
       else await failed("pending", body?.error || `HTTP ${response.status}`);
       continue;
     }

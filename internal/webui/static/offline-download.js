@@ -1,4 +1,4 @@
-import { readerAuth } from "./reader-auth.js";
+import { readerAuth, resolveReaderWork } from "./reader-auth.js";
 import { offlineAccountReady } from "./offline-account.js";
 import {
   activeAccount,
@@ -167,22 +167,9 @@ if (buttons.length) {
             await restore(button, identity.account, "Removed from this device");
           }
         } else {
-          const resolve = await auth.request(
-            "v1/books/" + encodeURIComponent(button.dataset.offlineBook) + "/resolve",
-            {
-              authorize,
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: "{}",
-              signal,
-            },
-          );
-          if (!resolve.ok || !auth.responseCurrent(resolve))
-            throw new Error("The book could not be prepared for offline sync.");
-          const resolved = await resolve.json();
+          const resolved = await resolveReaderWork(auth, button.dataset.offlineBook, { authorize, signal });
           signal.throwIfAborted();
-          if (!resolved.work_id)
-            throw new Error("The book has no reading work to sync.");
+          if (!resolved) throw new Error("The book could not be prepared for offline sync.");
           await downloadPublication({
             ...context,
             request: (path, options) => auth.request(path, { ...options, authorize }),
