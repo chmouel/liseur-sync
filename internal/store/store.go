@@ -585,6 +585,27 @@ type CatalogBook struct {
 	AbsentAt *time.Time
 }
 
+// SmartShelf is an account-owned saved filter. Deleted rows are retained as
+// tombstones so a delayed offline write cannot recreate the same shelf ID.
+type SmartShelf struct {
+	ID           string
+	Name         string
+	Icon         string
+	Definition   string
+	DisplayOrder int
+	Revision     int64
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	DeletedAt    *time.Time
+}
+
+// SameContent reports whether an idempotent retry carries the same saved
+// shelf payload, ignoring server timestamps and revision.
+func (s SmartShelf) SameContent(other SmartShelf) bool {
+	return s.ID == other.ID && s.Name == other.Name && s.Icon == other.Icon &&
+		s.Definition == other.Definition && s.DisplayOrder == other.DisplayOrder
+}
+
 // BookIdentifier is one publication identifier. Values are compared
 // verbatim; only the scheme is folded, because identifier values are
 // case-sensitive in general.
@@ -2208,6 +2229,14 @@ func SplitWorkTranslationCursor(c string) (at time.Time, key string, ok bool) {
 // All methods take a userID; cross-user access is impossible by
 // construction.
 type Store interface {
+	// Smart shelves are account-owned saved filters. Save uses optimistic
+	// revisions; a deleted ID is terminal and can never be recreated.
+	SaveSmartShelf(ctx context.Context, userID string, shelf SmartShelf, expectedRevision int64) (SmartShelf, error)
+	SmartShelf(ctx context.Context, userID, shelfID string) (SmartShelf, error)
+	ListSmartShelves(ctx context.Context, userID string) ([]SmartShelf, error)
+	DeleteSmartShelf(ctx context.Context, userID, shelfID string, expectedRevision int64) (SmartShelf, error)
+	ReorderSmartShelves(ctx context.Context, userID string, shelfIDs []string, revisions map[string]int64) ([]SmartShelf, error)
+
 	// Evaluation values are canonical JSON. Null is a permanent deletion marker.
 	// Reusing a write ID with different content is ErrIDMismatch; replay never
 	// changes a newer field. Fields are independent and ordered by server receipt.

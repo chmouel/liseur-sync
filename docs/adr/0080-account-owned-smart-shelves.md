@@ -17,23 +17,20 @@ IDs. Results are evaluated from the caller's granted catalog and their own
 reading state.
 
 Each shelf has a stable client-generated UUID, display name, icon, position,
-created/modified timestamps, modified actor, definition JSON, and optional
+created/modified timestamps, a server revision, definition JSON, and optional
 deletion timestamp. A migration adds one `smart_shelves` table to each store
-backend, keyed by `(user_id, id)`. Upserts compare `(modified_at, actor)`;
-the greatest pair wins. A deletion is an upserted tombstone and is not purged,
-so stale offline writes cannot make it visible again. Repeating an accepted
-write with the same pair and content is idempotent. Equal pairs with different
-content return a conflict and leave the stored row unchanged.
+backend, keyed by `(user_id, id)`. Updates require the revision the client
+last read; stale concurrent writes return a conflict so the client can fetch
+the current shelf and resolve it. Repeating an update with the current content
+is idempotent. A deletion is a durable tombstone and the same ID cannot be
+recreated, so a delayed offline write cannot make the shelf visible again.
 
 CRUD, reorder, preview, and paginated result routes live below
-`/v1/smart-shelves`. Reads require `library-read`; writes require
-`library-manage`. Filtering or sorting by reading status, progress, rating,
-last-read date, completion date, or next unread in a series also requires
-`sync`. The same check applies before returning a definition whose conditions
-or sort expose those private fields. Folder visibility is always constrained
-by the existing `user_folders` grants. Catalog-only tokens cannot infer or
-filter private reading state. The browser uses its existing authenticated
-account session.
+`/v1/smart-shelves`. Native definition routes require the `sync` scope because
+definitions may contain private reading conditions. Matching book queries
+also apply folder visibility through the existing `user_folders` grants.
+Catalog-only tokens cannot read definitions or infer private reading state.
+The browser uses its existing authenticated account session.
 
 ## Evaluation and query execution
 
@@ -64,7 +61,7 @@ folder-grant rules as native routes.
 are available. Liseur keeps local edits and tombstones queued while the
 capability is absent, and leaves standalone local shelves independent of any
 server account. On a capable server, it pulls and pushes definitions by UUID
-using the modified-time/actor conflict rule. Definitions containing local-only
+using server revisions for compare-and-swap conflict detection. Definitions containing local-only
 fields remain local-only. Older clients ignore the additive capability and
 routes; they do not have to parse or rewrite shelf records.
 

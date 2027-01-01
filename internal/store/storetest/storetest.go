@@ -25,6 +25,7 @@ const anyReader = ""
 // Run executes the full suite.
 func Run(t *testing.T, open OpenFunc) {
 	t.Run("Evaluations", func(t *testing.T) { testEvaluations(t, open) })
+	t.Run("SmartShelves", func(t *testing.T) { testSmartShelves(t, open) })
 	t.Run("WorkSummaryByID", func(t *testing.T) { testWorkSummaryByID(t, open) })
 	t.Run("WorkMetadata", func(t *testing.T) { testWorkMetadata(t, open) })
 	t.Run("CatalogMetadataBatch", func(t *testing.T) { testCatalogMetadataBatch(t, open) })

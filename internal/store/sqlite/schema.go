@@ -1804,6 +1804,23 @@ END;
 
 const embeddedSeriesOnly = `ALTER TABLE books ADD COLUMN embedded_series_only BOOLEAN NOT NULL DEFAULT FALSE;`
 
+const smartShelves = `
+CREATE TABLE smart_shelves (
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ id TEXT NOT NULL,
+ name TEXT NOT NULL,
+ icon TEXT NOT NULL,
+ definition TEXT NOT NULL,
+ display_order INTEGER NOT NULL,
+ revision BIGINT NOT NULL CHECK (revision > 0),
+ created_at BIGINT NOT NULL,
+ updated_at BIGINT NOT NULL,
+ deleted_at BIGINT,
+ PRIMARY KEY (user_id, id)
+);
+CREATE INDEX smart_shelves_order ON smart_shelves(user_id, deleted_at, display_order, id);
+`
+
 var migrations = []string{
 	schema, claimRevisions, folderUploads, folderAccess, annotationSync,
 	folderBackfill, statisticsStorage, comparisonRollupEvidence,
@@ -1841,6 +1858,7 @@ var migrations = []string{
 	store.RecordingRevisionSchema,
 	store.ReadingLanguageSchema,
 	embeddedSeriesOnly,
+	smartShelves,
 }
 
 // migrationsThrough returns the migrations up to but not including the

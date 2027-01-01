@@ -178,6 +178,11 @@ var registeredRouteGates = map[string]routeGate{
 	"GET /v1/works/{id}/positions":        gateSync,
 	"POST /v1/works/{id}/furthest/forget": gateSync,
 	"POST /v1/sessions":                   gateSync,
+	"GET /v1/smart-shelves":               gateSync,
+	"POST /v1/smart-shelves":              gateSync,
+	"PUT /v1/smart-shelves/{id}":          gateSync,
+	"DELETE /v1/smart-shelves/{id}":       gateSync,
+	"POST /v1/smart-shelves/reorder":      gateSync,
 
 	// ADR-0028: annotations are reading state and travel with positions.
 	"POST /v1/annotations":           gateSync,

@@ -4724,6 +4724,133 @@ paths:
         "416": { $ref: "#/components/responses/Error", description: "The requested byte range is not satisfiable" }
         "503": { $ref: "#/components/responses/Error", description: "Content storage is not configured on this instance" }
 
+  /v1/smart-shelves:
+    get:
+      tags: [sync]
+      summary: List account-owned Smart Shelves
+      security: [{ deviceToken: [] }]  # requires sync scope
+      description: Returns active shelves and deletion tombstones for the calling account only.
+      responses:
+        "200":
+          description: The account's definitions and tombstones
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shelves]
+                properties:
+                  shelves:
+                    type: array
+                    items: { $ref: "#/components/schemas/SmartShelf" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [sync]
+      summary: Create an account-owned Smart Shelf
+      security: [{ deviceToken: [] }]  # requires sync scope
+      description: A deleted ID is terminal; create a different ID to restore a deleted definition.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SmartShelfWrite" }
+      responses:
+        "201":
+          description: Created shelf
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmartShelf" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /v1/smart-shelves/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+    put:
+      tags: [sync]
+      summary: Update an account-owned Smart Shelf
+      security: [{ deviceToken: [] }]  # requires sync scope
+      description: "expected_revision detects concurrent changes. Retrying an identical update is safe."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SmartShelfWrite" }
+      responses:
+        "200":
+          description: Updated shelf
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmartShelf" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+    delete:
+      tags: [sync]
+      summary: Delete a Smart Shelf with a durable tombstone
+      security: [{ deviceToken: [] }]  # requires sync scope
+      parameters:
+        - { name: expected_revision, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: Deletion tombstone
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SmartShelf" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /v1/smart-shelves/reorder:
+    post:
+      tags: [sync]
+      summary: Reorder every active Smart Shelf
+      security: [{ deviceToken: [] }]  # requires sync scope
+      description: The request must contain every active shelf exactly once with its current revision.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, revision]
+                    properties:
+                      id: { type: string }
+                      revision: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Reordered shelves
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shelves]
+                properties:
+                  shelves:
+                    type: array
+                    items: { $ref: "#/components/schemas/SmartShelf" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
 components:
   requestBodies:
     SyncWorkList:
@@ -4841,6 +4968,77 @@ components:
             properties: { status: { type: string } }
 
   schemas:
+    SmartShelf:
+      type: object
+      required: [id, name, icon, definition, display_order, revision, created_at, updated_at]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        icon: { type: string, enum: [book, bookmark, clock, headphones, heart, star, tag] }
+        definition: { $ref: "#/components/schemas/SmartShelfDefinition" }
+        display_order: { type: integer, format: int32, minimum: 0, maximum: 2147483647 }
+        revision: { type: integer, format: int64, minimum: 1 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        deleted_at: { type: [string, "null"], format: date-time }
+    SmartShelfWrite:
+      type: object
+      required: [id, name, icon, definition, display_order, expected_revision]
+      properties:
+        id: { type: string, minLength: 1, maxLength: 128, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$' }
+        name: { type: string, minLength: 1, maxLength: 80 }
+        icon: { type: string, enum: [book, bookmark, clock, headphones, heart, star, tag] }
+        definition: { $ref: "#/components/schemas/SmartShelfDefinition" }
+        display_order: { type: integer, format: int32, minimum: 0, maximum: 2147483647 }
+        expected_revision: { type: integer, format: int64, minimum: 0 }
+    SmartShelfDefinition:
+      type: object
+      additionalProperties: false
+      required: [version, filter, sort]
+      description: Version 1 portable filter definition. Device-local download conditions are not accepted by Sync.
+      properties:
+        version: { const: 1 }
+        filter: { $ref: "#/components/schemas/SmartShelfGroup" }
+        sort: { $ref: "#/components/schemas/SmartShelfSort" }
+    SmartShelfGroup:
+      type: object
+      additionalProperties: false
+      required: [match, conditions]
+      properties:
+        match: { type: string, enum: [all, any] }
+        conditions:
+          type: array
+          maxItems: 100
+          items: { $ref: "#/components/schemas/SmartShelfCondition" }
+    SmartShelfCondition:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [group]
+          properties:
+            group: { $ref: "#/components/schemas/SmartShelfGroup" }
+        - $ref: "#/components/schemas/SmartShelfRule"
+    SmartShelfRule:
+      type: object
+      additionalProperties: false
+      required: [field, operator]
+      properties:
+        field:
+          type: string
+          enum: [title, author, series, series_position, publisher, language, genre, subject, tags, publication_year, reading_status, reading_progress_percent, personal_rating, date_added, last_read, completion_date, audiobook_available, page_count, has_cover, has_description, has_isbn, library, source, next_unread_in_series]
+        operator:
+          type: string
+          enum: [equals, contains, excludes, greater_than, less_than, between, empty, not_empty, within_last_days, older_than_days]
+        value: {}
+    SmartShelfSort:
+      type: object
+      additionalProperties: false
+      required: [field, direction]
+      properties:
+        field:
+          type: string
+          enum: [title, author, series, series_position, publication_year, reading_status, personal_rating, date_added, last_read, completion_date, page_count, library, source]
+        direction: { type: string, enum: [ascending, descending] }
     OAuthError:
       type: object
       required: [error]
@@ -5639,6 +5837,10 @@ components:
           deprecated: true
           description: "Present only for singleton scope sets."
         scopes: { $ref: "#/components/schemas/ScopeSet" }
+        features:
+          type: array
+          items: { type: string, enum: [smart_shelves] }
+          description: Additive server capabilities. Older servers omit this field.
     OpInput:
       type: object
       required: [op_id, work_id, client_ts, progression]

@@ -223,10 +223,12 @@ func (s *Server) HandleToken(w http.ResponseWriter, r *http.Request) {
 		Name            string         `json:"name"`
 		Scope           *store.Scope   `json:"scope,omitempty"`
 		Scopes          store.ScopeSet `json:"scopes"`
+		Features        []string       `json:"features"`
 	}{
 		ID: tok.ID, AccountID: tok.UserID, DeviceID: tok.DeviceID, Name: tok.Name,
 		SessionActiveMs: true,
 		Scope:           legacyScope(tok.Scopes), Scopes: tok.Scopes,
+		Features: []string{"smart_shelves"},
 	})
 }
 
@@ -399,6 +401,11 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.Handle("POST /v1/narrate/jobs/{id}/lease", s.workerHandler("lease"))
 
 	// sync scope.
+	mux.Handle("GET /v1/smart-shelves", syncH(s.HandleSmartShelves))
+	mux.Handle("POST /v1/smart-shelves", syncH(s.HandleCreateSmartShelf))
+	mux.Handle("PUT /v1/smart-shelves/{id}", syncH(s.HandleUpdateSmartShelf))
+	mux.Handle("DELETE /v1/smart-shelves/{id}", syncH(s.HandleDeleteSmartShelf))
+	mux.Handle("POST /v1/smart-shelves/reorder", syncH(s.HandleReorderSmartShelves))
 	mux.Handle("POST /v1/works/resolve", syncH(s.HandleResolve))
 	mux.Handle("POST /v1/works/{id}/split", syncH(s.HandleSplit))
 	mux.Handle("POST /v1/works/merge", syncH(s.HandleMerge))
