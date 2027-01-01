@@ -479,6 +479,7 @@ func (s *Server) matchSmartShelf(
 	definition smartshelf.Definition,
 	offset int,
 	limit int,
+	includePersonalMetadata bool,
 ) (int, []smartShelfMatchedBook, error) {
 	if err := availableSmartShelfFields(definition); err != nil {
 		return 0, nil, err
@@ -510,15 +511,21 @@ func (s *Server) matchSmartShelf(
 		for i := range books {
 			ids[i] = books[i].ID
 		}
-		overrides, err := s.St.CatalogMetadataForBooks(ctx, userID, ids)
-		if err != nil {
-			return err
+		var overrides map[string]map[string]string
+		if includePersonalMetadata {
+			overrides, err = s.St.CatalogMetadataForBooks(ctx, userID, ids)
+			if err != nil {
+				return err
+			}
 		}
 		for i := range books {
 			book := books[i]
-			personal, err := store.ApplyMetadataOverrides(&book, &rel, overrides[book.ID])
-			if err != nil {
-				return err
+			var personal map[string]string
+			if includePersonalMetadata {
+				personal, err = store.ApplyMetadataOverrides(&book, &rel, overrides[book.ID])
+				if err != nil {
+					return err
+				}
 			}
 			facts, view := shelfFacts(book, rel, bookToWork, readings, evaluations, nextUnread, personal)
 			if !evaluator.Matches(facts, now) {

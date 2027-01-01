@@ -270,6 +270,34 @@ func RequiresMCPReadingWrite(definition Definition) bool {
 	return hasField(definition.Filter, FieldPersonalRating) || definition.Sort.Field == FieldPersonalRating
 }
 
+// RequiresMCPMetadataWrite reports whether evaluation or ordering can reveal
+// reader-specific metadata overrides.
+func RequiresMCPMetadataWrite(definition Definition) bool {
+	private := map[Field]bool{
+		FieldTitle: true, FieldAuthor: true, FieldPublisher: true,
+		FieldLanguage: true, FieldGenre: true, FieldSubject: true,
+		FieldTags: true, FieldPublicationYear: true,
+		FieldHasDescription: true, FieldHasISBN: true,
+	}
+	if private[definition.Sort.Field] {
+		return true
+	}
+	var usesPrivate func(Group) bool
+	usesPrivate = func(group Group) bool {
+		for _, node := range group.Conditions {
+			if node.Group != nil {
+				if usesPrivate(*node.Group) {
+					return true
+				}
+			} else if private[node.Field] {
+				return true
+			}
+		}
+		return false
+	}
+	return usesPrivate(definition.Filter)
+}
+
 func hasField(group Group, wanted Field) bool {
 	for _, node := range group.Conditions {
 		if node.Group != nil {

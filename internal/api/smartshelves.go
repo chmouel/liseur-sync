@@ -150,7 +150,7 @@ func (s *Server) HandlePreviewSmartShelf(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid smart shelf definition")
 		return
 	}
-	count, books, err := s.matchSmartShelf(r.Context(), tok.UserID, definition, body.Offset, limit)
+	count, books, err := s.matchSmartShelf(r.Context(), tok.UserID, definition, body.Offset, limit, true)
 	if err != nil {
 		writeSmartShelfError(w, err)
 		return
@@ -184,7 +184,7 @@ func (s *Server) HandleSmartShelfBooks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "stored smart shelf definition is unsupported")
 		return
 	}
-	count, books, err := s.matchSmartShelf(r.Context(), tok.UserID, definition, offset, limit)
+	count, books, err := s.matchSmartShelf(r.Context(), tok.UserID, definition, offset, limit, true)
 	if err != nil {
 		writeSmartShelfError(w, err)
 		return

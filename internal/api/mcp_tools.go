@@ -250,6 +250,7 @@ func (m *mcpService) tools() []mcp.Tool {
 		},
 	}
 	tools = append(tools, m.libraryTools()...)
+	tools = append(tools, m.smartShelfTools()...)
 	tools = append(tools, m.seriesTool(false), m.seriesTool(true), m.metadataTool(), m.vocabularyTool())
 	tools = append(tools, m.coverTools()...)
 	tools = append(tools, m.readingTools()...)
