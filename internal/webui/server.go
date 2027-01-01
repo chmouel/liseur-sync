@@ -338,6 +338,14 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("GET /ui/setup", localOnly(s.handleSetupPage))
 	mux.Handle("POST /ui/setup", localOnly(s.rateLimited(s.handleSetup)))
 	mux.Handle("GET /ui/library", sec(s.requireAuth(s.handleLibrary)))
+	mux.Handle("GET /ui/smart-shelves", sec(s.requireAuth(s.handleSmartShelves)))
+	mux.Handle("GET /ui/smart-shelves/new", sec(s.requireAuth(s.handleNewSmartShelf)))
+	mux.Handle("GET /ui/smart-shelves/{id}/edit", sec(s.requireAuth(s.handleEditSmartShelf)))
+	mux.Handle("POST /ui/smart-shelves", sec(s.requireAuth(s.handleCreateSmartShelf)))
+	mux.Handle("POST /ui/smart-shelves/{id}", sec(s.requireAuth(s.handleUpdateSmartShelf)))
+	mux.Handle("POST /ui/smart-shelves/{id}/delete", sec(s.requireAuth(s.handleDeleteSmartShelf)))
+	mux.Handle("POST /ui/smart-shelves/{id}/duplicate", sec(s.requireAuth(s.handleDuplicateSmartShelf)))
+	mux.Handle("POST /ui/smart-shelves/{id}/move", sec(s.requireAuth(s.handleMoveSmartShelf)))
 	// The shelf as a file, all of it under one prefix: an export is a
 	// download of the library in some other format, and it will not stay
 	// at two. Each is a GET with the page's own query string and no CSRF

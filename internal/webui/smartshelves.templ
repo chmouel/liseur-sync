@@ -1,0 +1,169 @@
+package webui
+
+import "net/url"
+import "strconv"
+
+templ smartShelvesPage(prefix string, u userCtx, csrf string, v smartShelvesView) {
+	@layout("Smart Shelves", prefix, u, csrf, smartShelvesBody(prefix, csrf, v))
+}
+
+templ smartShelvesBody(prefix string, csrf string, v smartShelvesView) {
+	<header class="libraryhead">
+		<div class="libraryhead-row">
+			<h1>Smart Shelves</h1>
+			<a class="btn primary" href={ prefix + "smart-shelves/new" }>New shelf</a>
+		</div>
+	</header>
+	if v.Notice != "" {
+		<p class="notice" role="status">{ v.Notice }</p>
+	}
+	if v.Problem != "" {
+		<p class="error" role="alert">{ v.Problem }</p>
+	}
+	<section class="card" aria-label="Saved Smart Shelves">
+		if len(v.Items) == 0 {
+			<p class="muted">No Smart Shelves yet.</p>
+		} else {
+			<div class="smart-shelf-list">
+				for _, item := range v.Items {
+					<article class="smart-shelf-item">
+						<div class="smart-shelf-copy">
+							<a class="smart-shelf-name" href={ prefix + "smart-shelves/" + url.PathEscape(item.Shelf.ID) + "/edit" }>
+								<span aria-hidden="true">{ smartShelfIconGlyph(item.Shelf.Icon) }</span>
+								{ item.Shelf.Name }
+							</a>
+							<p class="muted">{ item.Summary }</p>
+						</div>
+						<div class="smart-shelf-actions">
+							<form method="post" action={ prefix + "smart-shelves/" + url.PathEscape(item.Shelf.ID) + "/move" }>
+								<input type="hidden" name="csrf" value={ csrf }/>
+								<input type="hidden" name="direction" value="up"/>
+								<button type="submit" aria-label={ "Move " + item.Shelf.Name + " up" } disabled?={ !item.CanMoveUp }>↑</button>
+							</form>
+							<form method="post" action={ prefix + "smart-shelves/" + url.PathEscape(item.Shelf.ID) + "/move" }>
+								<input type="hidden" name="csrf" value={ csrf }/>
+								<input type="hidden" name="direction" value="down"/>
+								<button type="submit" aria-label={ "Move " + item.Shelf.Name + " down" } disabled?={ !item.CanMoveDown }>↓</button>
+							</form>
+							<a class="btn" href={ prefix + "smart-shelves/" + url.PathEscape(item.Shelf.ID) + "/edit" }>Edit</a>
+							<form method="post" action={ prefix + "smart-shelves/" + url.PathEscape(item.Shelf.ID) + "/duplicate" }>
+								<input type="hidden" name="csrf" value={ csrf }/>
+								<button type="submit">Duplicate</button>
+							</form>
+							<form method="post" action={ prefix + "smart-shelves/" + url.PathEscape(item.Shelf.ID) + "/delete" }
+								hx-confirm={ "Delete “" + item.Shelf.Name + "”?" }>
+								<input type="hidden" name="csrf" value={ csrf }/>
+								<input type="hidden" name="revision" value={ strconv.FormatInt(item.Shelf.Revision, 10) }/>
+								<button type="submit">Delete</button>
+							</form>
+						</div>
+					</article>
+				}
+			</div>
+		}
+	</section>
+	<details class="card smart-shelf-templates">
+		<summary><h2>Start from a template</h2></summary>
+		<ul>
+			for _, template := range v.Templates {
+				<li><a href={ prefix + "smart-shelves/new?template=" + url.QueryEscape(template.ID) }>{ template.Name }</a></li>
+			}
+		</ul>
+	</details>
+}
+
+templ smartShelfEditorPage(title string, prefix string, u userCtx, csrf string, v smartShelfEditorView) {
+	@layout(title, prefix, u, csrf, smartShelfEditorBody(prefix, csrf, v))
+}
+
+templ smartShelfEditorBody(prefix string, csrf string, v smartShelfEditorView) {
+	<header class="libraryhead">
+		<div class="libraryhead-row">
+			<h1>
+				if v.IsNew {
+					New Smart Shelf
+				} else {
+					Edit Smart Shelf
+				}
+			</h1>
+			<a href={ prefix + "smart-shelves" }>Back to shelves</a>
+		</div>
+	</header>
+	<section class="card smart-shelf-editor">
+		if v.Problem != "" {
+			<p class="error" role="alert">{ v.Problem }</p>
+		}
+		<form method="post" action={ smartShelfFormAction(prefix, v) }>
+			<input type="hidden" name="csrf" value={ csrf }/>
+			<input type="hidden" name="revision" value={ strconv.FormatInt(v.Revision, 10) }/>
+			<input type="hidden" name="current_definition" value={ v.CurrentDefinition }/>
+			<label>
+				Name
+				<input name="name" value={ v.Name } maxlength="80" required autocomplete="off"/>
+			</label>
+			<label>
+				Icon
+				<select name="icon">
+					for _, icon := range v.Icons {
+						<option value={ icon } selected?={ v.Icon == icon }>{ icon }</option>
+					}
+				</select>
+			</label>
+			<fieldset>
+				<legend>Default order</legend>
+				<label>
+					Sort by
+					<select name="sort_field">
+						for _, field := range v.SortFields {
+							<option value={ field.Value } selected?={ v.SortField == field.Value }>{ field.Label }</option>
+						}
+					</select>
+				</label>
+				<label>
+					Direction
+					<select name="sort_direction">
+						<option value="ascending" selected?={ v.SortDirection == "ascending" }>Ascending</option>
+						<option value="descending" selected?={ v.SortDirection != "ascending" }>Descending</option>
+					</select>
+				</label>
+			</fieldset>
+			<fieldset>
+				<legend>Add a condition</legend>
+				<p class="muted">Each added condition is combined with the saved filter using AND. Use advanced JSON for nested ALL and ANY groups.</p>
+				<label>
+					Field
+					<select name="field">
+						for _, field := range v.Fields {
+							<option value={ field.Value }>{ field.Label }</option>
+						}
+					</select>
+				</label>
+				<label>
+					Operator
+					<select name="operator">
+						for _, operator := range v.Operators {
+							<option value={ operator.Value }>{ operator.Label }</option>
+						}
+					</select>
+				</label>
+				<label>
+					Value
+					<input name="value" placeholder="Text, number, boolean or JSON array"/>
+				</label>
+				<button type="submit" name="action" value="add-condition">Add condition</button>
+			</fieldset>
+			<details class="advanced" open?={ v.Advanced }>
+				<summary>Advanced filter JSON</summary>
+				<label class="check"><input type="checkbox" name="advanced" value="1" checked?={ v.Advanced }/> Use this JSON when saving</label>
+				<label>
+					Definition
+					<textarea name="definition_json" rows="16" spellcheck="false">{ v.DefinitionJSON }</textarea>
+				</label>
+			</details>
+			<div class="form-actions">
+				<button class="btn primary" type="submit">Save Smart Shelf</button>
+				<a class="btn" href={ prefix + "smart-shelves" }>Cancel</a>
+			</div>
+		</form>
+	</section>
+}

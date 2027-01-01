@@ -75,6 +75,7 @@ templ layout(title string, prefix string, u userCtx, csrf string, body templ.Com
 					<aside class="rail" id="sections">
 						<nav aria-label="Sections">
 							@railLink(prefix+"library", "Library", u.Section == "library")
+							@railLink(prefix+"smart-shelves", "Smart Shelves", u.Section == "smart-shelves")
 							if u.Offline {
 								@railOfflineLink(prefix+"offline/", u.Section == "offline")
 							}
@@ -160,6 +161,8 @@ templ uiIcon(name string) {
 				<path d="M4 10v4m4-8v12m4-15v18m4-14v10m4-7v4"/>
 			case "Library":
 				<path d="M12 6v15M3 4c4-1 6 0 9 2 3-2 5-3 9-2v15c-4-1-6 0-9 2-3-2-5-3-9-2Z"/>
+			case "Smart Shelves":
+				<path d="M6 3h12v18l-6-4-6 4Z"/><path d="M9 8h6M9 11h6"/>
 			case "Offline":
 				<path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="m7 11 5 5 5-5"/><path d="M12 4v12"/>
 			case "Folders":
