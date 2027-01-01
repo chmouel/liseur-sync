@@ -1,0 +1,270 @@
+[
+  {
+    "name": "nested multilingual metadata, status, rating and series position",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {
+        "match": "all",
+        "conditions": [
+          {"field": "reading_status", "operator": "equals", "value": "reading"},
+          {"field": "personal_rating", "operator": "greater_than", "value": 7.5},
+          {"field": "series_position", "operator": "between", "value": {"min": 1, "max": 4}},
+          {"group": {"match": "any", "conditions": [
+            {"field": "author", "operator": "contains", "value": "le guin"},
+            {"field": "tags", "operator": "contains", "value": "space opera"}
+          ]}},
+          {"field": "date_added", "operator": "within_last_days", "value": 30}
+        ]
+      },
+      "sort": {"field": "date_added", "direction": "descending"}
+    },
+    "facts": {
+      "reading_status": "reading",
+      "personal_rating": 8,
+      "series_position": 2.5,
+      "author": ["Ursula K. Le Guin"],
+      "tags": ["Science Fiction"],
+      "date_added": "2026-12-02T00:00:00Z"
+    },
+    "matches": true
+  },
+  {
+    "name": "missing metadata distinguishes false from empty",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "has_description", "operator": "equals", "value": false},
+        {"field": "has_isbn", "operator": "equals", "value": false},
+        {"field": "publisher", "operator": "empty"},
+        {"field": "page_count", "operator": "empty"}
+      ]},
+      "sort": {"field": "title", "direction": "ascending"}
+    },
+    "facts": {"has_description": false, "has_isbn": false, "publisher": "  ", "page_count": null},
+    "matches": true
+  },
+  {
+    "name": "within last includes the exact boundary",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "date_added", "operator": "within_last_days", "value": 30}
+      ]},
+      "sort": {"field": "date_added", "direction": "descending"}
+    },
+    "facts": {"date_added": "2026-12-02T00:00:00Z"},
+    "matches": true
+  },
+  {
+    "name": "older than excludes the exact boundary",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "last_read", "operator": "older_than_days", "value": 30}
+      ]},
+      "sort": {"field": "last_read", "direction": "ascending"}
+    },
+    "facts": {"last_read": "2026-12-02T00:00:00Z"},
+    "matches": false
+  },
+  {
+    "name": "excludes checks all localized tags",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "tags", "operator": "excludes", "value": "horror"}
+      ]},
+      "sort": {"field": "title", "direction": "ascending"}
+    },
+    "facts": {"tags": ["Roman", "Fantastique"]},
+    "matches": true
+  },
+  {
+    "name": "reading status preserves every resolved status",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "any", "conditions": [
+        {"field": "reading_status", "operator": "equals", "value": "finished"},
+        {"field": "reading_status", "operator": "equals", "value": "paused"}
+      ]},
+      "sort": {"field": "reading_status", "direction": "ascending"}
+    },
+    "facts": {"reading_status": "finished"},
+    "matches": true
+  },
+  {
+    "name": "device local downloaded filter",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "downloaded_ebook", "operator": "equals", "value": true}
+      ]},
+      "sort": {"field": "title", "direction": "ascending"}
+    },
+    "facts": {"downloaded_ebook": true},
+    "matches": true,
+    "server_valid": false
+  },
+  {
+    "name": "date comparisons include endpoints and use strict ordering",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "date_added", "operator": "equals", "value": "2026-12-15T00:00:00Z"},
+        {"field": "date_added", "operator": "greater_than", "value": "2026-12-14T00:00:00Z"},
+        {"field": "date_added", "operator": "less_than", "value": "2026-12-16T00:00:00Z"},
+        {"field": "date_added", "operator": "between", "value": {"min": "2026-12-14T00:00:00Z", "max": "2026-12-16T00:00:00Z"}}
+      ]},
+      "sort": {"field": "date_added", "direction": "ascending"}
+    },
+    "facts": {"date_added": "2026-12-15T00:00:00Z"},
+    "matches": true
+  },
+  {
+    "name": "relative dates exclude future instants",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "last_read", "operator": "within_last_days", "value": 30}
+      ]},
+      "sort": {"field": "last_read", "direction": "descending"}
+    },
+    "facts": {"last_read": "2027-01-01T00:00:00.001Z"},
+    "matches": false
+  },
+  {
+    "name": "excludes fails when any localized value contains text",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "tags", "operator": "excludes", "value": "horror"}
+      ]},
+      "sort": {"field": "title", "direction": "ascending"}
+    },
+    "facts": {"tags": ["Roman", "Horror and suspense"]},
+    "matches": false
+  },
+  {
+    "name": "excludes includes absent metadata",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "publisher", "operator": "excludes", "value": "press"}
+      ]},
+      "sort": {"field": "title", "direction": "ascending"}
+    },
+    "facts": {},
+    "matches": true
+  },
+  {
+    "name": "a false boolean is present rather than empty",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "has_cover", "operator": "not_empty"},
+        {"field": "has_cover", "operator": "equals", "value": false}
+      ]},
+      "sort": {"field": "title", "direction": "ascending"}
+    },
+    "facts": {"has_cover": false},
+    "matches": true
+  },
+  {
+    "name": "a missing boolean is empty",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "audiobook_available", "operator": "empty"}
+      ]},
+      "sort": {"field": "title", "direction": "ascending"}
+    },
+    "facts": {},
+    "matches": true
+  },
+  {
+    "name": "downloaded audiobook is device local",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "downloaded_audiobook", "operator": "equals", "value": true}
+      ]},
+      "sort": {"field": "title", "direction": "ascending"}
+    },
+    "facts": {"downloaded_audiobook": true},
+    "matches": true,
+    "server_valid": false
+  },
+  {
+    "name": "empty all and any groups have opposite identities",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"group": {"match": "all", "conditions": []}},
+        {"group": {"match": "any", "conditions": []}}
+      ]},
+      "sort": {"field": "title", "direction": "ascending"}
+    },
+    "facts": {},
+    "matches": false
+  },
+  {
+    "name": "server unread and Android ready to read are equivalent",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "reading_status", "operator": "equals", "value": "unread"}
+      ]},
+      "sort": {"field": "reading_status", "direction": "ascending"}
+    },
+    "facts": {"reading_status": "ready_to_read"},
+    "matches": true
+  },
+  {
+    "name": "older than matches strictly before the boundary",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "all", "conditions": [
+        {"field": "last_read", "operator": "older_than_days", "value": 30}
+      ]},
+      "sort": {"field": "last_read", "direction": "ascending"}
+    },
+    "facts": {"last_read": "2026-12-01T23:59:59.999Z"},
+    "matches": true
+  },
+  {
+    "name": "every resolved status token is accepted",
+    "now": "2027-01-01T00:00:00Z",
+    "definition": {
+      "version": 1,
+      "filter": {"match": "any", "conditions": [
+        {"field": "reading_status", "operator": "equals", "value": "ready_to_read"},
+        {"field": "reading_status", "operator": "equals", "value": "unread"},
+        {"field": "reading_status", "operator": "equals", "value": "want_to_read"},
+        {"field": "reading_status", "operator": "equals", "value": "reading"},
+        {"field": "reading_status", "operator": "equals", "value": "paused"},
+        {"field": "reading_status", "operator": "equals", "value": "did_not_finish"},
+        {"field": "reading_status", "operator": "equals", "value": "finished"}
+      ]},
+      "sort": {"field": "reading_status", "direction": "ascending"}
+    },
+    "facts": {"reading_status": "did_not_finish"},
+    "matches": true
+  }
+]
