@@ -36,6 +36,22 @@ func TestResolve(t *testing.T) {
 			position: position(0.98), want: StatusFinished,
 		},
 		{
+			name: "want to read without a position", choice: OverrideWantToRead,
+			want: StatusWantToRead,
+		},
+		{
+			name: "want to read at 5%", choice: OverrideWantToRead,
+			position: position(0.05), want: StatusWantToRead,
+		},
+		{
+			name: "want to read past 5% is reading", choice: OverrideWantToRead,
+			position: position(0.0501), want: StatusReading,
+		},
+		{
+			name: "want to read uses automatic completion", choice: OverrideWantToRead,
+			position: position(0.97), want: StatusFinished,
+		},
+		{
 			name: "no choice, no position", want: StatusReadyToRead,
 		},
 		{
@@ -194,7 +210,6 @@ func TestExplicitExtendedStatusOverridesPosition(t *testing.T) {
 		choice Override
 		want   Status
 	}{
-		{OverrideWantToRead, StatusWantToRead},
 		{OverrideReading, StatusReading},
 		{OverridePaused, StatusPaused},
 		{OverrideDidNotFinish, StatusDidNotFinish},

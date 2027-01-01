@@ -71,12 +71,17 @@ func TestWorkStatusResolvesTheOneRule(t *testing.T) {
 			wantCovers: true,
 		},
 		{
-			// ADR-0067: the newer choices reach the snapshot too, so a
-			// server-only statistics row and the shelf agree.
-			name:       "explicit want to read",
+			name:       "want to read at 5% stays want to read",
+			position:   store.Op{Progression: 0.05},
+			reading:    store.WorkReading{HasPosition: true, Progression: 0.05, Choice: store.ReadingStatusWantToRead},
+			wantStatus: reading.StatusWantToRead,
+			wantCovers: true,
+		},
+		{
+			name:       "want to read past 5% is reading",
 			position:   store.Op{Progression: 0.4},
 			reading:    store.WorkReading{HasPosition: true, Progression: 0.4, Choice: store.ReadingStatusWantToRead},
-			wantStatus: reading.StatusWantToRead,
+			wantStatus: reading.StatusReading,
 			wantCovers: true,
 		},
 		{

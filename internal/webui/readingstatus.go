@@ -42,7 +42,7 @@ func (s *Server) handleBookReadingStatus(
 	case "unread":
 		status, notice = store.ReadingStatusUnread, "book marked as unread"
 	case "want_to_read":
-		status, notice = store.ReadingStatusWantToRead, "marked want to read"
+		status, notice = store.ReadingStatusWantToRead, "Want to read saved. Past 5%, your status follows your progress."
 	case "reading":
 		status, notice = store.ReadingStatusReading, "marked reading"
 	case "paused":

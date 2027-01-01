@@ -424,7 +424,11 @@ func testStatusOrderingAcrossDevices(t *testing.T, open OpenFunc) {
 			t.Fatalf("%s: %s", status, got)
 		}
 		push("phone", "pos-"+string(status), "", "", t0)
-		if got, resolved := choice(id); got != status || string(resolved) != string(status) {
+		want := reading.Status(status)
+		if status == store.ReadingStatusWantToRead {
+			want = reading.StatusReading
+		}
+		if got, resolved := choice(id); got != status || resolved != want {
 			t.Fatalf("position changed %s: choice=%q status=%q", status, got, resolved)
 		}
 		if got := push("tablet", id, store.OpKindStatus, status, t0); got != "duplicate" {

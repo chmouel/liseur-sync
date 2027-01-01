@@ -5689,17 +5689,13 @@ components:
             `code: bad_value`, and refuses the whole batch rather than
             storing a neighbouring status.
 
-            Resolution order, unchanged from ADR-0066 and extended by
-            ADR-0067: the newest status act by `seq` decides first, and
-            the newest position op only decides when the choice is
-            `automatic` or there never was one. `finished` says the book
-            is read at whatever position; `unread` puts it back on the
-            pile; `automatic` withdraws an earlier choice, so the
-            position decides again. `want_to_read`, `reading`, `paused`
-            and `did_not_finish` are explicit choices that remain in
-            effect until another act; reading or opening a book does not
-            clear them. A partial-coverage position never finishes a book
-            on its own, but an explicit `finished` still does.
+            The newest status act by `seq` supplies the stored choice.
+            The server derives status from the newest position when the
+            choice is `automatic`, absent, or `want_to_read` with progress
+            past 5%. `finished` says the book is read at whatever position.
+            `unread` puts it back on the pile. `automatic` withdraws an
+            earlier choice. Automatic completion requires full or unknown
+            coverage.
 
             Sending it on a position op, or sending an empty string, is
             refused. A status act is idempotent on the whole payload like
@@ -5892,12 +5888,12 @@ components:
           enum: [finished, reading, unread, ready_to_read, want_to_read, paused, did_not_finish]
           description: |
             The work's status, resolved by the one rule of ADR-0066 and
-            ADR-0067: the newest status act's choice if the reader made
-            one, else the newest position against 0.97 unless
-            `covers_narrative` is false. It is not derived from
-            `current_progression` alone, so a book marked read at 0.4 is
-            finished here, and one marked paused at 0.99 is paused rather
-            than finished. `unread` is the reader's explicit choice and
+            ADR-0067. The newest position decides for `automatic`, no
+            choice, and `want_to_read` past 5%. A position at or above 0.97
+            resolves to `finished` when `covers_narrative` is true. Other
+            explicit choices resolve as recorded, so a book marked read
+            at 0.4 is finished and one marked paused at 0.99 is paused.
+            `unread` is the reader's explicit choice and
             `ready_to_read` the derived no-position result: they share a
             shelf but are not the same fact, so a client holding a choice
             can tell them apart. `want_to_read` shares that shelf too;

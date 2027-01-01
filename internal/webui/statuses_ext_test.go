@@ -133,6 +133,32 @@ func TestEmptyStatusChipsExplainThemselves(t *testing.T) {
 	}
 }
 
+func TestLibraryResumesWantToReadBookAfterFivePercent(t *testing.T) {
+	f := newBooksFixture(t)
+	now := time.Now().UTC()
+	older := seedStatusBook(t, f, now.Add(-time.Hour), "older", 0.07)
+	wanted := seedStatusBook(t, f, now, "wanted", 0)
+	statusOn(t, f, wanted.work, "mark-wanted", store.ReadingStatusWantToRead, 0, now)
+	progressOn(t, f, wanted.work, "pos-at-five", 0.05, now)
+
+	assertResume := func(book statusBook) {
+		t.Helper()
+		_, page := f.get(t, "/ui/library", f.cookie)
+		_, resume, _ := strings.Cut(page, `class="resume"`)
+		resume, _, _ = strings.Cut(resume, "</section>")
+		if !strings.Contains(resume, "books/"+book.book+"/read") {
+			t.Fatalf("expected the library to resume %s:\n%s", book.work, resume)
+		}
+	}
+	assertResume(older)
+
+	progressOn(t, f, wanted.work, "pos-past-five", 0.16, now.Add(time.Second))
+	assertResume(wanted)
+	if strings.Contains(f.shelf(t, "want_to_read"), ">wanted<") {
+		t.Fatal("the in-progress book is still on the Want to read shelf")
+	}
+}
+
 // TestStatusChipsSurviveCursorPaging: a chip about the reader's own
 // status is answered from the reading half, so it is complete before any
 // paging — a match older than the first catalog page is on the first
@@ -153,8 +179,8 @@ func TestStatusChipsSurviveCursorPaging(t *testing.T) {
 		{"paused", "paused-old", store.ReadingStatusPaused},
 		{"did_not_finish", "abandoned-old", store.ReadingStatusDidNotFinish},
 	} {
-		sb := seedStatusBook(t, f, now, tc.name, 0.3)
-		statusOn(t, f, sb.work, "act-"+tc.name, tc.status, 0.3, now)
+		sb := seedStatusBook(t, f, now, tc.name, 0.03)
+		statusOn(t, f, sb.work, "act-"+tc.name, tc.status, 0.03, now)
 	}
 	for i := 0; i < 30; i++ {
 		name := "filler-" + i2(i)
@@ -257,8 +283,13 @@ func TestBookPageNamesEveryStatus(t *testing.T) {
 		},
 		{
 			name:   "want to read",
-			choice: store.ReadingStatusWantToRead, position: ptr(0.4),
+			choice: store.ReadingStatusWantToRead, position: ptr(0.04),
 			label: "Want to read", selected: "want_to_read",
+		},
+		{
+			name:   "want to read past 5% shows reading progress",
+			choice: store.ReadingStatusWantToRead, position: ptr(0.4),
+			label: "Reading", selected: "want_to_read", percent: "40%",
 		},
 		{
 			name:   "explicit reading has no percentage to show yet",

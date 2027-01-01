@@ -6,11 +6,11 @@
 
 Readers can explicitly choose `want_to_read`, `reading`, `paused`, or
 `did_not_finish`, in addition to the choices in ADR-0066. The newest act
-by server sequence wins over the position. These choices remain in effect
-when a position arrives, including when a reader opens or continues a
-paused or unfinished book. `automatic` withdraws the choice and resumes
-position-based resolution. An act changes neither the locator, sessions,
-nor furthest position; the existing unread action still resets position.
+by server sequence supplies the stored choice. When the newest position
+is past 5%, the server derives the status of a `want_to_read` book from
+that position. `automatic` withdraws the choice and resumes position-based
+resolution at any progress. Status acts preserve the locator, sessions
+and furthest position. The unread action still resets position.
 
 ## The accepted values
 
@@ -30,11 +30,11 @@ migration.
 
 ## Resolution order
 
-Unchanged from ADR-0066, with the new choices in the same place:
+The server resolves the choices alongside those from ADR-0066:
 
 ```
 newest status act by seq, then the newest position op:
-  want_to_read -> want_to_read
+  want_to_read -> derive when position > 0.05, otherwise want_to_read
   reading      -> reading
   paused       -> paused
   did_not_finish -> did_not_finish
@@ -49,10 +49,9 @@ derive(>= 0.97)             -> finished
 derive(otherwise)           -> reading
 ```
 
-An explicit choice outranks the position in both directions: `finished`
-at `0.4` is finished, and `did_not_finish` at `0.99` is not. Coverage
-caps what a *position* may claim, never an explicit `finished`, which is
-a statement about the book rather than about the recording.
+`finished` at `0.4` resolves to finished, and `did_not_finish` at `0.99`
+resolves to did not finish. An explicit `finished` also applies to a
+partial recording.
 
 ## A choice is not a move
 

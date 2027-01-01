@@ -1,13 +1,14 @@
 // Package reading resolves whether a book is finished, being read or
 // not started, from the reader's explicit choice and the newest
-// position behind it (ADR-0066). Liseur implements the same rule, so a
-// book marked read on a phone is read in the browser too.
+// position behind it (ADR-0066 and ADR-0067).
 package reading
 
 // FinishedProgression is where a position alone counts as finished. It
 // is Liseur's number: no reader lands on the last byte, and a book read
 // to 0.98 is a book that is over.
 const FinishedProgression = 0.97
+
+const wantToReadProgression = 0.05
 
 // Status is a resolved reading state, the one every surface renders.
 type Status string
@@ -52,9 +53,8 @@ const (
 	OverrideAutomatic    Override = "automatic"
 )
 
-// Resolve applies the reader's choice first: an explicit act outranks
-// the position, which cannot carry "I stopped at 0.4" or "put it back
-// on the pile". A withdrawn choice (automatic) derives again.
+// Resolve uses the latest position for automatic, no choice, and want to
+// read past 5%. Other explicit choices resolve as recorded.
 //
 // The explicit unread choice resolves to [StatusUnread], which shares a
 // shelf with the derived [StatusReadyToRead] but is not the same fact:
@@ -64,7 +64,9 @@ const (
 func Resolve(choice Override, position *float64, partialCoverage bool) Status {
 	switch choice {
 	case OverrideWantToRead:
-		return StatusWantToRead
+		if position == nil || *position <= wantToReadProgression {
+			return StatusWantToRead
+		}
 	case OverrideReading:
 		return StatusReading
 	case OverridePaused:

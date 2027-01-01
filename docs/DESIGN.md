@@ -270,11 +270,11 @@ Positions are an **append-only operation log per work per user**:
   and synced but is not a move: no position query reads it.
   The additional explicit choices `want_to_read`, `reading`, `paused`
   and `did_not_finish` persist until another status act changes them;
-  position updates do not clear them (ADR-0067). Resolution reads the
-  choice first, and only then the position: `automatic` and "no choice"
-  derive, and a partial-coverage position can never finish a book, though
-  an explicit `finished` still can. Which shelf a resolved value belongs
-  on is decided once, with the rule: a book waiting to be read is
+  position updates do not clear them (ADR-0067). The server derives status
+  from the newest position for `automatic`, no choice, and `want_to_read`
+  past 5%. Automatic completion requires full or unknown coverage. An
+  explicit `finished` also applies to a partial recording.
+  Each resolved value determines the shelf. A book waiting to be read is
   unstarted and shares the unread shelf with `unread` and
   `ready_to_read`, `reading` is the book offered next even before it has
   a position, and a `paused` or `did_not_finish` book is on its own

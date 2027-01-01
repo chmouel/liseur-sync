@@ -417,10 +417,8 @@ and a status act, which says what the reader decided about the book:
   `400`, `code: missing_field`. `finished` is "the book is read, at
   whatever position I am at"; `unread` is "back on the pile";
   `automatic` withdraws an earlier choice, so the position decides
-  again. The four additional values are explicit choices that persist
-  across position updates, including opening or reading a paused or
-  unfinished book. Send `automatic` only when the reader withdraws a
-  choice, not when the client merely has none.
+  again. Position updates preserve the stored choice. Send `automatic`
+  when the reader withdraws that choice.
 - A status act still carries your own current `progression`, and it is
   required and stored. **No position query reads it.** Furthest
   ranking, `/v1/works/{id}/positions`, the "newest position" in
@@ -446,7 +444,7 @@ Resolve a book's status in this order; the automatic threshold is `0.97`:
 choice = reading_status of the newest status act (highest seq)
 position, coverage = newest position op (highest seq)
 
-want_to_read  -> want_to_read
+want_to_read  -> derive when position > 0.05, otherwise want_to_read
 reading       -> reading
 paused        -> paused
 did_not_finish -> did_not_finish
@@ -466,11 +464,9 @@ longer finished in the browser and unfinished on the phone. The two
 unread outcomes are one shelf but two values: `unread` is what the
 reader said and `ready_to_read` what an absent or zero position says, so
 the insights snapshot and the OPDS "Unread" shelf put both there while
-reporting the one that actually applies. A position op never clears or
-overrides an act; only `automatic` does, and that is itself an act. The
-newest act wins by `seq`, so an act queued offline and sent later wins,
-and a position that arrives after a newer act changes where the reader
-is, never what they decided. `client_ts` stays a claim and is never an
+reporting the one that actually applies. The newest status act by `seq`
+supplies the stored choice, so an act queued offline and sent later takes
+precedence over earlier acts. `client_ts` stays a claim and is never an
 ordering key.
 
 #### Which shelf each value belongs to

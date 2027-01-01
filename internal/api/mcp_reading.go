@@ -21,7 +21,7 @@ func (m *mcpService) readingTools() []mcp.Tool {
 				"value": map[string]any{
 					"description": "For status use a listed choice or automatic to infer it. For rating use 2–10 half-stars (9 means 4.5 stars). For review use nonempty text. Only rating and review accept null to clear.",
 					"anyOf": []any{
-						enumProp("Reading status.", "finished", "reading", "paused", "did_not_finish", "want_to_read", "automatic"),
+						enumProp("Reading status. With want_to_read, progress past 5% determines the displayed status.", "finished", "reading", "paused", "did_not_finish", "want_to_read", "automatic"),
 						intProp("Rating in half-stars.", 2, 10),
 						strProp("Review.", 8192),
 						map[string]any{"type": "null"},
