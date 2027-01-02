@@ -259,6 +259,9 @@ of them.
 
 ## Testing expectations
 
+- Avoid narrow, niche unit tests and test-only abstractions that add
+  complexity or flakiness. Prefer behavior-focused coverage in existing
+  suites, and only add tests for meaningful behavior.
 - Property test `TestConcurrentAppendGapFreeSeq` must keep passing
   (gap-free per-user seq under concurrent pushes).
 - Named regression tests for legacy bugs: falsy-zero percentage,
