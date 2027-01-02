@@ -348,6 +348,8 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("GET /ui/setup", localOnly(s.handleSetupPage))
 	mux.Handle("POST /ui/setup", localOnly(s.rateLimited(s.handleSetup)))
 	mux.Handle("GET /ui/library", sec(s.requireAuth(s.handleLibrary)))
+	mux.Handle("GET /ui/collections", sec(s.requireAuth(s.handleCollections)))
+	mux.Handle("POST /ui/collections", sec(s.requireAuth(s.handleSaveCollections)))
 	if s.SmartShelves {
 		mux.Handle("GET /ui/smart-shelves", sec(s.requireAuth(s.handleSmartShelves)))
 		mux.Handle("GET /ui/smart-shelves/new/{$}", sec(s.requireAuth(s.handleNewSmartShelf)))

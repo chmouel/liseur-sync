@@ -2253,6 +2253,10 @@ func SplitWorkTranslationCursor(c string) (at time.Time, key string, ok bool) {
 // All methods take a userID; cross-user access is impossible by
 // construction.
 type Store interface {
+	CollectionBooks(ctx context.Context, userID string, query CollectionBookQuery) ([]CollectionBook, error)
+	Collections(ctx context.Context, userID string) (Collections, error)
+	SaveCollections(ctx context.Context, userID string, next Collections, additions []CollectionAddition) error
+
 	// Smart shelves are account-owned saved filters. Save uses optimistic
 	// revisions; a deleted ID is terminal and can never be recreated.
 	SaveSmartShelf(ctx context.Context, userID string, shelf SmartShelf, expectedRevision int64) (SmartShelf, error)

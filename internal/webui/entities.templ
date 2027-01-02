@@ -20,8 +20,9 @@ type EntitiesView struct {
 	Notice   string
 	Problem  string
 	// View and Back drive the grid/list toggle, as on the books page.
-	View string
-	Back string
+	View        string
+	Back        string
+	LibraryBack string
 }
 
 type EntityBooksView struct {
@@ -44,6 +45,9 @@ templ entitiesBody(prefix, csrf string, v EntitiesView) {
 		<span class="spacer"></span>
 		@viewToggle(prefix, csrf, v.Back, v.View)
 	</div>
+	if v.Kind=="series" {
+		@librarySections(prefix, "Series", v.LibraryBack)
+	}
 	if v.Problem != "" {
 		<p class="error" role="alert">{ v.Problem }</p>
 	}

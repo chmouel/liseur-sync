@@ -221,8 +221,9 @@ func (s *Server) bookCatalogView(ctx context.Context, u *store.User, bookID stri
 	// what the last scan observed.
 	edits := s.personalEdits(ctx, u.ID, []string{book.ID})[book.ID]
 	rel, err := s.St.CatalogBookRelationsForBooks(ctx, u.ID, []string{book.ID})
-	_, _ = store.ApplyMetadataOverrides(&book, &rel, edits)
+	values, _ := store.ApplyMetadataOverrides(&book, &rel, edits)
 	v := s.bookHeroView(u, book, rel)
+	v.Collections = store.OverrideList(values["collections"])
 	if err == nil {
 		if len(v.Series.Current) > 0 {
 			id := v.Series.Current[0].SeriesID

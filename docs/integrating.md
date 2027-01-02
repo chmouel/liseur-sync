@@ -1565,6 +1565,28 @@ Older stored maps lack these offsets. Reimport a saved transcript for
 passage following or generate a new one for word timings. The EPUB and
 audio files do not change.
 
+## Collections
+
+When the token features include `collections`, a client with `sync` can
+read the account’s private lists with `GET /v1/collections`. Both arrays
+are in display order. A work can appear in several lists.
+
+```json
+{"version":"…","collections":[{"name":"Book club","work_ids":["w1","w2"]},{"name":"Later","parent":"Book club","work_ids":[]}]}
+```
+
+An optional `parent` names another collection in the snapshot. Names are
+unique across the account. Children follow their order in the array and
+keep their own book lists. When renaming or deleting a parent, update
+its children in the same request. Cycles and missing parents are rejected.
+
+Send the full edited snapshot to `PUT /v1/collections` with the original
+version. Omitting a list removes it. An empty array clears all lists.
+On 409, fetch the latest snapshot and reapply the intended changes.
+Use the normal work resolver before adding a catalog book. Membership
+also travels in each work’s newline-separated `collections` metadata.
+Removing a membership leaves the book and its reading history intact.
+
 ## Smart Shelves
 
 Smart Shelves are account-owned saved filters. Check `features` from

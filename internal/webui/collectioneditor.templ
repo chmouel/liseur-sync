@@ -1,0 +1,128 @@
+package webui
+
+templ collectionEditor(csrf string, v collectionView) {
+	<form class="collection-editor" method="post" action="collections">
+		@collectionFields(csrf, v.Mode, v)
+		{{ label := map[string]string{"new": "Create collection", "duplicate": "Duplicate collection", "rename": "Rename collection", "parent": "Move collection", "merge": "Merge collections", "delete": "Delete collection"}[v.Mode] }}
+		<h1>{ label }</h1>
+		switch v.Mode {
+			case "delete":
+				<p>Delete your private collection “{ v.Name }” with { plural(len(v.Current.WorkIDs), "book") }? Your books and reading history will stay in the library.</p>
+				if len(v.Children) > 0 {
+					<p>{ plural(len(v.Children), "subcollection") } will move to { v.label(v.Current.Parent) }.</p>
+				}
+			case "merge", "parent":
+				if len(v.Targets) == 0 && (v.Mode == "merge" || v.Current.Parent == "") {
+					<p>No other collection is available. You can’t choose “{ v.Name }” or one of its subcollections.</p>
+					<a href={ collectionURL(v.Name) }>Back to collection</a>
+				} else {
+					<label>
+						Destination for “{ v.Name }”
+						<select name="destination" required?={ v.Mode == "merge" || v.Current.Parent == "" }>
+							if v.Mode == "parent" && v.Current.Parent != "" {
+								<option value="">Top level</option>
+							} else {
+								<option value="" disabled selected>Choose a collection</option>
+							}
+							for _, c := range v.Targets {
+								<option value={ c.Name }>{ v.label(c.Name) }</option>
+							}
+						</select>
+					</label>
+					if v.Mode == "merge" {
+						<p>New books will follow the destination’s books. Overlapping books appear once. Your files and reading history stay unchanged.</p>
+						<label class="collection-row">
+							<input type="checkbox" name="confirm" value="yes" required/>
+							<span>
+								Move { plural(len(v.Current.WorkIDs), "book") }
+								if len(v.Children) > 0 {
+									{ " and "+plural(len(v.Children), "subcollection") }
+								}
+								{ " to " } <strong data-destination>the selected collection</strong> and delete my private collection “{ v.Name }”.
+							</span>
+						</label>
+					}
+				}
+			default:
+				if v.Mode == "duplicate" {
+					<p>Copy the books in “{ v.Name }” in their current order. Subcollections stay with the original.</p>
+				}
+				<label>
+					Collection name
+					<input
+						type="text"
+						name="new"
+						required
+						maxlength="16384"
+						if v.Mode == "rename" {
+							value={ v.Name }
+						}
+						autofocus
+					/>
+				</label>
+				if v.Mode == "new" && len(v.Items) > 0 {
+					<label>
+						Parent collection
+						<select name="parent">
+							<option value="">Top level</option>
+							for _, c := range v.Items {
+								<option value={ c.Name } selected?={ v.Name == c.Name }>{ v.label(c.Name) }</option>
+							}
+						</select>
+					</label>
+				}
+		}
+		if (v.Mode != "merge" && v.Mode != "parent") || len(v.Targets) > 0 || (v.Mode == "parent" && v.Current.Parent != "") {
+			<div class="collection-actions">
+				<a class="btn" href={ collectionURL(v.Name) }>Cancel</a>
+				<button class={ templ.KV("danger", v.Mode == "delete"||v.Mode == "merge"), templ.KV("primary", v.Mode != "delete"&&v.Mode != "merge") }>{ label }</button>
+			</div>
+		}
+	</form>
+}
+
+templ collectionBulk(csrf string, v collectionView) {
+	<form method="post" action="collections" data-bulk>
+		@collectionFields(csrf, "bulk", v)
+		<div class="collection-actions"><h1>Select books in { v.Name }</h1><a href={ collectionURL(v.Name) }>Cancel</a></div>
+		<div class="collection-actions">
+			<button type="button" class="collection-reorder" data-all>Select all</button>
+			<button type="button" class="collection-reorder" data-clear>Clear</button>
+		</div>
+		for _, b := range v.Books {
+			<label class="collection-row"><input type="checkbox" name="work" value={ b.WorkID }/>@collectionBook(b)</label>
+		}
+		<div class="collection-editor">
+			<label>
+				Action
+				<select id="bulk-action" name="change" required>
+					<option value="">Choose an action</option>
+					<option value="copy">Copy to</option>
+					<option value="move">Move to</option>
+					<option value="remove">Remove from this collection</option>
+				</select>
+			</label>
+			<fieldset data-target>
+				<legend>Destination</legend>
+				<select aria-label="Destination" name="destination">
+					<option value="" selected>Choose a collection</option>
+					for _, c := range v.Items {
+						if c.Name != v.Name {
+							<option value={ c.Name }>{ v.label(c.Name) }</option>
+						}
+					}
+				</select>
+				<label>Or create a collection<input type="text" name="new" placeholder="Collection name" maxlength="160"/></label>
+			</fieldset>
+			<label class="collection-row" data-confirm>
+				<input type="checkbox" name="confirm" value="yes"/>
+				<span>Remove <strong data-number>selected books</strong> from my private collection “{ v.Name }”. Keep them in the library.</span>
+			</label>
+		</div>
+		<div class="collection-actions collection-dock">
+			<span role="status" data-count></span>
+			<a class="btn collection-reorder" href="#bulk-action" data-choose>Choose action</a>
+			<button class="primary">Apply</button>
+		</div>
+	</form>
+}

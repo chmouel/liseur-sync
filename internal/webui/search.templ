@@ -60,7 +60,9 @@ templ searchBody(prefix, csrf string, v SearchView) {
 			} else if v.View == viewGrid {
 				<div class="grid">
 					for _, b := range v.Books {
-						@bookCard(prefix, b)
+						@bookCard(prefix, b) {
+							<a class="collection-membership" href={ prefix + collectionPickerURL(b.ID, v.searchURL(v.Filters)) }>Collections</a>
+						}
 					}
 				</div>
 				if v.Truncated {
@@ -76,7 +78,7 @@ templ searchBody(prefix, csrf string, v SearchView) {
 					</thead>
 					for _, b := range v.Books {
 						<tr>
-							<td><a href={ prefix + "books/" + b.ID }>{ orPlaceholder(b.Title) }</a></td>
+							<td><a href={ prefix + "books/" + b.ID }>{ orPlaceholder(b.Title) }</a> <a class="collection-membership" href={ prefix + collectionPickerURL(b.ID, v.searchURL(v.Filters)) }>Collections</a></td>
 							<td>{ b.Added }</td>
 						</tr>
 					}

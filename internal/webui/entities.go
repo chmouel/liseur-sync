@@ -75,6 +75,7 @@ func (s *Server) handleEntities(
 	// this is the path relative to /ui/ — the whole route, not the kind
 	// segment the browser happens to be standing on.
 	v.Back = uiEntityList(v.Kind)
+	v.LibraryBack = collectionBack(r.URL.Query().Get("back"))
 	for _, row := range rows {
 		// A series nothing claims any more is a name and not a shelf.
 		// This became reachable rather than theoretical with ADR-0018:

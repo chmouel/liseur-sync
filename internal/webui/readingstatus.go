@@ -159,6 +159,13 @@ func (s *Server) markWorkForBook(
 
 func (s *Server) readingStatusReturn(r *http.Request, userID, bookID string) string {
 	prefix := relPrefix(r.URL.Path)
+	if name := r.PostFormValue("collection"); name != "" {
+		back := prefix + collectionURL(name)
+		if sort := collectionSort(r.PostFormValue("sort")); sort != "" {
+			back += "&sort=" + sort
+		}
+		return back
+	}
 	if id := r.PostFormValue("series"); id != "" {
 		if series, err := s.St.CatalogEntityByID(r.Context(), userID, id, store.EntitySeries); err == nil {
 			back := prefix + uiEntity("series", series.ID)

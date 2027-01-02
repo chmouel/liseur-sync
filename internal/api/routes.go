@@ -228,7 +228,7 @@ func (s *Server) HandleToken(w http.ResponseWriter, r *http.Request) {
 		ID: tok.ID, AccountID: tok.UserID, DeviceID: tok.DeviceID, Name: tok.Name,
 		SessionActiveMs: true,
 		Scope:           legacyScope(tok.Scopes), Scopes: tok.Scopes,
-		Features: []string{"smart_shelves"},
+		Features: []string{"smart_shelves", "collections"},
 	})
 }
 
@@ -405,6 +405,8 @@ func (s *Server) Routes() *http.ServeMux {
 	mux.Handle("POST /v1/narrate/jobs/{id}/lease", s.workerHandler("lease"))
 
 	// sync scope.
+	mux.Handle("GET /v1/collections", syncH(s.handleCollections))
+	mux.Handle("PUT /v1/collections", syncH(s.handleCollections))
 	mux.Handle("GET /v1/smart-shelves", syncH(s.HandleSmartShelves))
 	mux.Handle("POST /v1/smart-shelves", syncH(s.HandleCreateSmartShelf))
 	// Result rows contain catalog metadata as well as reader state.

@@ -486,13 +486,95 @@ func testCatalogMetadataBatch(t *testing.T, open OpenFunc) {
 	if _, err := s.WorkCover(ctx, u.ID, a.WorkID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
 	}
+	collections, err := s.Collections(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	collections.Items = []store.Collection{{Name: "Club", WorkIDs: []string{}}}
+	additions := []store.CollectionAddition{{Book: b, Names: []string{"Club"}}}
+	if err := s.SaveCollections(ctx, u.ID, collections, additions); err != nil {
+		t.Fatal(err)
+	}
+	members := store.CollectionBookQuery{MembersOnly: true}
+	if got, err := s.CollectionBooks(ctx, u.ID, members); err != nil || len(got) != 1 || got[0].ID != b.BookID || got[0].Title != "Bravo" {
+		t.Fatal(got, err)
+	}
+	if got, err := s.CollectionBooks(ctx, other.ID, members); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	if got, err := s.CollectionBooks(ctx, u.ID, store.CollectionBookQuery{BookID: b.BookID}); err != nil || len(got) != 1 || got[0].WorkID != "b" {
+		t.Fatal(got, err)
+	}
 	if err := s.UnassignUserFolder(ctx, u.ID, folder.ID); err != nil {
 		t.Fatal(err)
+	}
+	if got, err := s.CollectionBooks(ctx, u.ID, store.CollectionBookQuery{IDsOnly: true}); err != nil || len(got) != 0 {
+		t.Fatal(got, err)
 	}
 	if got, err := s.CatalogMetadataForBooks(ctx, u.ID, ids); err != nil || len(got) != 0 {
 		t.Fatal(got, err)
 	}
 	if err := s.EditCatalogMetadata(ctx, u.ID, []store.CatalogMetadataEdit{b}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatal(err)
+	}
+}
+
+func testCollections(t *testing.T, open OpenFunc) {
+	s := open(t)
+	ctx := t.Context()
+	u := MkUser(t, s, "collector")
+	other := MkUser(t, s, "other-reader")
+	a := MkWork(t, s, u, "first", "one")
+	b := MkWork(t, s, u, "second", "two")
+	foreign := MkWork(t, s, other, "third", "three")
+	load := func() store.Collections {
+		t.Helper()
+		got, err := s.Collections(ctx, u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	initial := load()
+	next := initial
+	next.Items = []store.Collection{{Name: "Sea", WorkIDs: []string{b.ID, a.ID}}, {Name: "Later", Parent: "Sea", WorkIDs: []string{}}, {Name: "Club", WorkIDs: []string{a.ID}}}
+	if err := s.SaveCollections(ctx, u.ID, next, nil); err != nil {
+		t.Fatal(err)
+	}
+	stale := load()
+	if len(stale.Items) != 3 || stale.Items[0].WorkIDs[0] != b.ID || len(stale.Items[1].WorkIDs) != 0 || stale.Items[1].Parent != "Sea" {
+		t.Fatal(stale)
+	}
+	for _, parent := range []string{"Sea", "Later", "Unknown"} {
+		invalid := load()
+		invalid.Items[0].Parent = parent
+		if err := s.SaveCollections(ctx, u.ID, invalid, nil); !errors.Is(err, store.ErrInvalidCollection) {
+			t.Fatalf("parent %q: %v", parent, err)
+		}
+	}
+	meta, err := s.ReadWorkMetadata(ctx, u.ID, a.ID)
+	if err != nil || len(meta.Fields) != 1 || meta.Fields[0].Value != `"Club\nSea"` {
+		t.Fatal(meta, err)
+	}
+	if err := s.WriteWorkMetadata(ctx, u.ID, b.ID, store.WorkMetadataWrite{ID: "external", WriterID: "reader", Revision: 1, Field: "collections", Value: `"club\nMystery"`}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveCollections(ctx, u.ID, stale, nil); !errors.Is(err, store.ErrConflict) {
+		t.Fatal(err)
+	}
+	got := load()
+	if len(got.Items) != 4 || len(got.Items[0].WorkIDs) != 1 || len(got.Items[2].WorkIDs) != 2 {
+		t.Fatal(got)
+	}
+	got.Items[0].WorkIDs = []string{foreign.ID}
+	if err := s.SaveCollections(ctx, u.ID, got, nil); !errors.Is(err, store.ErrNotFound) {
+		t.Fatal(err)
+	}
+	if load().Version != got.Version {
+		t.Fatal("failed save changed collections")
+	}
+	isolated, err := s.Collections(ctx, other.ID)
+	if err != nil || len(isolated.Items) != 0 {
+		t.Fatal(isolated, err)
 	}
 }

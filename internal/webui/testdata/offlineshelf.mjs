@@ -79,11 +79,12 @@ try {
   const rail = await wait(online, `(() => {
     const link = document.querySelector('[data-rail-offline]');
     if (!link || link.hidden) return null;
-    return { href: link.getAttribute('href'), text: link.textContent.trim(), before: link.previousElementSibling?.textContent.trim() };
+    const sections = [...link.parentElement.children].slice(0, 3).map(item => item.getAttribute('href'));
+    return { href: link.getAttribute('href'), text: link.textContent.trim(), sections };
   })()`, 'rail entry for the offline shelf');
   assert.equal(rail.href, 'offline/');
   assert.match(rail.text, /^Offline/);
-  assert.equal(rail.before, 'Library', 'the shelf sits after Library, before the account pages');
+  assert.deepEqual(rail.sections, ['library', 'collections', 'offline/'], 'the reading sections precede the account pages');
   console.log('PASS the rail reveals the offline shelf where a service worker exists');
 
   await online.call('Page.navigate', { url: `${base}ui/books/${book}` });

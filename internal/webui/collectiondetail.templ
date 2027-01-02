@@ -1,0 +1,156 @@
+package webui
+
+import "net/url"
+
+templ librarySections(prefix, active, back string) {
+	{{
+		if back == "" {
+			back = "library"
+		}
+	}}
+	<nav class="library-sections" aria-label="Browse library">
+		for _, section := range []struct{title, path string}{{"Books", back}, {"Series", "entities/series?back="+url.QueryEscape(back)}, {"Collections", "collections?back="+url.QueryEscape(back)}} {
+			<a
+				href={ prefix + section.path }
+				if active == section.title {
+					aria-current="page"
+				}
+			>{ section.title }</a>
+		}
+	</nav>
+}
+
+templ collectionGrid(v collectionView) {
+	<div class="collection-grid">
+		for _, c := range v.Children {
+			<a class="collection-tile" href={ collectionURL(c.Name) }>
+				@collectionArt(v.Covers[c.Name])
+				<strong>{ c.Name }</strong>
+				<span class="muted">
+					{ plural(len(c.WorkIDs), "book") }
+					if v.Counts[c.Name]>0 {
+						{ " · "+plural(v.Counts[c.Name], "subcollection") }
+					}
+				</span>
+			</a>
+		}
+	</div>
+}
+
+templ collectionDetail(csrf string, v collectionView) {
+	<header class="collection-actions">
+		<h1>{ v.Name }</h1>
+		<a class="btn primary" href={ collectionURL(v.Name) + "&mode=add" }>+ Add books</a>
+		<a class="btn" href={ collectionURL(v.Name) + "&mode=new" }>New subcollection</a>
+		<details class="bookmenu">
+			<summary aria-label="Manage collection" title="Manage collection"><span class="book-action-dots">⋯</span></summary>
+			<div class="menu">
+				for _, op := range []struct{key, label string}{{"rename", "Rename"}, {"duplicate", "Duplicate"}, {"parent", "Move collection"}, {"merge", "Merge into…"}, {"delete", "Delete collection…"}} {
+					<a href={ collectionURL(v.Name) + "&mode=" + op.key }>{ op.label }</a>
+				}
+			</div>
+		</details>
+	</header>
+	if v.Next != nil {
+		{{ b := v.Next }}
+		<section class="resume">
+			<a class="art" href={ "books/" + b.BookID }><img alt={ orPlaceholder(b.Title) } src={ "books/" + b.BookID + "/cover?size=thumbnail" }/></a>
+			<div class="herotext">
+				<p class="herolabel">
+					if b.Started() {
+						Continue reading
+					} else {
+						Next up
+					}
+				</p>
+				<h2><a class="title" href={ "books/" + b.BookID }>{ orPlaceholder(b.Title) }</a></h2>
+				<p class="by">{ b.Author }</p>
+				if b.Progression != nil {
+					<div class="herotrack">@progressBar("bar", *b.Progression)<span class="pct">{ pct(*b.Progression) }</span></div>
+				}
+				<div class="heroactions">
+					<a class="btn primary" href={ "books/" + b.BookID + "/read" }>
+						if b.Started() {
+							Continue
+						} else {
+							Read
+						}
+					</a>
+				</div>
+			</div>
+		</section>
+	}
+	if len(v.Children) > 0 {
+		<div class="collection-actions">
+			<h2>Subcollections</h2>
+			if len(v.Children) > 1 {
+				<a class="collection-reorder" href={ collectionURL(v.Name) + "&mode=children" }>Reorder subcollections</a>
+			}
+		</div>
+		@collectionGrid(v)
+	}
+	<div class="collection-actions">
+		<h2 id="books" tabindex="-1">{ plural(len(v.Books), "book") }</h2>
+		if len(v.Books) > 0 {
+			<span class="muted">{ i2s(v.Finished) } finished</span>
+			<a href={ collectionURL(v.Name) + "&mode=bulk" }>Select books</a>
+		}
+		if len(v.Books) > 1 {
+			<a class="collection-reorder" href={ collectionURL(v.Name) + "&mode=order" }>Reorder books</a>
+			<form method="get" action="collections" class="collection-sort">
+				<input type="hidden" name="name" value={ v.Name }/>
+				<select aria-label="Sort books" name="sort">
+					for _, opt := range []struct{key, label string}{{"", "Manual order"}, {"title", "Title"}, {"author", "Author"}, {"added", "Newest in library"}, {"progress", "Reading progress"}} {
+						<option value={ opt.key } selected?={ v.Sort == opt.key }>{ opt.label }</option>
+					}
+				</select>
+				<button>Sort</button>
+			</form>
+		}
+	</div>
+	if len(v.Books) == 0 {
+		<p>Add books from your library to start this collection.</p>
+	}
+	for _, b := range v.Volumes {
+		<div class="collection-row">
+			if b.BookID != "" {
+				<a class="collection-book" href={ "books/" + b.BookID }>
+					<img class="collection-cover" alt="" loading="lazy" src={ "books/" + b.BookID + "/cover?size=thumbnail" }/>
+					<span class="collection-copy">
+						<strong>{ orPlaceholder(b.Title) }</strong>
+						<span class="muted">{ b.Author }</span>
+						<span class="muted">
+							{ csvStatusLabel(b.Status) }
+							if b.Progression != nil && !b.Finished() {
+								{ " · "+pct(*b.Progression) }
+							}
+						</span>
+					</span>
+				</a>
+				if b.CanRead {
+					<a class="btn" href={ "books/" + b.BookID + "/read" }>Read</a>
+				}
+				<details class="bookmenu">
+					<summary aria-label={ "More actions for " + orPlaceholder(b.Title) }><span class="book-action-dots">⋯</span></summary>
+					<div class="menu">
+						@markBookForm("", csrf, b.BookID, b.Finished()) {
+							<input type="hidden" name="collection" value={ v.Name }/>
+							<input type="hidden" name="sort" value={ v.Sort }/>
+						}
+						@collectionRemove(csrf, v, b)
+					</div>
+				</details>
+			} else {
+				<span class="collection-copy muted">Unavailable book</span>
+				@collectionRemove(csrf, v, b)
+			}
+		</div>
+	}
+}
+
+templ collectionRemove(csrf string, v collectionView, b SeriesVolume) {
+	<form method="post" action="collections">
+		@collectionFields(csrf, "remove", v)
+		<button class="linkish danger" name="work" value={ b.WorkID } aria-label={ "Remove " + orPlaceholder(b.Title) + " from " + v.Name }>Remove</button>
+	</form>
+}

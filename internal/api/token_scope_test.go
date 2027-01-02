@@ -178,6 +178,8 @@ var registeredRouteGates = map[string]routeGate{
 	"GET /v1/works/{id}/positions":        gateSync,
 	"POST /v1/works/{id}/furthest/forget": gateSync,
 	"POST /v1/sessions":                   gateSync,
+	"GET /v1/collections":                 gateSync,
+	"PUT /v1/collections":                 gateSync,
 	"GET /v1/smart-shelves":               gateSync,
 	"POST /v1/smart-shelves":              gateSync,
 	"POST /v1/smart-shelves/preview":      gateResolveBoth,

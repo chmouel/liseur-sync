@@ -41,6 +41,7 @@ type bookShelf struct {
 }
 
 type BookView struct {
+	Collections []string
 	Speech, Translate, Align, ProductionOpen, RemoteSpeech bool
 	Productions []production
 
@@ -279,6 +280,10 @@ templ bookActions(prefix, csrf string, b BookView) {
 			</a>
 		}
 		if b.Present {
+			<a class="btn" href={ prefix+"collections?mode=book&book="+b.ID }>@uiIcon("Collections") Collections</a>
+			for _, name := range b.Collections {
+				<a class="collection-membership" href={ prefix+collectionURL(name) }>{ name }</a>
+			}
 			<details class="bookmenu">
 				<summary>@uiIcon("Offline") Download @uiIcon("ChevronDown")</summary>
 				<div class="menu">

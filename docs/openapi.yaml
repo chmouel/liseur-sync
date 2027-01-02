@@ -4724,6 +4724,44 @@ paths:
         "416": { $ref: "#/components/responses/Error", description: "The requested byte range is not satisfiable" }
         "503": { $ref: "#/components/responses/Error", description: "Content storage is not configured on this instance" }
 
+  /v1/collections:
+    get:
+      operationId: getCollections
+      tags: [sync]
+      summary: Read the account's ordered collections
+      security: [{ deviceToken: [] }]
+      description: Requires sync. Includes empty collections and private work IDs only.
+      responses:
+        "200":
+          description: Current account snapshot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Collections" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      tags: [sync]
+      operationId: putCollections
+      summary: Replace the account's ordered collections at a known version
+      security: [{ deviceToken: [] }]
+      description: |
+        Requires sync. Send the entire snapshot including the version returned
+        by GET. Omitted memberships and collections are removed. A stale
+        version returns 409. Changes also update the collections metadata
+        field on affected works. Maximum body size is 8 MiB.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Collections" }
+      responses:
+        "200": { $ref: "#/components/responses/StatusOK" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
   /v1/smart-shelves:
     get:
       tags: [sync]
@@ -5027,6 +5065,28 @@ components:
             properties: { status: { type: string } }
 
   schemas:
+    Collections:
+      type: object
+      required: [version, collections]
+      properties:
+        version: { type: string, description: Opaque snapshot version }
+        collections:
+          type: array
+          items:
+            type: object
+            required: [name, work_ids]
+            properties:
+              name:
+                type: string
+                minLength: 1
+                description: A trimmed single line unique ignoring case and whitespace differences. Names on one work together must fit the 16384-byte metadata field.
+              parent:
+                type: string
+                description: Exact name of another collection in this snapshot. Omit for a top-level collection. Cycles are invalid.
+              work_ids:
+                type: array
+                uniqueItems: true
+                items: { type: string, minLength: 1 }
     SmartShelf:
       type: object
       required: [id, name, icon, definition, display_order, revision, created_at, updated_at]
@@ -5933,7 +5993,7 @@ components:
         scopes: { $ref: "#/components/schemas/ScopeSet" }
         features:
           type: array
-          items: { type: string, enum: [smart_shelves] }
+          items: { type: string, enum: [smart_shelves, collections] }
           description: Additive server capabilities. Older servers omit this field.
     OpInput:
       type: object

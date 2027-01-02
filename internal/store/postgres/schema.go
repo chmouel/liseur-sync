@@ -1309,6 +1309,7 @@ var migrations = []string{
 	store.ReadingLanguageSchema,
 	embeddedSeriesOnly,
 	smartShelves,
+	store.CollectionLayoutSchema,
 }
 
 // migrationsThrough returns the migrations up to but not including the

@@ -1,0 +1,212 @@
+package webui
+
+import (
+	"slices"
+
+	"github.com/chmouel/liseur-sync/internal/store"
+)
+
+templ collectionsPage(u userCtx, csrf string, v collectionView) {
+	@layout("Collections", "", u, csrf, collectionsBody(csrf, v))
+}
+
+templ collectionFields(csrf, action string, v collectionView) {
+	<input type="hidden" name="csrf" value={ csrf }/>
+	<input type="hidden" name="version" value={ v.Version }/>
+	<input type="hidden" name="operation" value={ action }/>
+	<input type="hidden" name="name" value={ v.Name }/>
+}
+
+templ collectionArt(ids []string) {
+	<span class="collection-art">
+		if len(ids) == 0 {
+			@uiIcon("Collections")
+		}
+		for _, id := range ids {
+			<img alt="" loading="lazy" src={ "books/" + id + "/cover?size=thumbnail" }/>
+		}
+	</span>
+}
+
+templ collectionBook(b store.CollectionBook) {
+	if b.ID != "" {
+		<img class="collection-cover" alt="" loading="lazy" src={ "books/" + b.ID + "/cover?size=thumbnail" }/>
+		<span class="collection-copy"><strong>{ orPlaceholder(b.Title) }</strong><span class="muted">{ b.Author }</span></span>
+	} else {
+		<span class="collection-copy muted">Unavailable book</span>
+	}
+}
+
+templ collectionsBody(csrf string, v collectionView) {
+	<div class="collections">
+		if v.Name != "" || v.Mode != "" {
+			<nav class="collection-back" aria-label="Breadcrumb">
+				<a href="collections">← Collections</a>
+				for _, parent := range v.Ancestors {
+					{ " / " }<a href={ collectionURL(parent) }>{ parent }</a>
+				}
+				if v.Name != "" && v.Mode != "" {
+					{ " / " }<a href={ collectionURL(v.Name) }>{ v.Name }</a>
+				}
+			</nav>
+		}
+		if v.Problem != "" {
+			<p role="alert" class="error">{ v.Problem }</p>
+		}
+		if v.Notice != "" {
+			<p class="notice" role="status">{ v.Notice }</p>
+		}
+		switch v.Mode {
+			case "new", "rename", "delete", "merge", "duplicate", "parent":
+				@collectionEditor(csrf, v)
+			case "bulk":
+				@collectionBulk(csrf, v)
+			case "order", "children":
+				@collectionOrder(csrf, v)
+			case "book":
+				<form class="collection-editor" method="post" action="collections">
+					@collectionFields(csrf, "book", v)
+					<input type="hidden" name="back" value={ v.Back }/>
+					<input type="hidden" name="book" value={ v.Book.ID }/>
+					<h1>Manage collections</h1>
+					<div class="collection-row">@collectionBook(v.Book)</div>
+					@collectionTargets(v)
+					<div class="collection-actions collection-dock">
+						<a class="btn" href={ v.Back }>Cancel</a>
+						<button class="primary">Save changes</button>
+					</div>
+				</form>
+			case "add", "uncollected":
+				@collectionPicker(csrf, v)
+			default:
+				if v.Name == "" {
+					<header class="collection-actions">
+						<h1>Collections</h1>
+						<a href="collections?mode=uncollected">Uncollected ({ i2s(v.Uncollected) })</a>
+						if len(v.Children) > 1 {
+							<a class="btn collection-reorder" href="collections?mode=order">Reorder</a>
+						}
+						<a class="btn primary" href="collections?mode=new">+ New collection</a>
+					</header>
+					@librarySections("", "Collections", v.Back)
+					if len(v.Items) == 0 {
+						<p>Group books from any folder into private reading lists. A book can belong to more than one collection.</p>
+					}
+					@collectionGrid(v)
+				} else {
+					@collectionDetail(csrf, v)
+				}
+		}
+	</div>
+}
+
+templ collectionTargets(v collectionView) {
+	for _, c := range v.Items {
+		<label class="collection-row">
+			<input type="checkbox" name="target" value={ c.Name } checked?={ v.Book.WorkID != "" && slices.Contains(c.WorkIDs, v.Book.WorkID) }/>
+			<strong>{ v.label(c.Name) }</strong><span class="muted">{ plural(len(c.WorkIDs), "book") }</span>
+		</label>
+	}
+	<label class="collection-new">New collection<input type="text" name="new" maxlength="160" placeholder="Collection name"/></label>
+}
+
+templ collectionPicker(csrf string, v collectionView) {
+	if v.Mode == "add" {
+		<h1>Add books to { v.Name }</h1>
+	} else {
+		<h1>Uncollected</h1>
+	}
+	if v.Total == 0 && v.Query == "" {
+		if !v.HasGrants {
+			<p>You need access to a folder before you can add books.</p>
+		} else if !v.HasBooks {
+			<p>There are no books in your library yet.</p>
+		} else if v.Mode == "uncollected" {
+			<p>All available books are in collections.</p>
+		} else {
+			<p>All available books are already in this collection.</p>
+		}
+		<a class="btn" href={ collectionURL(v.Name) }>Done</a>
+	} else {
+		<form class="collection-search" action="collections" method="get">
+			<input type="hidden" name="name" value={ v.Name }/>
+			<input type="hidden" name="mode" value={ v.Mode }/>
+			<input type="search" aria-label="Search by title or author" placeholder="Title or author" name="q" value={ v.Query }/>
+			<button>Search</button>
+		</form>
+		<form method="post" action="collections" data-collection-picker>
+			if v.Mode == "add" {
+				@collectionFields(csrf, "add", v)
+			} else {
+				@collectionFields(csrf, "file", v)
+			}
+			<div data-results>
+				if len(v.Books) == 0 {
+					<p>No books match “{ v.Query }”.</p>
+				}
+				for _, b := range v.Books {
+					<label class="collection-row">
+						<input type="checkbox" name="book" value={ b.ID }/>
+						@collectionBook(b)
+					</label>
+				}
+				<div class="collection-actions collection-pages">
+					if v.Offset > 0 {
+						<a href={ v.pageURL(max(0, v.Offset-collectionPageSize)) }>Previous</a>
+					}
+					if v.Total > collectionPageSize {
+						<span class="muted">{ i2s(v.Offset+1) }–{ i2s(v.Offset + len(v.Books)) } of { i2s(v.Total) }</span>
+					}
+					if v.Offset + len(v.Books) < v.Total {
+						<a href={ v.pageURL(v.Offset + collectionPageSize) }>Next</a>
+					}
+				</div>
+			</div>
+			if v.Mode == "uncollected" {
+				<fieldset class="collection-editor"><legend>Add to collections</legend>@collectionTargets(v)</fieldset>
+			}
+			<div class="collection-actions collection-dock">
+				<span role="status" data-count></span>
+				<button type="button" class="link" data-clear hidden>Clear</button>
+				<a class="btn" href={ collectionURL(v.Name) }>Cancel</a>
+				<button class="primary">Add books</button>
+			</div>
+		</form>
+	}
+}
+
+templ collectionOrder(csrf string, v collectionView) {
+	<form method="post" action="collections" data-order>
+		@collectionFields(csrf, v.Mode, v)
+		if v.Name == "" || v.Mode == "children" {
+			<h1>Reorder collections</h1>
+			for _, c := range v.Children {
+				<div class="collection-row">
+					<strong>{ c.Name }</strong>
+					@collectionMove(c.Name, c.Name)
+				</div>
+			}
+		} else {
+			<h1>Reorder { v.Name }</h1>
+			<p>This changes the manual order and what comes next.</p>
+			for _, b := range v.Books {
+				<div class="collection-row">
+					@collectionBook(b)
+					@collectionMove(b.WorkID, orPlaceholder(b.Title))
+				</div>
+			}
+		}
+		<div class="collection-actions collection-dock">
+			<span role="status"></span>
+			<a class="btn" href={ collectionURL(v.Name) }>Cancel</a>
+			<button class="primary">Save order</button>
+		</div>
+	</form>
+}
+
+templ collectionMove(value, label string) {
+	<span class="drag-handle" aria-hidden="true">⠿</span>
+	<input type="hidden" name="order" value={ value }/>
+	<button type="button" data-move="up" aria-label={ "Move " + label + " up" }>↑</button>
+	<button type="button" data-move="down" aria-label={ "Move " + label + " down" }>↓</button>
+}

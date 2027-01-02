@@ -37,6 +37,7 @@ func TestStore(t *testing.T) {
 func reset(t *testing.T, s *Store) {
 	t.Helper()
 	tables := []string{
+		"collection_layouts",
 		"smart_shelves",
 		"catalog_clock", "catalog_changed_books", "catalog_reset",
 		"evaluation_receipts", "work_evaluations",
