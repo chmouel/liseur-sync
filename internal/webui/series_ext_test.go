@@ -91,6 +91,19 @@ func seriesIDFor(t *testing.T, f *booksFixture, name string) string {
 	return ""
 }
 
+func TestSeriesGridShowsFirstThreeCovers(t *testing.T) {
+	f := newBooksFixture(t)
+	fourth := seriesBook(t, f, "fourth", "Foundation", 4)
+	second := seriesBook(t, f, "second", "Foundation", 2)
+	first := seriesBook(t, f, "alpha", "Foundation", 1)
+	third := seriesBook(t, f, "third", "Foundation", 3)
+	_, html := f.get(t, "/ui/entities/series", f.cookie)
+	covers := regexp.MustCompile(`src="\.\./books/([^/]+)/cover\?size=thumbnail"`).FindAllStringSubmatch(html, -1)
+	if len(covers) != 3 || covers[0][1] != first || covers[1][1] != second || covers[2][1] != third || strings.Contains(html, fourth) || !strings.Contains(html, "4 books") {
+		t.Fatalf("unexpected series preview: %v", covers)
+	}
+}
+
 // TestSeriesShelfReadsInOrder is the page's reason to exist: the run in
 // reading order, with the gap that says a volume is missing.
 func TestSeriesShelfReadsInOrder(t *testing.T) {

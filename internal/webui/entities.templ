@@ -10,6 +10,7 @@ type EntityRow struct {
 }
 
 type EntitiesView struct {
+ Covers map[string][]string
 	// Kind is the URL segment (`tags`, `series`, …), kept so the page can
 	// link back to itself without re-deriving it.
 	Kind     string
@@ -54,9 +55,19 @@ templ entitiesBody(prefix, csrf string, v EntitiesView) {
 	if v.Notice != "" {
 		<p class="notice" role="status">{ v.Notice }</p>
 	}
-	<section class="card">
+	<section class={ templ.KV("card", v.Covers == nil) }>
 		if len(v.Entities) == 0 {
 			@emptyState("Nothing here yet", "These appear as the folder is read.", "", "")
+		} else if v.Covers != nil {
+			<div class="collection-grid">
+				for _, e := range v.Entities {
+					<a class="collection-tile" href={ prefix + uiEntity(v.Kind, e.ID) }>
+						@coverStack(prefix, v.Covers[e.ID])
+						<strong>{ e.Name }</strong>
+						<span class="muted">{ plural(e.BookCount, "book") }</span>
+					</a>
+				}
+			</div>
 		} else if v.View == viewGrid {
 			<div class="grid">
 				for _, e := range v.Entities {

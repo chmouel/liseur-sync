@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -539,6 +540,11 @@ func testCatalogSeriesVolumesForBooks(t *testing.T, open OpenFunc) {
 	if err != nil || len(volumes) != 2 {
 		t.Fatalf("ungranted folder leaked into pile: %+v %v", volumes, err)
 	}
+	alpha := volumes[0].SeriesID
+	covers, err := s.SeriesCoverBooks(ctx, reader.ID, []string{alpha})
+	if err != nil || !slices.Equal(covers[alpha], []string{two, one}) {
+		t.Fatalf("granted covers: %v %v", covers, err)
+	}
 	if err := s.AssignUserFolder(ctx, reader.ID, second.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -564,6 +570,11 @@ func testCatalogSeriesVolumesForBooks(t *testing.T, open OpenFunc) {
 		ctx, reader.ID, first.ID, []string{one})
 	if err != nil || len(volumes) != 1 || volumes[0].SeriesName != "Mine" {
 		t.Fatalf("personal primary series: %+v %v", volumes, err)
+	}
+	mine := volumes[0].SeriesID
+	covers, err = s.SeriesCoverBooks(ctx, reader.ID, []string{alpha, mine})
+	if err != nil || !slices.Equal(covers[mine], []string{one}) || !slices.Equal(covers[alpha], []string{two, knownByPath(t, s, second.ID)["elsewhere.epub"].ID}) {
+		t.Fatalf("personal covers: %v %v", covers, err)
 	}
 	volumes, err = s.CatalogSeriesVolumesForBooks(
 		ctx, anyReader, first.ID, []string{one})

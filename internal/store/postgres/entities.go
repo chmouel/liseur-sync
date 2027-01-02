@@ -96,6 +96,38 @@ func scopedEntityBacking(tables entityTables, membership, userID string) (string
 		WHERE backing.` + tables.column + ` = e.id AND uf.user_id = ?)`, []any{userID}
 }
 
+func (s *Store) SeriesCoverBooks(ctx context.Context, userID string, seriesIDs []string) (map[string][]string, error) {
+	out := make(map[string][]string, len(seriesIDs))
+	if len(seriesIDs) == 0 {
+		return out, nil
+	}
+	marks, ids := inArgs(seriesIDs)
+	args := append(seriesReadArgs(userID, userID), ids...)
+	query := effectiveSeriesCTE + `
+		SELECT series_id, book_id FROM (
+			SELECT m.series_id, b.id AS book_id,
+			       ROW_NUMBER() OVER (PARTITION BY m.series_id
+			           ORDER BY COALESCE(m.position, ` + unplacedSeriesPosition + `), b.created_at, b.id) AS ordinal
+			FROM eff_series m
+			JOIN books b ON b.id = m.book_id
+			JOIN user_folders uf ON uf.folder_id = b.folder_id AND uf.user_id = ?
+			WHERE b.status = 'active' AND m.series_id IN (` + marks + `)
+		) ranked WHERE ordinal <= 3 ORDER BY series_id, ordinal`
+	rows, err := s.db.QueryContext(ctx, q(query), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var series, book string
+		if err := rows.Scan(&series, &book); err != nil {
+			return nil, err
+		}
+		out[series] = append(out[series], book)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListCatalogEntities(
 	ctx context.Context, userID string, kind store.EntityKind,
 	after string, limit int,

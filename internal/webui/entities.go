@@ -91,6 +91,17 @@ func (s *Server) handleEntities(
 			ID: row.ID, Name: row.Name, BookCount: row.BookCount,
 		})
 	}
+	if kind == store.EntitySeries && v.View == viewGrid {
+		ids := make([]string, len(v.Entities))
+		for i, e := range v.Entities {
+			ids[i] = e.ID
+		}
+		v.Covers, err = s.St.SeriesCoverBooks(r.Context(), u.ID, ids)
+		if err != nil {
+			http.Error(w, "Could not load series covers", http.StatusInternalServerError)
+			return
+		}
+	}
 	if len(rows) == entityPageSize {
 		v.NextURL = uiEntityList(v.Kind) + "?after=" +
 			url.QueryEscape(rows[len(rows)-1].NormalizedName)

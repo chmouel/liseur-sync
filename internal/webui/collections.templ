@@ -17,13 +17,13 @@ templ collectionFields(csrf, action string, v collectionView) {
 	<input type="hidden" name="name" value={ v.Name }/>
 }
 
-templ collectionArt(ids []string) {
+templ coverStack(prefix string, ids []string) {
 	<span class="collection-art">
 		if len(ids) == 0 {
 			@uiIcon("Collections")
 		}
 		for _, id := range ids {
-			<img alt="" loading="lazy" src={ "books/" + id + "/cover?size=thumbnail" }/>
+			<img alt="" loading="lazy" src={ prefix + "books/" + id + "/cover?size=thumbnail" }/>
 		}
 	</span>
 }

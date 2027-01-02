@@ -122,7 +122,7 @@ templ viewToggle(prefix string, csrf string, back string, current string) {
 	</form>
 }
 
-// entityCard is an author, a series or a tag: no cover of its own, so
+// entityCard is an author or a tag: no cover of its own, so
 // the tile says the name and how much of it there is.
 templ entityCard(prefix string, v EntitiesView, e EntityRow) {
 	<article class="bookcard entitycard">

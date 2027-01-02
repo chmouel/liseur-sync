@@ -24,7 +24,7 @@ templ collectionGrid(v collectionView) {
 	<div class="collection-grid">
 		for _, c := range v.Children {
 			<a class="collection-tile" href={ collectionURL(c.Name) }>
-				@collectionArt(v.Covers[c.Name])
+				@coverStack("", v.Covers[c.Name])
 				<strong>{ c.Name }</strong>
 				<span class="muted">
 					{ plural(len(c.WorkIDs), "book") }

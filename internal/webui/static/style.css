@@ -3912,7 +3912,7 @@ details[open] > .audiobook-status-row { margin-bottom: 1rem; }
 .collection-actions h1, .collection-actions [role="status"] { margin: 0 auto 0 0; }
 .collection-actions > a:not(.btn) { font-size: .9rem; padding-block: .65rem; }
 .collection-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); gap: 1.6rem 1.25rem; margin-top: 1.75rem; }
-.collection-tile { display: grid; gap: .2rem; color: inherit; text-decoration: none; }
+.collection-tile { display: grid; align-content: start; overflow-wrap: anywhere; gap: .2rem; color: inherit; text-decoration: none; }
 .collection-tile strong { margin-top: .5rem; font-size: 1.05rem; }
 .collection-tile:hover strong { text-decoration: underline; }
 .collection-art {

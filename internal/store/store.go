@@ -2526,6 +2526,10 @@ type Store interface {
 	// can stand for its whole library-wide pile without an entity lookup
 	// per card. Series membership and display names resolve for userID.
 	CatalogSeriesVolumesForBooks(ctx context.Context, userID, folderID string, bookIDs []string) ([]CatalogSeriesVolume, error)
+	// SeriesCoverBooks returns up to three active, granted book IDs per
+	// requested series in the reader's effective volume order.
+	SeriesCoverBooks(ctx context.Context, userID string, seriesIDs []string) (map[string][]string, error)
+
 	// ListCatalogEntities pages the library's entities of one kind by
 	// normalized name, with the number of books claiming each. Series
 	// counts are resolved for userID; the other kinds ignore it.
