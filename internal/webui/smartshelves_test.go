@@ -109,18 +109,21 @@ func TestSmartShelfEditorAddsConditionWithoutSaving(t *testing.T) {
 	ts, st := testServer(t)
 	cookie := loginCookie(t, ts)
 	status, html := page(t, ts, cookie, "/ui/smart-shelves/new/?template=recently-added")
-	if status != 200 || !strings.Contains(html, "Recently added") || !strings.Contains(html, "within_last_days") {
+	if status != 200 || !strings.Contains(html, "Recently added") || !strings.Contains(html, `value="within_last_days" selected`) ||
+		!strings.Contains(html, `name="rule_0_value" value="30"`) {
 		t.Fatalf("template editor status=%d", status)
 	}
 	csrf := extractCSRF(t, html)
 	definition := `{"version":1,"filter":{"match":"all","conditions":[{"field":"date_added","operator":"within_last_days","value":30}]},"sort":{"field":"date_added","direction":"descending"}}`
 	status, html = postForm(t, ts, cookie, "/ui/smart-shelves", url.Values{
 		"csrf": {csrf}, "name": {"Recently added"}, "icon": {"clock"}, "revision": {"0"},
+		"rule_0_field": {"date_added"}, "rule_0_operator": {"within_last_days"}, "rule_0_value": {"14"},
 		"current_definition": {definition}, "field": {"language"}, "operator": {"contains"},
 		"value": {"fr"}, "sort_field": {"date_added"}, "sort_direction": {"descending"},
 		"action": {"add-condition"},
 	})
-	if status != 200 || !strings.Contains(html, "language") {
+	if status != 200 || !strings.Contains(html, `name="rule_0_value" value="14"`) ||
+		!strings.Contains(html, `name="rule_1_value" value="fr"`) {
 		t.Fatalf("condition editor status=%d", status)
 	}
 	shelves, err := st.ListSmartShelves(t.Context(), "u1")
@@ -129,6 +132,28 @@ func TestSmartShelfEditorAddsConditionWithoutSaving(t *testing.T) {
 	}
 	if truncateShelfName(strings.Repeat("é", 50), 80) != strings.Repeat("é", 40) {
 		t.Fatal("shelf name truncation split a UTF-8 rune")
+	}
+}
+
+func TestSmartShelfEditorDateRange(t *testing.T) {
+	ts, _ := testServer(t)
+	cookie := loginCookie(t, ts)
+	editor := mustSmartShelfPage(t, ts, cookie, "/ui/smart-shelves/new/?template=finished-this-year")
+	if !strings.Contains(editor, `name="rule_0_value" value="`) || !strings.Contains(editor, `name="rule_0_max" value="`) {
+		t.Fatal("date range missing from template")
+	}
+	for _, template := range smartShelfTemplates(time.Now()) {
+		if template.ID != "finished-this-year" {
+			continue
+		}
+		status, preview := postForm(t, ts, cookie, "/ui/smart-shelves", url.Values{
+			"csrf": {extractCSRF(t, editor)}, "action": {"preview"}, "current_definition": {encodeSmartShelfDefinition(template.Definition)},
+			"rule_0_field": {"completion_date"}, "rule_0_operator": {"between"},
+			"rule_0_value": {"2025-01-01T00:00:00Z"}, "rule_0_max": {"2025-06-01T00:00:00Z"},
+		})
+		if status != 200 || !strings.Contains(preview, `name="rule_0_max" value="2025-06-01T00:00:00Z"`) {
+			t.Fatal("preview lost edited date range")
+		}
 	}
 }
 
@@ -316,8 +341,20 @@ func TestSmartShelfWebUpdatePreservesNestedFilterAndDetectsStaleRevision(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	csrf := extractCSRF(t, mustSmartShelfPage(t, ts, cookie, "/ui/smart-shelves"))
-	status, _ := postForm(t, ts, cookie, "/ui/smart-shelves/"+shelf.ID, url.Values{
+	editor := mustSmartShelfPage(t, ts, cookie, "/ui/smart-shelves/"+shelf.ID+"/edit")
+	if !strings.Contains(editor, "Match any") || !strings.Contains(editor, "Match all") ||
+		!strings.Contains(editor, `name="rule_1_1_value" value="30"`) {
+		t.Fatal("nested shelf rules missing from editor")
+	}
+	csrf := extractCSRF(t, editor)
+	status, preview := postForm(t, ts, cookie, "/ui/smart-shelves/"+shelf.ID, url.Values{
+		"csrf": {csrf}, "revision": {"1"}, "current_definition": {nested}, "action": {"preview"},
+		"rule_1_1_field": {"last_read"}, "rule_1_1_operator": {"older_than_days"}, "rule_1_1_value": {"45"},
+	})
+	if status != 200 || !strings.Contains(preview, `name="rule_1_1_value" value="45"`) {
+		t.Fatal("preview lost nested condition edit")
+	}
+	status, _ = postForm(t, ts, cookie, "/ui/smart-shelves/"+shelf.ID, url.Values{
 		"csrf": {csrf}, "name": {"Nested edited"}, "icon": {"bookmark"}, "revision": {"1"},
 		"current_definition": {nested}, "sort_field": {"title"}, "sort_direction": {"ascending"},
 	})

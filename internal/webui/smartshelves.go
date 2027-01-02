@@ -75,6 +75,7 @@ type smartShelfEditorView struct {
 	PreviewProblem    string
 	SortField         string
 	SortDirection     string
+	Filter            smartshelf.Group
 	CurrentDefinition string
 	DefinitionJSON    string
 	Problem           string
@@ -477,6 +478,7 @@ func (s *Server) renderSmartShelfEditor(w http.ResponseWriter, r *http.Request, 
 		v.DefinitionJSON = v.CurrentDefinition
 	}
 	if definition, err := smartshelf.Decode([]byte(v.CurrentDefinition), false); err == nil {
+		v.Filter = definition.Filter
 		v.SortField = string(definition.Sort.Field)
 		v.SortDirection = definition.Sort.Direction
 	}
@@ -613,6 +615,9 @@ func definitionFromShelfForm(r *http.Request, current string) (smartshelf.Defini
 	} else {
 		definition, err = smartshelf.Decode([]byte(current), false)
 		if err == nil {
+			if err := updateShelfConditions(r, definition.Filter, "rule_"); err != nil {
+				return smartshelf.Definition{}, err
+			}
 			field := smartshelf.Field(r.FormValue("field"))
 			op := smartshelf.Operator(r.FormValue("operator"))
 			if r.FormValue("action") == "add-condition" {
@@ -650,6 +655,60 @@ func definitionFromShelfForm(r *http.Request, current string) (smartshelf.Defini
 		return smartshelf.Definition{}, errors.New("the filter definition exceeds the 32 KiB limit")
 	}
 	return definition, nil
+}
+
+func shelfInputValue(raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	return string(raw)
+}
+
+func shelfRangeValues(raw json.RawMessage) map[string]json.RawMessage {
+	var bounds map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &bounds)
+	return bounds
+}
+
+func updateShelfConditions(r *http.Request, group smartshelf.Group, prefix string) error {
+	for i, node := range group.Conditions {
+		key := prefix + strconv.Itoa(i) + "_"
+		if node.Group != nil {
+			if err := updateShelfConditions(r, *node.Group, key); err != nil {
+				return err
+			}
+			continue
+		}
+		if !r.Form.Has(key + "field") {
+			continue
+		}
+		field := smartshelf.Field(r.FormValue(key + "field"))
+		op := smartshelf.Operator(r.FormValue(key + "operator"))
+		value := r.FormValue(key + "value")
+		if node.Operator == smartshelf.Between && op == smartshelf.Between {
+			bounds := map[string]string{"min": value, "max": r.FormValue(key + "max")}
+			if shelfConditionValueKind(field, smartshelf.Equal) == "date" {
+				raw, _ := json.Marshal(bounds)
+				value = string(raw)
+			} else {
+				raw, err := json.Marshal(map[string]json.Number{"min": json.Number(value), "max": json.Number(bounds["max"])})
+				if err != nil || value == "" || bounds["max"] == "" {
+					return errors.New("enter a minimum and maximum number")
+				}
+				value = string(raw)
+			}
+		}
+		if field == node.Field && op == node.Operator && value == shelfInputValue(node.Value) {
+			continue
+		}
+		edited, err := shelfConditionFromForm(field, op, value)
+		if err != nil {
+			return err
+		}
+		group.Conditions[i] = edited
+	}
+	return nil
 }
 
 func shelfConditionFromForm(field smartshelf.Field, operator smartshelf.Operator, raw string) (smartshelf.Node, error) {

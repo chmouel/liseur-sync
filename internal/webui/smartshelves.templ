@@ -1,5 +1,6 @@
 package webui
 
+import "github.com/chmouel/liseur-sync/internal/smartshelf"
 import "net/url"
 import "strconv"
 
@@ -276,29 +277,13 @@ templ smartShelfEditorBody(prefix string, csrf string, v smartShelfEditorView) {
 					</select>
 				</label>
 			</fieldset>
+			if len(v.Filter.Conditions) > 0 {
+				@smartShelfGroup(v, v.Filter, "rule_")
+			}
 			<fieldset>
 				<legend>Add a condition</legend>
-				<p class="muted">Each added condition is combined with the saved filter using AND. Use advanced JSON for nested ALL and ANY groups.</p>
-				<label>
-					Field
-					<select name="field">
-						for _, field := range v.Fields {
-							<option value={ field.Value }>{ field.Label }</option>
-						}
-					</select>
-				</label>
-				<label>
-					Operator
-					<select name="operator">
-						for _, operator := range v.Operators {
-							<option value={ operator.Value }>{ operator.Label }</option>
-						}
-					</select>
-				</label>
-				<label>
-					Value
-					<input name="value" placeholder="Text, number, boolean or JSON array"/>
-				</label>
+				<p class="muted">Each added condition is combined with the current filter using AND. Use advanced JSON for nested ALL and ANY groups.</p>
+				@smartShelfCondition(v, smartshelf.Node{}, "")
 				<button type="submit" name="action" value="add-condition">Add condition</button>
 			</fieldset>
 			<details class="advanced" open?={ v.Advanced }>
@@ -316,4 +301,53 @@ templ smartShelfEditorBody(prefix string, csrf string, v smartShelfEditorView) {
 			</div>
 		</form>
 	</section>
+}
+
+templ smartShelfGroup(v smartShelfEditorView, group smartshelf.Group, prefix string) {
+	<fieldset>
+		if group.Match == smartshelf.MatchAny {
+			<legend>Match any of these conditions</legend>
+		} else {
+			<legend>Match all of these conditions</legend>
+		}
+		for i, node := range group.Conditions {
+			{{ key := prefix + strconv.Itoa(i) + "_" }}
+			if node.Group != nil {
+				@smartShelfGroup(v, *node.Group, key)
+			} else {
+				@smartShelfCondition(v, node, key)
+			}
+		}
+	</fieldset>
+}
+
+templ smartShelfCondition(v smartShelfEditorView, node smartshelf.Node, key string) {
+	<div class="smart-shelf-condition">
+		<label>
+			Field
+			<select name={ key + "field" }>
+				if node.Field == smartshelf.FieldPageCount {
+					<option value={ string(node.Field) } selected>{ smartShelfFieldLabel(node.Field) }</option>
+				}
+				for _, field := range v.Fields {
+					<option value={ field.Value } selected?={ field.Value == string(node.Field) }>{ field.Label }</option>
+				}
+			</select>
+		</label>
+		<label>
+			Operator
+			<select name={ key + "operator" }>
+				for _, operator := range v.Operators {
+					<option value={ operator.Value } selected?={ operator.Value == string(node.Operator) }>{ operator.Label }</option>
+				}
+			</select>
+		</label>
+		if node.Operator == smartshelf.Between {
+			{{ bounds := shelfRangeValues(node.Value) }}
+			<label>Minimum <input name={ key + "value" } value={ shelfInputValue(bounds["min"]) }/></label>
+			<label>Maximum <input name={ key + "max" } value={ shelfInputValue(bounds["max"]) }/></label>
+		} else {
+			<label>Value <input name={ key + "value" } value={ shelfInputValue(node.Value) } placeholder="Text, number, boolean or JSON range"/></label>
+		}
+	</div>
 }
