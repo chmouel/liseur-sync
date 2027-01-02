@@ -334,4 +334,35 @@ await saved();
 await edit();
 check(await evalIn(`!document.querySelector('#series-reset-form')`),
   'restoring defaults should leave no override');
+
+// "Add to" menu: switch from open series editor to inline collection editor via htmx.
+const openAddTo = async (target) => {
+  await click('.book-add-menu summary');
+  await waitFor(`document.querySelector('.book-add-menu').open`, 'Add to menu to open');
+  await click(`.book-add-menu a[hx-target="${target}"]`);
+};
+await openAddTo('#collection-assign');
+await waitFor(`document.querySelector('#collection-assign-form') &&
+  !document.querySelector('#series-assign-form') &&
+  !document.querySelector('.book-add-menu').open`,
+  'Add to -> Collection should open collection editor, close series editor and menu');
+check(await evalIn(`document.documentElement.scrollWidth <= innerWidth`),
+  'open collection editor should not cause horizontal overflow');
+await click('#collection-assign-form input[name="new"]');
+await S('Input.insertText', { text: 'Sci-Fi' });
+await click('#collection-assign-form [type=submit]');
+await waitFor(`!document.querySelector('#collection-assign-form') &&
+  document.querySelector('#book-collections')?.textContent.includes('Sci-Fi')`,
+  'saving collection should close editor and update #book-collections in place');
+await openAddTo('#collection-assign');
+await waitFor(`document.querySelector('#collection-assign-form input[value="Sci-Fi"]:checked')`,
+  'reopening collection editor should show Sci-Fi checked');
+await S('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+await waitFor(`!document.querySelector('#collection-assign-form') &&
+  document.activeElement.matches('.book-add-menu summary')`,
+  'Escape should close collection editor and return focus to Add to');
+await openAddTo('#series-assign');
+await waitFor(`document.querySelector('#series-assign-form') &&
+  !document.querySelector('.book-add-menu').open`,
+  'Add to -> Series should open inline series editor');
 process.exit(0);

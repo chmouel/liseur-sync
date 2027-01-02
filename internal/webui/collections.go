@@ -382,3 +382,225 @@ func (s *Server) collectionAdditions(r *http.Request, user string, ids, names []
 	}
 	return adds, nil
 }
+
+type BookCollectionOption struct {
+	Name      string
+	Label     string
+	BookCount int
+	Checked   bool
+}
+
+type BookCollectionAssignView struct {
+	BookID  string
+	Version string
+	Items   []BookCollectionOption
+	NewName string
+	Problem string
+}
+
+func (s *Server) bookCollectionAssignView(
+	r *http.Request, u *store.User, bookID string, selected []string, useSelected bool,
+) (BookCollectionAssignView, store.Collections, bool, error) {
+	ctx := r.Context()
+	book, err := s.St.CatalogBookByID(ctx, u.ID, bookID)
+	if err != nil || book.Status != store.BookActive {
+		return BookCollectionAssignView{}, store.Collections{}, false, nil
+	}
+	data, err := s.St.Collections(ctx, u.ID)
+	if err != nil {
+		return BookCollectionAssignView{}, store.Collections{}, true, err
+	}
+	var workID string
+	if !useSelected {
+		link, err := s.St.UserBookWork(ctx, u.ID, bookID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return BookCollectionAssignView{}, store.Collections{}, true, err
+		}
+		workID = link.WorkID
+	}
+	cv := collectionView{Collections: data}
+	cv.hierarchy()
+	items := make([]BookCollectionOption, 0, len(data.Items))
+	for _, c := range data.Items {
+		checked := workID != "" && slices.Contains(c.WorkIDs, workID)
+		if useSelected {
+			checked = slices.Contains(selected, c.Name)
+		}
+		items = append(items, BookCollectionOption{
+			Name:      c.Name,
+			Label:     cv.label(c.Name),
+			BookCount: len(c.WorkIDs),
+			Checked:   checked,
+		})
+	}
+	return BookCollectionAssignView{
+		BookID:  bookID,
+		Version: data.Version,
+		Items:   items,
+	}, data, true, nil
+}
+
+// handleBookCollectionsForm serves the inline collection editor for a book.
+func (s *Server) handleBookCollectionsForm(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) {
+	v, _, ok, err := s.bookCollectionAssignView(r, u, r.PathValue("id"), nil, false)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Could not load collections", http.StatusInternalServerError)
+		return
+	}
+	v.Problem = r.URL.Query().Get("problem")
+	if !isHTMXRequest(r) {
+		s.bookPageWithCollectionDialog(w, r, a, u, v, http.StatusOK)
+		return
+	}
+	fragmentHTML(w)
+	bookCollectionsForm(bookSubpagePrefix(r, v.BookID), csrfFor(a), v).Render(r.Context(), w)
+}
+
+func (s *Server) handleBookCollectionsSave(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+) {
+	if !s.checkCSRF(r, a) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	ctx := r.Context()
+	bookID := r.PathValue("id")
+	selected := r.PostForm["target"]
+	fresh := strings.TrimSpace(r.PostForm.Get("new"))
+	v, data, ok, err := s.bookCollectionAssignView(r, u, bookID, selected, true)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Could not load collections", http.StatusInternalServerError)
+		return
+	}
+	v.NewName = fresh
+	if data.Version != r.PostForm.Get("version") {
+		freshView, _, _, reloadErr := s.bookCollectionAssignView(r, u, bookID, nil, false)
+		if reloadErr == nil {
+			v = freshView
+			v.NewName = fresh
+		}
+		s.bookCollectionsProblem(w, r, a, u, v, http.StatusConflict,
+			"Collections changed elsewhere. Review your choices and save again.")
+		return
+	}
+	names := slices.Clone(selected)
+	if fresh != "" {
+		if collectionIndex(data.Items, fresh) >= 0 {
+			s.bookCollectionsProblem(w, r, a, u, v, http.StatusBadRequest,
+				"A collection with that name already exists.")
+			return
+		}
+		data.Items = append(data.Items, store.Collection{Name: fresh, WorkIDs: []string{}})
+		names = append(names, fresh)
+	}
+	link, err := s.St.UserBookWork(ctx, u.ID, bookID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		s.bookCollectionsProblem(w, r, a, u, v, http.StatusInternalServerError,
+			"Could not save collections. Try again.")
+		return
+	}
+	if link.WorkID != "" {
+		for j, c := range data.Items {
+			if !slices.Contains(names, c.Name) {
+				data.Items[j].WorkIDs = slices.DeleteFunc(c.WorkIDs, func(id string) bool { return id == link.WorkID })
+			}
+		}
+	}
+	adds, err := s.collectionAdditions(r, u.ID, []string{bookID}, names)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		s.bookCollectionsProblem(w, r, a, u, v, http.StatusInternalServerError,
+			"Could not save collections. Try again.")
+		return
+	}
+	if err := s.St.SaveCollections(ctx, u.ID, data, adds); err != nil {
+		switch {
+		case errors.Is(err, store.ErrConflict):
+			if freshView, _, _, reloadErr := s.bookCollectionAssignView(r, u, bookID, nil, false); reloadErr == nil {
+				v = freshView
+				v.NewName = fresh
+			}
+			s.bookCollectionsProblem(w, r, a, u, v, http.StatusConflict,
+				"Collections changed elsewhere. Review your choices and save again.")
+		case errors.Is(err, store.ErrInvalidCollection):
+			s.bookCollectionsProblem(w, r, a, u, v, http.StatusBadRequest,
+				"Check your selection. Collection names must be non-empty and unique.")
+		case errors.Is(err, store.ErrNotFound):
+			http.NotFound(w, r)
+		default:
+			s.bookCollectionsProblem(w, r, a, u, v, http.StatusInternalServerError,
+				"Could not save collections. Try again.")
+		}
+		return
+	}
+	if !isHTMXRequest(r) {
+		redirectRel(w,
+			relPrefix(r.URL.Path)+"books/"+url.PathEscape(bookID)+"?notice="+url.QueryEscape("Collections saved"),
+			http.StatusSeeOther)
+		return
+	}
+	bookView, _, ok := s.bookCatalogView(ctx, u, bookID)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	fragmentHTML(w)
+	bookCollections(bookSubpagePrefix(r, bookID), bookView.Collections, "Collections saved").Render(ctx, w)
+}
+
+func (s *Server) bookPageWithCollectionDialog(
+	w http.ResponseWriter, r *http.Request,
+	a store.AuthSession, u *store.User, v BookCollectionAssignView, status int,
+) {
+	page, ok := s.bookView(r, u, v.BookID)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	page.CollectionEditor = &v
+	if status != http.StatusOK {
+		w.WriteHeader(status)
+	}
+	bookPage(relPrefix(r.URL.Path), uiCtx(r, u), csrfFor(a), page).Render(r.Context(), w)
+}
+
+func (s *Server) bookCollectionsProblem(
+	w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User,
+	v BookCollectionAssignView, status int, problem string,
+) {
+	v.Problem = problem
+	if !isHTMXRequest(r) {
+		s.bookPageWithCollectionDialog(w, r, a, u, v, status)
+		return
+	}
+	fragmentHTML(w)
+	w.WriteHeader(status)
+	bookCollectionsForm(bookSubpagePrefix(r, v.BookID), csrfFor(a), v).Render(r.Context(), w)
+}
+
+func bookSubpagePrefix(r *http.Request, bookID string) string {
+	prefix := bookPagePrefix(bookID)
+	if current, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil &&
+		(strings.HasSuffix(current.Path, "/books/"+bookID+"/series") ||
+			strings.HasSuffix(current.Path, "/books/"+bookID+"/collections")) {
+		return "../" + prefix
+	}
+	return prefix
+}

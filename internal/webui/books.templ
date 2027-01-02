@@ -93,8 +93,10 @@ type BookView struct {
 	Problem   string
 	Authors, Contributors []ChipLink
 	Series SeriesAssignView
-	// SeriesEditor is set on a direct visit to the editor without htmx.
-	SeriesEditor *SeriesAssignView
+	// SeriesEditor and CollectionEditor are set on a direct visit to the
+	// editor without htmx.
+	SeriesEditor     *SeriesAssignView
+	CollectionEditor *BookCollectionAssignView
 	// Byline is the authors as one line, for the audio player.
 	Byline string
 	// Audio is the audiobook paired with this book, nil when there is
@@ -200,7 +202,7 @@ templ bookHero(prefix, csrf string, b BookView, shelf *SeriesShelfView) {
 			} else {
 				<div class="art">@bookCoverImage(prefix, b.ID)</div>
 			}
-			@bookActions(prefix, csrf, b)
+			@bookActions(prefix, csrf, b, shelf == nil)
 		</div>
 		<div class="book-main">
 			<header class="book-head">
@@ -233,6 +235,11 @@ templ bookHero(prefix, csrf string, b BookView, shelf *SeriesShelfView) {
 						@seriesAssignForm(prefix, csrf, *b.SeriesEditor, true)
 					}
 				</div>
+				<div id="collection-assign">
+					if b.CollectionEditor != nil {
+						@bookCollectionsForm(prefix, csrf, *b.CollectionEditor)
+					}
+				</div>
 			}
 			if b.Description != "" {
 				<div class="book-synopsis">
@@ -252,7 +259,7 @@ templ bookHero(prefix, csrf string, b BookView, shelf *SeriesShelfView) {
 	</section>
 }
 
-templ bookActions(prefix, csrf string, b BookView) {
+templ bookActions(prefix, csrf string, b BookView, inline bool) {
 	<div class="book-actions">
 		if !b.Present {
 			<p class="muted">File missing</p>
@@ -279,11 +286,37 @@ templ bookActions(prefix, csrf string, b BookView) {
 				Spotify
 			</a>
 		}
+		<details class="bookmenu book-add-menu">
+			<summary>@uiIcon("Plus") Add to @uiIcon("ChevronDown")</summary>
+			<div class="menu">
+				if b.Present {
+					<a
+						href={ prefix + "books/" + b.ID + "/collections" }
+						if inline {
+							hx-get={ prefix + "books/" + b.ID + "/collections" }
+							hx-target="#collection-assign"
+							aria-controls="collection-assign"
+						}
+					>
+						@uiIcon("Collections")
+						<span>Collection</span>
+					</a>
+				}
+				<a
+					href={ prefix + "books/" + b.ID + "/series" }
+					if inline {
+						hx-get={ prefix + "books/" + b.ID + "/series" }
+						hx-target="#series-assign"
+						aria-controls="series-assign"
+					}
+				>
+					@uiIcon("Series")
+					<span>Series</span>
+				</a>
+			</div>
+		</details>
 		if b.Present {
-			<a class="btn" href={ prefix+"collections?mode=book&book="+b.ID }>@uiIcon("Collections") Collections</a>
-			for _, name := range b.Collections {
-				<a class="collection-membership" href={ prefix+collectionURL(name) }>{ name }</a>
-			}
+			@bookCollections(prefix, b.Collections, "")
 			<details class="bookmenu">
 				<summary>@uiIcon("Offline") Download @uiIcon("ChevronDown")</summary>
 				<div class="menu">

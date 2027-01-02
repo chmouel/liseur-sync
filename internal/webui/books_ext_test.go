@@ -682,6 +682,7 @@ func TestBooksUIHidesDirectURLsWithoutAFolderGrant(t *testing.T) {
 		"/ui/books/" + bookID + "/download",
 		"/ui/books/" + bookID + "/cover",
 		"/ui/books/" + bookID + "/read",
+		"/ui/books/" + bookID + "/collections",
 	} {
 		resp, _ := f.get(t, path, bob)
 		if resp.StatusCode != http.StatusNotFound {
@@ -696,6 +697,9 @@ func TestBooksUIHidesDirectURLsWithoutAFolderGrant(t *testing.T) {
 		},
 		"/ui/books/" + bookID + "/series": {
 			"csrf": {csrf}, "name": {"Leaked Series"},
+		},
+		"/ui/books/" + bookID + "/collections": {
+			"csrf": {csrf}, "new": {"Leaked Collection"},
 		},
 		"/ui/books/" + bookID + "/destroy": {
 			"csrf": {csrf},
@@ -718,6 +722,7 @@ func TestBooksUIRequiresASession(t *testing.T) {
 		"/ui/books/" + bookID,
 		"/ui/books/" + bookID + "/download",
 		"/ui/books/" + bookID + "/cover",
+		"/ui/books/" + bookID + "/collections",
 		"/ui/folders/" + f.folder + "/search",
 		"/ui/entities/series",
 	} {

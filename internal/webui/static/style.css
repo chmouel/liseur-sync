@@ -1515,6 +1515,44 @@ button.linkish:hover, button.linkish:focus-visible {
 }
 .book-actions .bookmenu .menu { width: 100%; min-width: 0; }
 .book-actions .bookmenu .ui-icon { width: 1rem; }
+.book-actions .book-add-menu summary {
+	border: 1px solid var(--line); border-radius: var(--radius);
+	background: var(--surface); color: var(--ink); font-weight: 500;
+}
+.book-actions .book-add-menu summary:hover,
+.book-actions .book-add-menu[open] summary {
+	background: var(--surface-2);
+}
+.book-actions .book-add-menu[open] summary .ui-icon:last-child {
+	transform: rotate(180deg);
+}
+.book-actions .book-add-menu .menu a {
+	display: flex; align-items: center; gap: .55rem;
+	min-height: 2.5rem; padding: .45rem .8rem;
+}
+.book-actions .book-add-menu .menu .ui-icon {
+	width: 1rem; height: 1rem; color: var(--ink-dim); flex: none;
+}
+.book-actions .book-add-menu .menu a:hover .ui-icon,
+.book-actions .book-add-menu .menu a:focus-visible .ui-icon {
+	color: var(--primary);
+}
+.book-collections {
+	display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem .45rem;
+}
+.book-collections:empty { display: none; }
+.book-collections .collection-membership {
+	display: inline-flex; align-items: center;
+	padding: .15rem .55rem; border-radius: 999px;
+	background: var(--surface-2); border: 1px solid var(--line);
+	color: var(--ink-dim); font-size: .8rem; line-height: 1.4;
+}
+.book-collections .collection-membership:hover {
+	color: var(--primary); border-color: var(--primary); text-decoration: none;
+}
+.collection-notice {
+	flex-basis: 100%; color: var(--ok); font-size: .83rem;
+}
 .book-actions .offline-status { font-size: .82rem; }
 .book-actions :is(.offline-status, .edition-link):empty { display: none; }
 .book-head { margin-bottom: 1.25rem; }
@@ -1797,7 +1835,7 @@ button.linkish:hover, button.linkish:focus-visible {
 	.book-series { font-size: .8rem; margin: 0; }
 	.book-actions, .book-main > :not(.book-head) { grid-column: 1 / -1; margin: 0; }
 	.book-actions { order: 1; }
-	#series-assign { order: 2; }
+	#series-assign, #collection-assign { order: 2; }
 	.reading-state { order: 3; padding-top: 1rem; }
 	.reading-status-picker label { min-height: 2.75rem; }
 	.book-activity { display: grid; grid-template-columns: 1fr 1fr; }
@@ -2766,19 +2804,55 @@ form.working :is(input, select, textarea, button) { pointer-events: none; }
 #series-reset-form { border-top: 1px solid var(--line-soft); padding-top: .7rem; gap: .2rem .8rem; }
 #series-assign form:not(.htmx-request) .htmx-indicator { display: none; }
 #series-assign:has(form.htmx-request) .series-cancel { pointer-events: none; opacity: .5; }
+
+/* Book inline collection editor */
+#collection-assign:not(:has(form)) { display: none; }
+#collection-assign {
+	margin-bottom: 1.3rem; padding: 1rem 0; border-block: 1px solid var(--line);
+	font-size: .875rem;
+}
+.collection-assign-head {
+	margin-bottom: .45rem; color: var(--ink-dim); font-size: .83rem; font-weight: 500;
+}
+.collection-assign-list {
+	display: grid; gap: .15rem; margin-bottom: .75rem;
+	max-height: min(15rem, 40vh); overflow-y: auto; overscroll-behavior: contain;
+}
+.collection-assign-row {
+	display: flex; align-items: center; gap: .6rem;
+	min-height: 2.35rem; padding: .35rem .55rem; margin: 0;
+	border-radius: var(--radius-sm); cursor: pointer; font-weight: 400;
+}
+.collection-assign-row:hover { background: var(--surface-2); }
+.collection-assign-row input[type="checkbox"] {
+	width: 1.05rem; height: 1.05rem; margin: 0; flex: none; accent-color: var(--primary);
+}
+.collection-assign-row span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.collection-assign-row small { flex: none; font-variant-numeric: tabular-nums; }
+.collection-assign-empty { margin: 0 0 .65rem; }
+.collection-assign-new {
+	display: grid; gap: .3rem; margin: 0; color: var(--ink-dim); font-size: .83rem; font-weight: 500;
+}
+.collection-assign-new input {
+	min-width: 0; width: 100%; height: 2.6rem; font-size: 1rem;
+}
+#collection-assign form:not(.htmx-request) .htmx-indicator { display: none; }
+#collection-assign:has(form.htmx-request) .collection-cancel { pointer-events: none; opacity: .5; }
 @media (scripting: none) {
 	.series-remove, .series-add, .series-browse { display: none; }
 	.assignhead, .assignrow { grid-template-columns: minmax(0, 1fr) 6rem; }
 }
 @media (max-width: 46em) {
 	.page:has(> .book-hero) > details.card { padding: .95rem; }
-	#series-assign { margin: 0; }
+	#series-assign, #collection-assign { margin: 0; }
 	.book-series { gap: 0 .6rem; }
 	.book-series .series-edit { font-size: .78rem; }
 	.assignhead, .assignrow { grid-template-columns: minmax(0, 1fr) 4.7rem 2.5rem; gap: .35rem; }
 	.assignrow input { padding: .45rem; height: 2.875rem; }
 	#series-choices { grid-column: 1 / -1; top: 3.125rem; }
-	#series-assign button, #series-assign .btn { min-height: 2.75rem; }
+	#series-assign button, #series-assign .btn,
+	#collection-assign button, #collection-assign .btn { min-height: 2.75rem; }
+	.collection-assign-row { min-height: 2.75rem; }
 }
 
 /* The names a merge or a split made lead to a shelf (ADR-0021). Each is

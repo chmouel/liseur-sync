@@ -905,12 +905,7 @@ func (s *Server) renderAssign(
 // A direct visit to the editor leaves the browser one level deeper
 // than the usual book page, including for subsequent htmx requests.
 func seriesPrefix(r *http.Request, bookID string) string {
-	prefix := bookPagePrefix(bookID)
-	if current, err := url.Parse(r.Header.Get("HX-Current-URL")); err == nil &&
-		strings.HasSuffix(current.Path, "/books/"+bookID+"/series") {
-		return "../" + prefix
-	}
-	return prefix
+	return bookSubpagePrefix(r, bookID)
 }
 
 func (s *Server) assignProblem(

@@ -210,3 +210,66 @@ templ collectionMove(value, label string) {
 	<button type="button" data-move="up" aria-label={ "Move " + label + " up" }>↑</button>
 	<button type="button" data-move="down" aria-label={ "Move " + label + " down" }>↓</button>
 }
+
+// A successful post clears the inline editor and replaces the collection
+// links under the cover in the same response.
+templ bookCollections(prefix string, names []string, notice string) {
+	<div class="book-collections" id="book-collections"
+		if notice != "" {
+			hx-swap-oob="true"
+		}
+	>
+		for _, name := range names {
+			<a class="collection-membership" href={ prefix + collectionURL(name) }>{ name }</a>
+		}
+		if notice != "" {
+			<span class="collection-notice" role="status">{ notice }</span>
+		}
+	</div>
+}
+
+templ bookCollectionsForm(prefix, csrf string, v BookCollectionAssignView) {
+	<form
+		id="collection-assign-form"
+		method="post"
+		action={ prefix + "books/" + v.BookID + "/collections" }
+		hx-post={ prefix + "books/" + v.BookID + "/collections" }
+		hx-target="#collection-assign"
+		hx-disabled-elt="#collection-assign button, #collection-assign input"
+	>
+		<input type="hidden" name="csrf" value={ csrf }/>
+		<input type="hidden" name="version" value={ v.Version }/>
+		<div class="collection-assign-head">Collections</div>
+		if v.Problem != "" {
+			<p class="error" role="alert">{ v.Problem }</p>
+		}
+		if len(v.Items) > 0 {
+			<div class="collection-assign-list" role="group" aria-label="Collections">
+				for _, c := range v.Items {
+					<label class="collection-assign-row">
+						<input type="checkbox" name="target" value={ c.Name } checked?={ c.Checked }/>
+						<span>{ c.Label }</span>
+						<small class="muted">{ plural(c.BookCount, "book") }</small>
+					</label>
+				}
+			</div>
+		} else {
+			<p class="collection-assign-empty muted">No collections yet. Create one below.</p>
+		}
+		<label class="collection-assign-new">
+			<span>New collection</span>
+			<input
+				type="text"
+				name="new"
+				maxlength="160"
+				placeholder="Collection name"
+				value={ v.NewName }
+			/>
+		</label>
+		<div class="assignactions">
+			<button class="btn primary" type="submit">Save changes</button>
+			<a class="btn collection-cancel" href={ prefix + "books/" + v.BookID }>Cancel</a>
+			<span class="htmx-indicator muted" role="status">Saving…</span>
+		</div>
+	</form>
+}

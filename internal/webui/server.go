@@ -388,6 +388,8 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("GET /ui/books/{id}/cover", sec(s.requireAuth(s.handleBookCover)))
 	mux.Handle("GET /ui/books/{id}/series",
 		sec(s.requireAuth(s.handleSeriesAssignForm)))
+	mux.Handle("GET /ui/books/{id}/collections",
+		sec(s.requireAuth(s.handleBookCollectionsForm)))
 	// Registered ahead of the {kind} pattern only for the reader's sake;
 	// the router prefers the literal segment either way.
 	mux.Handle("GET /ui/folders/{folder}/search", sec(s.requireAuth(s.handleSearch)))
@@ -422,6 +424,7 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("POST /ui/library/upload", sec(s.requireAuth(s.handleLibraryUpload)))
 	mux.Handle("POST /ui/library/scan", sec(s.requireAuth(s.handleLibraryScan)))
 	mux.Handle("POST /ui/books/{id}/series", sec(s.requireAuth(s.handleSeriesAssign)))
+	mux.Handle("POST /ui/books/{id}/collections", sec(s.requireAuth(s.handleBookCollectionsSave)))
 	mux.Handle("GET /ui/spotify", sec(s.requireAuth(s.handleSpotifyLibrary)))
 	mux.Handle("POST /ui/spotify/connect", sec(s.requireAuth(s.handleSpotifyConnect)))
 	mux.Handle("GET /ui/spotify/callback", sec(http.HandlerFunc(s.handleSpotifyCallback)))

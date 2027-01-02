@@ -247,6 +247,10 @@
   }, true);
   document.addEventListener('click', function (e) {
     const inside = e.target.closest && e.target.closest('details.bookmenu');
+    if (inside && inside.classList.contains('book-add-menu') && e.target.closest('.menu a')) {
+      inside.open = false;
+      return;
+    }
     closeMenus(inside);
   });
   // Tabbing out closes it. A null relatedTarget is a click that focused
@@ -727,6 +731,9 @@
     });
     series.addEventListener('htmx:afterSettle', function (e) {
       if (e.detail.target !== series) return;
+      if (series.querySelector('form')) {
+        document.getElementById('collection-assign')?.replaceChildren();
+      }
       focusSeries();
       const notice = document.querySelector('.series-notice');
       if (notice) setTimeout(() => notice.remove(), 4000);
@@ -782,6 +789,51 @@
         const option = list.querySelector('[aria-selected="true"]') || list.querySelector('#series-create');
         if (!option.hidden) chooseSeries(option);
       }
+    });
+  }
+
+  const collectionAssign = document.getElementById('collection-assign');
+  if (collectionAssign) {
+    function focusCollection() {
+      const field =
+        collectionAssign.querySelector('input[type="checkbox"]') ||
+        collectionAssign.querySelector('input[name="new"]');
+      if (field) {
+        field.focus({ preventScroll: true });
+        collectionAssign.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      } else {
+        document.querySelector('.book-add-menu summary')?.focus({ preventScroll: true });
+      }
+    }
+
+    collectionAssign.addEventListener('htmx:beforeSwap', function (e) {
+      if (
+        e.detail.target === collectionAssign &&
+        (e.detail.xhr.status === 400 || e.detail.xhr.status === 409)
+      ) {
+        e.detail.shouldSwap = true;
+        e.detail.isError = false;
+      }
+    });
+    collectionAssign.addEventListener('htmx:afterSettle', function (e) {
+      if (e.detail.target !== collectionAssign) return;
+      if (collectionAssign.querySelector('form')) {
+        document.getElementById('series-assign')?.replaceChildren();
+      }
+      focusCollection();
+      const notice = document.querySelector('.collection-notice');
+      if (notice) setTimeout(() => notice.remove(), 4000);
+    });
+    collectionAssign.addEventListener('click', function (e) {
+      if (!e.target.closest('.collection-cancel')) return;
+      e.preventDefault();
+      if (collectionAssign.querySelector('form.htmx-request')) return;
+      collectionAssign.replaceChildren();
+      focusCollection();
+    });
+    collectionAssign.addEventListener('keydown', function (e) {
+      if (e.isComposing || e.key !== 'Escape') return;
+      collectionAssign.querySelector('.collection-cancel')?.click();
     });
   }
 

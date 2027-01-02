@@ -265,3 +265,136 @@ func TestBookDiscoveryUsesFirstLinkedAuthor(t *testing.T) {
 		t.Fatalf("expected just the first author's other book: %s", related)
 	}
 }
+
+func TestBookPageAddToMenuAndInlineCollections(t *testing.T) {
+	f := newBooksFixture(t)
+	bookID := f.addBook(t, "collected", []byte(strings.Repeat("web-epub", 50)))
+	bookPath := "/ui/books/" + bookID
+	collPath := bookPath + "/collections"
+
+	versionFrom := func(html string) string {
+		t.Helper()
+		_, rest, ok := strings.Cut(html, `name="version" value="`)
+		if !ok {
+			t.Fatalf("version input not found in:\n%s", html)
+		}
+		v, _, _ := strings.Cut(rest, `"`)
+		return v
+	}
+
+	// Book page shows the expandable "Add to" menu with both Collection and Series.
+	_, page := f.get(t, bookPath, f.cookie)
+	for _, want := range []string{
+		`class="bookmenu book-add-menu"`,
+		"Add to",
+		`hx-target="#collection-assign"`,
+		`hx-target="#series-assign"`,
+		`id="collection-assign"`,
+		`id="book-collections"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("book page missing %q", want)
+		}
+	}
+
+	// htmx GET returns the inline collection editor fragment, not a full page.
+	resp, form := f.getFragment(t, collPath, f.cookie)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET inline collections form: %d", resp.StatusCode)
+	}
+	if strings.Contains(form, "<!doctype") || !strings.Contains(form, `id="collection-assign-form"`) {
+		t.Fatalf("expected inline collection form fragment, got:\n%s", form)
+	}
+
+	// htmx POST creates a new collection and swaps #book-collections OOB.
+	csrf := csrfFrom(t, form)
+	ver := versionFrom(form)
+	resp, saved := f.postFragment(t, collPath, f.cookie, url.Values{
+		"csrf":    {csrf},
+		"version": {ver},
+		"new":     {"Favorites"},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST inline collections: %d\n%s", resp.StatusCode, saved)
+	}
+	for _, want := range []string{
+		`id="book-collections"`,
+		`hx-swap-oob="true"`,
+		"Favorites",
+		"Collections saved",
+	} {
+		if !strings.Contains(saved, want) {
+			t.Errorf("save response missing %q:\n%s", want, saved)
+		}
+	}
+	if strings.Contains(saved, `id="collection-assign-form"`) {
+		t.Error("expected inline form to close on successful save")
+	}
+
+	// Reopening shows Favorites checked.
+	_, form2 := f.getFragment(t, collPath, f.cookie)
+	if !strings.Contains(form2, `value="Favorites" checked`) {
+		t.Fatalf("expected Favorites checked on reopen:\n%s", form2)
+	}
+
+	// Duplicate new collection name returns 400 with inline error.
+	ver2 := versionFrom(form2)
+	resp, dupBody := f.postFragment(t, collPath, f.cookie, url.Values{
+		"csrf":    {csrfFrom(t, form2)},
+		"version": {ver2},
+		"target":  {"Favorites"},
+		"new":     {"favorites"},
+	})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("duplicate collection status = %d, want 400", resp.StatusCode)
+	}
+	if !strings.Contains(dupBody, "already exists") || !strings.Contains(dupBody, `id="collection-assign-form"`) {
+		t.Fatalf("expected inline duplicate error:\n%s", dupBody)
+	}
+
+	// Stale version returns 409 with inline conflict message and fresh version.
+	resp, conflictBody := f.postFragment(t, collPath, f.cookie, url.Values{
+		"csrf":    {csrfFrom(t, form2)},
+		"version": {"stale-version"},
+		"target":  {"Favorites"},
+	})
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("stale version status = %d, want 409", resp.StatusCode)
+	}
+	if !strings.Contains(conflictBody, "Collections changed elsewhere") || versionFrom(conflictBody) != ver2 {
+		t.Fatalf("expected refreshed version on conflict:\n%s", conflictBody)
+	}
+
+	// Uncheck Favorites and create Weekend Reads via htmx.
+	resp, swapped := f.postFragment(t, collPath, f.cookie, url.Values{
+		"csrf":    {csrfFrom(t, form2)},
+		"version": {ver2},
+		"new":     {"Weekend Reads"},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("updating collections: %d", resp.StatusCode)
+	}
+	if strings.Contains(swapped, "Favorites") || !strings.Contains(swapped, "Weekend Reads") {
+		t.Fatalf("expected Favorites removed and Weekend Reads added:\n%s", swapped)
+	}
+
+	// Direct non-htmx GET renders the full book page with the collection form open,
+	// and non-htmx POST redirects back to the book page.
+	resp, fullPage := f.get(t, collPath, f.cookie)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(fullPage, "<!doctype") ||
+		!strings.Contains(fullPage, `id="collection-assign-form"`) {
+		t.Fatalf("direct GET failed: status=%d", resp.StatusCode)
+	}
+	resp = f.postForm(t, collPath, f.cookie, url.Values{
+		"csrf":    {csrfFrom(t, fullPage)},
+		"version": {versionFrom(fullPage)},
+		"target":  {"Favorites", "Weekend Reads"},
+	})
+	if resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("non-htmx POST status = %d, want 303", resp.StatusCode)
+	}
+	_, finalPage := f.get(t, bookPath, f.cookie)
+	if !strings.Contains(finalPage, "Favorites") || !strings.Contains(finalPage, "Weekend Reads") {
+		t.Error("expected both collections on book page after non-htmx save")
+	}
+}
