@@ -18,7 +18,30 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
-var smartShelfIcons = []string{"book", "bookmark", "clock", "headphones", "heart", "star", "tag"}
+var smartShelfIcons = []smartShelfIconChoice{
+	{Value: "book", Label: "Book", Icon: "Pages"},
+	{Value: "bookmark", Label: "Bookmark", Icon: "Bookmark"},
+	{Value: "clock", Label: "Clock", Icon: "Minutes"},
+	{Value: "headphones", Label: "Headphones", Icon: "Audiobookshelf"},
+	{Value: "heart", Label: "Heart", Icon: "Heart"},
+	{Value: "star", Label: "Star", Icon: "Star"},
+	{Value: "tag", Label: "Tag", Icon: "Tag"},
+	{Value: "library", Label: "Library", Icon: "Library"},
+	{Value: "finished", Label: "Finished", Icon: "Finished"},
+	{Value: "paused", Label: "Paused", Icon: "Paused"},
+	{Value: "streak", Label: "Streak", Icon: "Streak"},
+	{Value: "calendar", Label: "Calendar", Icon: "Calendar"},
+	{Value: "sessions", Label: "Sessions", Icon: "Sessions"},
+	{Value: "pace", Label: "Pace", Icon: "Pace"},
+	{Value: "offline", Label: "Offline", Icon: "Offline"},
+	{Value: "folders", Label: "Folders", Icon: "Folders"},
+}
+
+type smartShelfIconChoice struct {
+	Value string
+	Label string
+	Icon  string
+}
 
 type smartShelfChoice struct {
 	Value string
@@ -48,6 +71,7 @@ type smartShelfEditorView struct {
 	Advanced          bool
 	HasDefinitionJSON bool
 	PreviewCount      *int
+	PreviewBooks      []smartShelfPreviewBook
 	PreviewProblem    string
 	SortField         string
 	SortDirection     string
@@ -56,8 +80,14 @@ type smartShelfEditorView struct {
 	Problem           string
 	Fields            []smartShelfChoice
 	SortFields        []smartShelfChoice
-	Icons             []string
+	Icons             []smartShelfIconChoice
 	Operators         []smartShelfChoice
+}
+
+type smartShelfPreviewBook struct {
+	ID     string
+	Title  string
+	Author string
 }
 
 type smartShelfBrowseView struct {
@@ -192,6 +222,7 @@ func (s *Server) handleEditSmartShelf(w http.ResponseWriter, r *http.Request, a 
 }
 
 const smartShelfWebPageSize = 30
+const smartShelfPreviewLimit = 12
 const smartShelfWebMaxOffset = 100_000
 
 func (s *Server) handleSmartShelfBooks(w http.ResponseWriter, r *http.Request, a store.AuthSession, u *store.User) {
@@ -519,10 +550,16 @@ func (s *Server) saveSmartShelf(w http.ResponseWriter, r *http.Request, a store.
 	if r.FormValue("action") == "preview" {
 		if s.SmartShelfMatcher == nil {
 			v.PreviewProblem = "Preview is unavailable on this server."
-		} else if count, _, err := s.SmartShelfMatcher.MatchSmartShelf(r.Context(), u.ID, definition, 0, 1); err != nil {
+		} else if count, matches, err := s.SmartShelfMatcher.MatchSmartShelf(r.Context(), u.ID, definition, 0, smartShelfPreviewLimit); err != nil {
 			v.PreviewProblem = "This filter cannot be evaluated by the server."
 		} else {
 			v.PreviewCount = &count
+			v.PreviewBooks = make([]smartShelfPreviewBook, 0, len(matches))
+			for _, match := range matches {
+				v.PreviewBooks = append(v.PreviewBooks, smartShelfPreviewBook{
+					ID: match.ID, Title: match.Title, Author: match.Author,
+				})
+			}
 		}
 		s.renderSmartShelfEditor(w, r, a, u, v)
 		return
@@ -533,7 +570,7 @@ func (s *Server) saveSmartShelf(w http.ResponseWriter, r *http.Request, a store.
 		s.renderSmartShelfEditor(w, r, a, u, v)
 		return
 	}
-	if !slices.Contains(smartShelfIcons, v.Icon) {
+	if !slices.ContainsFunc(smartShelfIcons, func(icon smartShelfIconChoice) bool { return icon.Value == v.Icon }) {
 		v.Problem = "Choose one of the listed icons."
 		s.renderSmartShelfEditor(w, r, a, u, v)
 		return
@@ -951,13 +988,11 @@ func smartShelfFormAction(prefix string, v smartShelfEditorView) string {
 	return prefix + "smart-shelves/" + url.PathEscape(v.ID)
 }
 
-func smartShelfIconGlyph(icon string) string {
-	glyphs := map[string]string{
-		"book": "▤", "bookmark": "◆", "clock": "◷", "headphones": "♫",
-		"heart": "♥", "star": "★", "tag": "◇",
+func smartShelfIconName(icon string) string {
+	for _, choice := range smartShelfIcons {
+		if choice.Value == icon {
+			return choice.Icon
+		}
 	}
-	if glyph := glyphs[icon]; glyph != "" {
-		return glyph
-	}
-	return "▤"
+	return "Pages"
 }

@@ -29,7 +29,7 @@ templ smartShelvesBody(prefix string, csrf string, v smartShelvesView) {
 					<article class="smart-shelf-item">
 						<div class="smart-shelf-copy">
 							<a class="smart-shelf-name" href={ prefix + "smart-shelves/" + url.PathEscape(item.Shelf.ID) }>
-								<span aria-hidden="true">{ smartShelfIconGlyph(item.Shelf.Icon) }</span>
+								@uiIcon(smartShelfIconName(item.Shelf.Icon))
 								{ item.Shelf.Name }
 							</a>
 							<p class="muted">{ item.Summary }</p>
@@ -85,7 +85,7 @@ templ smartShelfBooksBody(prefix string, csrf string, v smartShelfBrowseView) {
 		<div class="libraryhead-row">
 			<div>
 				<p class="muted"><a href={ prefix + "smart-shelves" }>Smart Shelves</a></p>
-				<h1><span aria-hidden="true">{ smartShelfIconGlyph(v.Shelf.Icon) }</span> { v.Shelf.Name }</h1>
+				<h1>@uiIcon(smartShelfIconName(v.Shelf.Icon)) { v.Shelf.Name }</h1>
 			</div>
 			<a class="btn" href={ prefix + "smart-shelves/" + url.PathEscape(v.Shelf.ID) + "/edit" }>Edit</a>
 		</div>
@@ -198,12 +198,42 @@ templ smartShelfEditorBody(prefix string, csrf string, v smartShelfEditorView) {
 			<a href={ prefix + "smart-shelves" }>Back to shelves</a>
 		</div>
 	</header>
+	if v.PreviewCount != nil {
+		<section class="card smart-shelf-preview" aria-labelledby="smart-shelf-preview-title">
+			<div class="smart-shelf-preview-head">
+				<h2 id="smart-shelf-preview-title">Matching books</h2>
+				<p class="smart-shelf-count" role="status">{ plural(*v.PreviewCount, "book") }</p>
+			</div>
+			if len(v.PreviewBooks) == 0 {
+				<p class="muted">No books match this filter yet.</p>
+			} else {
+				<div class="smart-shelf-preview-grid">
+					for _, book := range v.PreviewBooks {
+						<a class="smart-shelf-preview-book" href={ prefix + "books/" + url.PathEscape(book.ID) }>
+							<img
+								src={ prefix + "books/" + url.PathEscape(book.ID) + "/cover?size=thumbnail" }
+								alt=""
+								loading="lazy"
+								decoding="async"
+								width="333"
+								height="500"
+							/>
+							<span class="smart-shelf-preview-title">{ book.Title }</span>
+							if book.Author != "" {
+								<span class="smart-shelf-preview-author">{ book.Author }</span>
+							}
+						</a>
+					}
+				</div>
+				if *v.PreviewCount > len(v.PreviewBooks) {
+					<p class="muted smart-shelf-preview-note">Showing the first { strconv.Itoa(len(v.PreviewBooks)) } matches. Save the shelf to browse the full list.</p>
+				}
+			}
+		</section>
+	}
 	<section class="card smart-shelf-editor">
 		if v.Problem != "" {
 			<p class="error" role="alert">{ v.Problem }</p>
-		}
-		if v.PreviewCount != nil {
-			<p class="notice" role="status">{ plural(*v.PreviewCount, "matching book") }</p>
 		}
 		if v.PreviewProblem != "" {
 			<p class="error" role="alert">{ v.PreviewProblem }</p>
@@ -216,14 +246,18 @@ templ smartShelfEditorBody(prefix string, csrf string, v smartShelfEditorView) {
 				Name
 				<input name="name" value={ v.Name } maxlength="80" required autocomplete="off"/>
 			</label>
-			<label>
-				Icon
-				<select name="icon">
+			<fieldset class="smart-shelf-icon-picker">
+				<legend>Choose an icon</legend>
+				<div class="smart-shelf-icon-grid">
 					for _, icon := range v.Icons {
-						<option value={ icon } selected?={ v.Icon == icon }>{ icon }</option>
+						<label class="smart-shelf-icon-choice">
+							<input type="radio" name="icon" value={ icon.Value } checked?={ v.Icon == icon.Value }/>
+							<span class="smart-shelf-icon-art">@uiIcon(icon.Icon)</span>
+							<span>{ icon.Label }</span>
+						</label>
 					}
-				</select>
-			</label>
+				</div>
+			</fieldset>
 			<fieldset>
 				<legend>Default order</legend>
 				<label>
