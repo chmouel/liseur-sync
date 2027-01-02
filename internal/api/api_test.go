@@ -584,7 +584,9 @@ func TestSessionsAndInsights(t *testing.T) {
 	}
 
 	// Calendar.
-	code, out = get(t, ts.URL+"/v1/insights/calendar", roSecret)
+	from := now.Add(-48 * time.Hour).Format("2006-01-02")
+	to := now.Add(-24 * time.Hour).Format("2006-01-02")
+	code, out = get(t, ts.URL+"/v1/insights/calendar?from="+from+"&to="+to, roSecret)
 	if code != 200 || len(out["days"].([]any)) != 2 {
 		t.Fatalf("calendar: %d %v", code, out)
 	}
