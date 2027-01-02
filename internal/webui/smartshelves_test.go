@@ -445,3 +445,52 @@ func mustSmartShelfPage(t *testing.T, ts *httptest.Server, cookie *http.Cookie, 
 	}
 	return body
 }
+
+func TestSmartShelfEditorKeepsInvalidRangeAndOtherEdits(t *testing.T) {
+	ts, _ := testServer(t)
+	cookie := loginCookie(t, ts)
+	editor := mustSmartShelfPage(t, ts, cookie, "/ui/smart-shelves/new/")
+	definition := `{"version":1,"filter":{"match":"all","conditions":[{"field":"personal_rating","operator":"between","value":{"min":1,"max":5}},{"field":"title","operator":"contains","value":"north"}]},"sort":{"field":"title","direction":"ascending"}}`
+	status, html := postForm(t, ts, cookie, "/ui/smart-shelves", url.Values{
+		"csrf": {extractCSRF(t, editor)}, "current_definition": {definition}, "action": {"preview"},
+		"rule_0_field": {"personal_rating"}, "rule_0_operator": {"between"},
+		"rule_0_value": {"3"}, "rule_0_max": {"oops"},
+		"rule_1_field": {"author"}, "rule_1_operator": {"excludes"}, "rule_1_value": {"Le Guin"},
+	})
+	if status != 200 || !strings.Contains(html, "enter a minimum and maximum number") {
+		t.Fatalf("expected range validation error, status=%d", status)
+	}
+	for _, want := range []string{`name="rule_0_value" value="3"`, `name="rule_0_max" value="oops"`,
+		`value="author" selected`, `value="excludes" selected`, `name="rule_1_value" value="Le Guin"`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing submitted edit %s", want)
+		}
+	}
+}
+
+func TestSmartShelfEditorPreservesMultilineText(t *testing.T) {
+	ts, st := testServer(t)
+	cookie := loginCookie(t, ts)
+	definition := `{"version":1,"filter":{"match":"all","conditions":[{"field":"title","operator":"contains","value":"\nfirst\nsecond\r\nthird"}]},"sort":{"field":"title","direction":"ascending"}}`
+	shelf, err := st.SaveSmartShelf(t.Context(), "u1", store.SmartShelf{
+		ID: "multiline", Name: "Original", Icon: "book", Definition: definition,
+	}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/ui/smart-shelves/" + shelf.ID
+	editor := mustSmartShelfPage(t, ts, cookie, path+"/edit")
+	// The HTML parser strips the first newline after the opening textarea tag.
+	if !strings.Contains(editor, "<textarea name=\"rule_0_value\" rows=\"3\">\n\nfirst\nsecond\nthird</textarea>") {
+		t.Fatal("multiline text missing from editor")
+	}
+	status, _ := postForm(t, ts, cookie, path, url.Values{
+		"csrf": {extractCSRF(t, editor)}, "current_definition": {definition}, "revision": {"1"},
+		"name": {"Renamed"}, "icon": {"book"}, "rule_0_field": {"title"}, "rule_0_operator": {"contains"},
+		"rule_0_value": {"\r\nfirst\r\nsecond\r\nthird"},
+	})
+	updated, err := st.SmartShelf(t.Context(), "u1", shelf.ID)
+	if status != 303 || err != nil || updated.Name != "Renamed" || updated.Definition != definition {
+		t.Fatalf("rename changed multiline filter: status=%d err=%v definition=%q", status, err, updated.Definition)
+	}
+}

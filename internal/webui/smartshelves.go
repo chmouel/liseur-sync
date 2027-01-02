@@ -76,6 +76,7 @@ type smartShelfEditorView struct {
 	SortField         string
 	SortDirection     string
 	Filter            smartshelf.Group
+	Submitted         url.Values
 	CurrentDefinition string
 	DefinitionJSON    string
 	Problem           string
@@ -482,6 +483,11 @@ func (s *Server) renderSmartShelfEditor(w http.ResponseWriter, r *http.Request, 
 		v.SortField = string(definition.Sort.Field)
 		v.SortDirection = definition.Sort.Direction
 	}
+	if v.Problem != "" && !v.Advanced {
+		v.Submitted = r.PostForm
+		v.SortField = v.formValue("sort_field", v.SortField)
+		v.SortDirection = v.formValue("sort_direction", v.SortDirection)
+	}
 	v.SortFields = smartShelfSortChoices()
 	v.Fields = smartShelfFieldChoices()
 	v.Icons = smartShelfIcons
@@ -657,6 +663,18 @@ func definitionFromShelfForm(r *http.Request, current string) (smartshelf.Defini
 	return definition, nil
 }
 
+func (v smartShelfEditorView) formValue(name, fallback string) string {
+	if v.Submitted.Has(name) {
+		return v.Submitted.Get(name)
+	}
+	return fallback
+}
+
+// HTML forms submit textarea line breaks as CRLF, regardless of the stored convention.
+func shelfLineEndings(text string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
+}
+
 func shelfInputValue(raw json.RawMessage) string {
 	var text string
 	if json.Unmarshal(raw, &text) == nil {
@@ -699,7 +717,7 @@ func updateShelfConditions(r *http.Request, group smartshelf.Group, prefix strin
 				value = string(raw)
 			}
 		}
-		if field == node.Field && op == node.Operator && value == shelfInputValue(node.Value) {
+		if field == node.Field && op == node.Operator && shelfLineEndings(value) == shelfLineEndings(shelfInputValue(node.Value)) {
 			continue
 		}
 		edited, err := shelfConditionFromForm(field, op, value)

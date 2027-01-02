@@ -3,6 +3,7 @@ package webui
 import "github.com/chmouel/liseur-sync/internal/smartshelf"
 import "net/url"
 import "strconv"
+import "strings"
 
 templ smartShelvesPage(prefix string, u userCtx, csrf string, v smartShelvesView) {
 	@layout("Smart Shelves", prefix, u, csrf, smartShelvesBody(prefix, csrf, v))
@@ -322,15 +323,17 @@ templ smartShelfGroup(v smartShelfEditorView, group smartshelf.Group, prefix str
 }
 
 templ smartShelfCondition(v smartShelfEditorView, node smartshelf.Node, key string) {
+	{{ selectedField := v.formValue(key+"field", string(node.Field)) }}
+	{{ selectedOperator := v.formValue(key+"operator", string(node.Operator)) }}
 	<div class="smart-shelf-condition">
 		<label>
 			Field
 			<select name={ key + "field" }>
 				if node.Field == smartshelf.FieldPageCount {
-					<option value={ string(node.Field) } selected>{ smartShelfFieldLabel(node.Field) }</option>
+					<option value={ string(node.Field) } selected?={ selectedField == string(node.Field) }>{ smartShelfFieldLabel(node.Field) }</option>
 				}
 				for _, field := range v.Fields {
-					<option value={ field.Value } selected?={ field.Value == string(node.Field) }>{ field.Label }</option>
+					<option value={ field.Value } selected?={ field.Value == selectedField }>{ field.Label }</option>
 				}
 			</select>
 		</label>
@@ -338,16 +341,21 @@ templ smartShelfCondition(v smartShelfEditorView, node smartshelf.Node, key stri
 			Operator
 			<select name={ key + "operator" }>
 				for _, operator := range v.Operators {
-					<option value={ operator.Value } selected?={ operator.Value == string(node.Operator) }>{ operator.Label }</option>
+					<option value={ operator.Value } selected?={ operator.Value == selectedOperator }>{ operator.Label }</option>
 				}
 			</select>
 		</label>
 		if node.Operator == smartshelf.Between {
 			{{ bounds := shelfRangeValues(node.Value) }}
-			<label>Minimum <input name={ key + "value" } value={ shelfInputValue(bounds["min"]) }/></label>
-			<label>Maximum <input name={ key + "max" } value={ shelfInputValue(bounds["max"]) }/></label>
+			<label>Minimum <input name={ key + "value" } value={ v.formValue(key+"value", shelfInputValue(bounds["min"])) }/></label>
+			<label>Maximum <input name={ key + "max" } value={ v.formValue(key+"max", shelfInputValue(bounds["max"])) }/></label>
 		} else {
-			<label>Value <input name={ key + "value" } value={ shelfInputValue(node.Value) } placeholder="Text, number, boolean or JSON range"/></label>
+			{{ value := shelfLineEndings(v.formValue(key+"value", shelfInputValue(node.Value))) }}
+			if strings.Contains(value, "\n") {
+				<label>Value <textarea name={ key + "value" } rows="3">{ "\n" + value }</textarea></label>
+			} else {
+				<label>Value <input name={ key + "value" } value={ value } placeholder="Text, number, boolean or JSON range"/></label>
+			}
 		}
 	</div>
 }

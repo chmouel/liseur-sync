@@ -416,7 +416,7 @@ main {
 .smart-shelf-name .ui-icon { flex: none; }
 .smart-shelf-condition { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .7rem; margin-bottom: .8rem; }
 .smart-shelf-condition label { display: grid; gap: .35rem; min-width: 0; margin: 0; }
-.smart-shelf-condition :is(input, select) { width: 100%; min-width: 0; }
+.smart-shelf-condition :is(input, select, textarea) { width: 100%; min-width: 0; }
 .smart-shelf-browse form { margin: 0; }
 .smart-shelf-browse fieldset { display: flex; align-items: end; gap: .7rem; flex-wrap: wrap; }
 .smart-shelf-browse fieldset label { flex: 1 1 10rem; margin: .5rem 0; }
