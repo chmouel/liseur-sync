@@ -46,7 +46,7 @@ type booksFixture struct {
 	root   string
 }
 
-func newBooksFixture(t *testing.T) *booksFixture {
+func newBooksFixture(t *testing.T, tune ...func(*webui.Server)) *booksFixture {
 	t.Helper()
 	dir := t.TempDir()
 	st := webui.NewTestStore(t)
@@ -105,6 +105,9 @@ func newBooksFixture(t *testing.T) *booksFixture {
 		Downloads:    apiSrv, Covers: apiSrv, Uploads: apiSrv,
 		Deletes: apiSrv,
 	}
+	for _, fn := range tune {
+		fn(ui)
+	}
 	mux := http.NewServeMux()
 	ui.Mount(mux, func(h http.Handler) http.Handler { return h })
 	ts := httptest.NewServer(mux)
@@ -120,7 +123,7 @@ func newBooksFixture(t *testing.T) *booksFixture {
 }
 
 func TestSmartShelfWebBrowseUsesLiveMatchesAndTemporaryFilters(t *testing.T) {
-	f := newBooksFixture(t)
+	f := newBooksFixture(t, func(s *webui.Server) { s.SmartShelves = true })
 	bookWithMetadata(t, f, "dragon-one")
 	bookWithMetadata(t, f, "dragon-two")
 	definition := smartshelf.Definition{
@@ -255,7 +258,7 @@ func TestSmartShelfWebBrowseUsesLiveMatchesAndTemporaryFilters(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("preview status=%d", resp.StatusCode)
 	}
-	if !strings.Contains(string(preview), "2 matching books") {
+	if !strings.Contains(string(preview), "Matching books") || !strings.Contains(string(preview), ">2 books<") {
 		t.Fatalf("preview count missing: %s", preview)
 	}
 	unchanged, err = f.st.SmartShelf(t.Context(), "u1", shelf.ID)
@@ -265,7 +268,7 @@ func TestSmartShelfWebBrowseUsesLiveMatchesAndTemporaryFilters(t *testing.T) {
 }
 
 func TestSmartShelfWebBrowsePaginatesMatchingBooks(t *testing.T) {
-	f := newBooksFixture(t)
+	f := newBooksFixture(t, func(s *webui.Server) { s.SmartShelves = true })
 	for i := range 31 {
 		name := fmt.Sprintf("page-%02d", i)
 		f.observe(t, store.ObservedBook{

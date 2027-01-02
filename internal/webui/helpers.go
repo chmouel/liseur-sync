@@ -56,6 +56,7 @@ func fragmentHTML(w http.ResponseWriter) {
 
 type audiobookNavKey struct{}
 type spotifyNavKey struct{}
+type smartShelvesNavKey struct{}
 
 // userCtx carries the signed-in user and everything the shell needs to
 // draw itself: which palette to render, which browse view to use, which
@@ -64,6 +65,7 @@ type spotifyNavKey struct{}
 type userCtx struct {
 	Audiobookshelf bool
 	Spotify        bool
+	SmartShelves   bool
 	User           *store.User
 	Prefs          prefs
 	Section        string
@@ -79,9 +81,11 @@ type userCtx struct {
 func uiCtx(r *http.Request, u *store.User) userCtx {
 	abs, _ := r.Context().Value(audiobookNavKey{}).(bool)
 	sp, _ := r.Context().Value(spotifyNavKey{}).(bool)
+	ss, _ := r.Context().Value(smartShelvesNavKey{}).(bool)
 	return userCtx{
 		Spotify:        sp,
 		Audiobookshelf: abs,
+		SmartShelves:   ss,
 		User:           u,
 		Prefs:          readPrefs(r),
 		Section:        sectionOf(r.URL.Path),

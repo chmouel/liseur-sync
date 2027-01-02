@@ -46,6 +46,9 @@ type Server struct {
 	Audiobookshelf  Audiobookshelf
 	AudiobookRunner *audiobookshelf.Runner
 	St              store.Store
+	// SmartShelves exposes the Smart Shelves pages and rail entry when true.
+	// Disabled by default while the UI is paused.
+	SmartShelves bool
 	// SmartShelfMatcher is the API's account-scoped evaluator, shared with
 	// the versioned REST endpoints so web browsing cannot drift in semantics.
 	SmartShelfMatcher interface {
@@ -345,15 +348,17 @@ func (s *Server) Mount(mux *http.ServeMux, secure func(http.Handler) http.Handle
 	mux.Handle("GET /ui/setup", localOnly(s.handleSetupPage))
 	mux.Handle("POST /ui/setup", localOnly(s.rateLimited(s.handleSetup)))
 	mux.Handle("GET /ui/library", sec(s.requireAuth(s.handleLibrary)))
-	mux.Handle("GET /ui/smart-shelves", sec(s.requireAuth(s.handleSmartShelves)))
-	mux.Handle("GET /ui/smart-shelves/new/{$}", sec(s.requireAuth(s.handleNewSmartShelf)))
-	mux.Handle("GET /ui/smart-shelves/{id}", sec(s.requireAuth(s.handleSmartShelfBooks)))
-	mux.Handle("GET /ui/smart-shelves/{id}/edit", sec(s.requireAuth(s.handleEditSmartShelf)))
-	mux.Handle("POST /ui/smart-shelves", sec(s.requireAuth(s.handleCreateSmartShelf)))
-	mux.Handle("POST /ui/smart-shelves/{id}", sec(s.requireAuth(s.handleUpdateSmartShelf)))
-	mux.Handle("POST /ui/smart-shelves/{id}/delete", sec(s.requireAuth(s.handleDeleteSmartShelf)))
-	mux.Handle("POST /ui/smart-shelves/{id}/duplicate", sec(s.requireAuth(s.handleDuplicateSmartShelf)))
-	mux.Handle("POST /ui/smart-shelves/{id}/move", sec(s.requireAuth(s.handleMoveSmartShelf)))
+	if s.SmartShelves {
+		mux.Handle("GET /ui/smart-shelves", sec(s.requireAuth(s.handleSmartShelves)))
+		mux.Handle("GET /ui/smart-shelves/new/{$}", sec(s.requireAuth(s.handleNewSmartShelf)))
+		mux.Handle("GET /ui/smart-shelves/{id}", sec(s.requireAuth(s.handleSmartShelfBooks)))
+		mux.Handle("GET /ui/smart-shelves/{id}/edit", sec(s.requireAuth(s.handleEditSmartShelf)))
+		mux.Handle("POST /ui/smart-shelves", sec(s.requireAuth(s.handleCreateSmartShelf)))
+		mux.Handle("POST /ui/smart-shelves/{id}", sec(s.requireAuth(s.handleUpdateSmartShelf)))
+		mux.Handle("POST /ui/smart-shelves/{id}/delete", sec(s.requireAuth(s.handleDeleteSmartShelf)))
+		mux.Handle("POST /ui/smart-shelves/{id}/duplicate", sec(s.requireAuth(s.handleDuplicateSmartShelf)))
+		mux.Handle("POST /ui/smart-shelves/{id}/move", sec(s.requireAuth(s.handleMoveSmartShelf)))
+	}
 	// The shelf as a file, all of it under one prefix: an export is a
 	// download of the library in some other format, and it will not stay
 	// at two. Each is a GET with the page's own query string and no CSRF
@@ -541,6 +546,7 @@ func (s *Server) requireAuth(next func(http.ResponseWriter, *http.Request, store
 		s.renewSession(w, r, a)
 		r = r.WithContext(context.WithValue(r.Context(), audiobookNavKey{}, s.audiobookAccess(u)))
 		r = r.WithContext(context.WithValue(r.Context(), spotifyNavKey{}, s.spotifyEnabled()))
+		r = r.WithContext(context.WithValue(r.Context(), smartShelvesNavKey{}, s.SmartShelves))
 		next(w, withAdmin(r, s.adminFlag(r, u)), a, u)
 	}
 }

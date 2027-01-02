@@ -83,7 +83,7 @@ try {
   })()`, 'rail entry for the offline shelf');
   assert.equal(rail.href, 'offline/');
   assert.match(rail.text, /^Offline/);
-  assert.equal(rail.before, 'Smart Shelves', 'the shelf sits after Smart Shelves, before the account pages');
+  assert.equal(rail.before, 'Library', 'the shelf sits after Library, before the account pages');
   console.log('PASS the rail reveals the offline shelf where a service worker exists');
 
   await online.call('Page.navigate', { url: `${base}ui/books/${book}` });

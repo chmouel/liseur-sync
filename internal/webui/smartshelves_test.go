@@ -16,8 +16,30 @@ import (
 	"github.com/chmouel/liseur-sync/internal/store"
 )
 
+func smartShelfTestServer(t *testing.T) (*httptest.Server, store.Store) {
+	t.Helper()
+	return testServerCfg(t, nil, func(s *Server) { s.SmartShelves = true })
+}
+
+func TestSmartShelvesDisabledByDefault(t *testing.T) {
+	ts, _ := testServer(t)
+	cookie := loginCookie(t, ts)
+	status, html := page(t, ts, cookie, "/ui/library")
+	if status != http.StatusOK {
+		t.Fatalf("library status=%d", status)
+	}
+	if strings.Contains(html, "smart-shelves") || strings.Contains(html, "Smart Shelves") {
+		t.Fatal("disabled Smart Shelves should not appear in navigation")
+	}
+	for _, path := range []string{"/ui/smart-shelves", "/ui/smart-shelves/new/"} {
+		if status, _ := page(t, ts, cookie, path); status != http.StatusNotFound {
+			t.Fatalf("%s status=%d, want 404", path, status)
+		}
+	}
+}
+
 func TestSmartShelfManagerCRUDAndOrdering(t *testing.T) {
-	ts, st := testServer(t)
+	ts, st := smartShelfTestServer(t)
 	cookie := loginCookie(t, ts)
 	status, html := page(t, ts, cookie, "/ui/smart-shelves")
 	if status != 200 || !strings.Contains(html, "Smart Shelves") || !strings.Contains(html, "Start from a template") {
@@ -106,7 +128,7 @@ func TestSmartShelfManagerCRUDAndOrdering(t *testing.T) {
 }
 
 func TestSmartShelfEditorAddsConditionWithoutSaving(t *testing.T) {
-	ts, st := testServer(t)
+	ts, st := smartShelfTestServer(t)
 	cookie := loginCookie(t, ts)
 	status, html := page(t, ts, cookie, "/ui/smart-shelves/new/?template=recently-added")
 	if status != 200 || !strings.Contains(html, "Recently added") || !strings.Contains(html, `value="within_last_days" selected`) ||
@@ -136,7 +158,7 @@ func TestSmartShelfEditorAddsConditionWithoutSaving(t *testing.T) {
 }
 
 func TestSmartShelfEditorDateRange(t *testing.T) {
-	ts, _ := testServer(t)
+	ts, _ := smartShelfTestServer(t)
 	cookie := loginCookie(t, ts)
 	editor := mustSmartShelfPage(t, ts, cookie, "/ui/smart-shelves/new/?template=finished-this-year")
 	if !strings.Contains(editor, `name="rule_0_value" value="`) || !strings.Contains(editor, `name="rule_0_max" value="`) {
@@ -237,7 +259,7 @@ func TestSmartShelfDefinitionSerializationKeepsEmptyArrayAndSizeLimit(t *testing
 }
 
 func TestSavingBlankSmartShelfStoresArrayConditions(t *testing.T) {
-	ts, st := testServer(t)
+	ts, st := smartShelfTestServer(t)
 	cookie := loginCookie(t, ts)
 	csrf := extractCSRF(t, mustSmartShelfPage(t, ts, cookie, "/ui/smart-shelves"))
 	empty := smartshelf.Definition{
@@ -265,7 +287,7 @@ func TestSavingBlankSmartShelfStoresArrayConditions(t *testing.T) {
 }
 
 func TestSmartShelfIDNewDoesNotShadowCreationRoute(t *testing.T) {
-	ts, st := testServer(t)
+	ts, st := smartShelfTestServer(t)
 	definition := `{"version":1,"filter":{"match":"all","conditions":[]},"sort":{"field":"title","direction":"ascending"}}`
 	if _, err := st.SaveSmartShelf(t.Context(), "u1", store.SmartShelf{
 		ID: "new", Name: "Shelf named new", Icon: "book", Definition: definition,
@@ -284,7 +306,7 @@ func TestSmartShelfIDNewDoesNotShadowCreationRoute(t *testing.T) {
 }
 
 func TestSmartShelfWebMutationsStayAccountScopedAndCheckCSRF(t *testing.T) {
-	ts, st := testServer(t)
+	ts, st := smartShelfTestServer(t)
 	alice := loginCookie(t, ts)
 	definition := `{"version":1,"filter":{"match":"all","conditions":[]},"sort":{"field":"date_added","direction":"descending"}}`
 	shelf, err := st.SaveSmartShelf(t.Context(), "u1", store.SmartShelf{
@@ -332,7 +354,7 @@ func TestSmartShelfWebMutationsStayAccountScopedAndCheckCSRF(t *testing.T) {
 }
 
 func TestSmartShelfWebUpdatePreservesNestedFilterAndDetectsStaleRevision(t *testing.T) {
-	ts, st := testServer(t)
+	ts, st := smartShelfTestServer(t)
 	cookie := loginCookie(t, ts)
 	nested := `{"version":1,"filter":{"match":"any","conditions":[{"field":"title","operator":"contains","value":"north"},{"group":{"match":"all","conditions":[{"field":"reading_status","operator":"equals","value":"reading"},{"field":"last_read","operator":"older_than_days","value":30}]}}]},"sort":{"field":"date_added","direction":"descending"}}`
 	shelf, err := st.SaveSmartShelf(t.Context(), "u1", store.SmartShelf{
@@ -392,7 +414,7 @@ func TestSmartShelfWebUpdatePreservesNestedFilterAndDetectsStaleRevision(t *test
 }
 
 func TestSmartShelfTemplatesCompileAndCanSave(t *testing.T) {
-	ts, st := testServer(t)
+	ts, st := smartShelfTestServer(t)
 	_ = ts
 	templates := smartShelfTemplates(time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC))
 	if len(templates) != 8 {
@@ -447,7 +469,7 @@ func mustSmartShelfPage(t *testing.T, ts *httptest.Server, cookie *http.Cookie, 
 }
 
 func TestSmartShelfEditorKeepsInvalidRangeAndOtherEdits(t *testing.T) {
-	ts, _ := testServer(t)
+	ts, _ := smartShelfTestServer(t)
 	cookie := loginCookie(t, ts)
 	editor := mustSmartShelfPage(t, ts, cookie, "/ui/smart-shelves/new/")
 	definition := `{"version":1,"filter":{"match":"all","conditions":[{"field":"personal_rating","operator":"between","value":{"min":1,"max":5}},{"field":"title","operator":"contains","value":"north"}]},"sort":{"field":"title","direction":"ascending"}}`
@@ -469,7 +491,7 @@ func TestSmartShelfEditorKeepsInvalidRangeAndOtherEdits(t *testing.T) {
 }
 
 func TestSmartShelfEditorPreservesMultilineText(t *testing.T) {
-	ts, st := testServer(t)
+	ts, st := smartShelfTestServer(t)
 	cookie := loginCookie(t, ts)
 	definition := `{"version":1,"filter":{"match":"all","conditions":[{"field":"title","operator":"contains","value":"\nfirst\nsecond\r\nthird"}]},"sort":{"field":"title","direction":"ascending"}}`
 	shelf, err := st.SaveSmartShelf(t.Context(), "u1", store.SmartShelf{

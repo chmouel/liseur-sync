@@ -75,7 +75,9 @@ templ layout(title string, prefix string, u userCtx, csrf string, body templ.Com
 					<aside class="rail" id="sections">
 						<nav aria-label="Sections">
 							@railLink(prefix+"library", "Library", u.Section == "library")
-							@railLink(prefix+"smart-shelves", "Smart Shelves", u.Section == "smart-shelves")
+							if u.SmartShelves {
+								@railLink(prefix+"smart-shelves", "Smart Shelves", u.Section == "smart-shelves")
+							}
 							if u.Offline {
 								@railOfflineLink(prefix+"offline/", u.Section == "offline")
 							}
